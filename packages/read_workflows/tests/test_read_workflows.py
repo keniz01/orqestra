@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from read_workflows import (
     CapabilityResultState,
     AllowlistedPlanProvider,
+    HttpTypedPlanGenerator,
     Evidence,
     GovernedCapabilityResult,
     InMemoryReadWorkflowRunner,
@@ -18,10 +21,12 @@ from read_workflows import (
     DeterministicReadWorkflowPlanner,
     GovernedContext,
     ModelReadWorkflowPlanner,
+    ModelProviderResponseError,
     PlanProvenance,
     WorkflowResultState,
 )
 from execution_kernel import Principal
+from workflow_reliability import RetryPolicy
 
 
 def plan() -> ReadWorkflowPlan:
@@ -165,6 +170,101 @@ def test_planner_rejects_cross_tenant_context():
             "read revenue",
             GovernedContext(tenant_id="org-2"),
         )
+
+
+class _Transport:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.requests = []
+
+    def send(self, endpoint, headers, body, timeout):
+        self.requests.append((endpoint, headers, json.loads(body)))
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+def _http_generator(transport, **kwargs):
+    return HttpTypedPlanGenerator(
+        endpoint="https://model.example.test/v1/plan",
+        model="model-v1",
+        prompt_version="prompt-v1",
+        allowed_capabilities=frozenset({"catalog.metric"}),
+        transport=transport,
+        **kwargs,
+    )
+
+
+def test_http_plan_generator_returns_typed_plan_without_forwarding_sensitive_context():
+    transport = _Transport(
+        [
+            (
+                200,
+                json.dumps(
+                    {
+                        "goal": "read revenue",
+                        "steps": [
+                            {
+                                "step_id": "read",
+                                "capability": "catalog.metric",
+                                "arguments": {"metric": "revenue"},
+                            }
+                        ],
+                    }
+                ).encode(),
+            )
+        ]
+    )
+    generator = _http_generator(transport)
+
+    generated = generator.generate(
+        Principal(user_id="user-1", org_id="org-1"),
+        "read revenue",
+        GovernedContext("org-1"),
+    )
+
+    assert generated.steps[0].capability == "catalog.metric"
+    request = transport.requests[0][2]
+    assert request["tenant_scope"] == "tenant-scoped"
+    assert "org-1" not in json.dumps(request)
+    assert "credentials" not in json.dumps(request)
+    assert "sql" not in json.dumps(request)
+
+
+def test_http_plan_generator_retries_and_rejects_malformed_output():
+    transport = _Transport(
+        [
+            (503, b"temporarily unavailable"),
+            (200, json.dumps({"goal": "wrong", "steps": []}).encode()),
+        ]
+    )
+    generator = _http_generator(transport)
+
+    with pytest.raises(ModelProviderResponseError, match="goal|steps"):
+        generator.generate(
+            Principal(user_id="user-1", org_id="org-1"),
+            "read revenue",
+            GovernedContext("org-1"),
+        )
+    assert len(transport.requests) == 2
+
+
+def test_http_plan_generator_opens_circuit_after_provider_failures():
+    transport = _Transport([OSError("offline"), OSError("offline")])
+    generator = _http_generator(
+        transport,
+        retry_policy=RetryPolicy(max_attempts=1),
+        circuit_failure_threshold=2,
+    )
+    principal = Principal(user_id="user-1", org_id="org-1")
+
+    with pytest.raises(RuntimeError, match="provider"):
+        generator.generate(principal, "read revenue", GovernedContext("org-1"))
+    with pytest.raises(RuntimeError, match="provider"):
+        generator.generate(principal, "read revenue", GovernedContext("org-1"))
+    with pytest.raises(RuntimeError, match="circuit"):
+        generator.generate(principal, "read revenue", GovernedContext("org-1"))
 
 
 class _TypedGenerator:

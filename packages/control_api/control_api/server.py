@@ -32,6 +32,7 @@ from read_workflows import (
     AllowlistedPlanProvider,
     ContextAssembler,
     ContextPolicy,
+    HttpTypedPlanGenerator,
     KernelCapabilityExecutor,
     KernelReadRequest,
     ModelReadWorkflowPlanner,
@@ -138,22 +139,44 @@ def create_application() -> AsgiGovernedReadApplication:
         executor=capability_executor,
         report_store=report_store,
     )
+    provider_name = _required_setting("ORQESTRA_MODEL_PROVIDER", default="reference")
+    model = _required_setting("ORQESTRA_MODEL", default="reference-v1")
+    allowed_capabilities = frozenset(
+        {
+            "catalog.search_semantic_metadata",
+            "data.plan_read_query",
+        }
+    )
+    if provider_name == "reference":
+        generators = {"reference-v1": ReferenceTypedPlanGenerator()}
+    elif provider_name == "http":
+        generators = {
+            model: HttpTypedPlanGenerator(
+                endpoint=_required_setting("ORQESTRA_MODEL_ENDPOINT"),
+                model=model,
+                prompt_version=_required_setting(
+                    "ORQESTRA_PROMPT_VERSION", default="goal-context-v1"
+                ),
+                api_key=_read_setting("ORQESTRA_MODEL_API_KEY") or None,
+                allowed_capabilities=allowed_capabilities,
+                timeout_seconds=float(
+                    _required_setting("ORQESTRA_MODEL_TIMEOUT", default="10")
+                ),
+            )
+        }
+    else:
+        raise ValueError("ORQESTRA_MODEL_PROVIDER is not allowlisted.")
     service = GovernedReadWorkflowService(
         orchestrator,
         ModelReadWorkflowPlanner(
             AllowlistedPlanProvider(
-                provider=_required_setting("ORQESTRA_MODEL_PROVIDER", default="reference"),
-                model=_required_setting("ORQESTRA_MODEL", default="reference-v1"),
+                provider=provider_name,
+                model=model,
                 prompt_version=_required_setting(
                     "ORQESTRA_PROMPT_VERSION", default="goal-context-v1"
                 ),
-                generators={"reference-v1": ReferenceTypedPlanGenerator()},
-                allowed_capabilities=frozenset(
-                    {
-                        "catalog.search_semantic_metadata",
-                        "data.plan_read_query",
-                    }
-                ),
+                generators=generators,
+                allowed_capabilities=allowed_capabilities,
             )
         ),
     )

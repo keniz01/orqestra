@@ -31,3 +31,33 @@ PostgreSQL data is kept in the named volume and is not changed by an
 application-image rollback. A release is not production-ready until the CI
 workflow, Compose smoke test, live PostgreSQL test, health checks, and rollback
 procedure have all been exercised in the target environment.
+
+## Staging recovery evidence
+
+Run the local recovery gate before staging promotion:
+
+```bash
+./scripts/test-staging-recovery.sh
+```
+
+The gate builds immutable control and web image tags, verifies PostgreSQL state
+survives a restart, dumps and restores the control database, and runs the
+provider failure, cancellation, lease, tenant-isolation, and live PostgreSQL
+checks. Record the image tag, workflow URL, test output, backup artifact
+checksum, and rollback result in the release evidence store.
+
+In staging, inject the provisioned Auth0, tenant database, model-provider, and
+control-plane DSN secret files, then deploy only an immutable tag:
+
+```bash
+export ORQESTRA_IMAGE_TAG="$RELEASE_TAG"
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait
+curl --fail http://127.0.0.1:8000/healthz
+curl --fail http://127.0.0.1:8000/readyz
+```
+
+Exercise rollback by setting `ORQESTRA_IMAGE_TAG` to the prior validated tag,
+recreating `control` and `web`, and repeating both probes and one authenticated
+tenant-scoped report replay. Do not mark the release complete unless the
+immutable tag, restart recovery, backup restore, tenant isolation, and rollback
+results are all recorded.

@@ -25,7 +25,13 @@ from execution_kernel import (
 from governed_orchestrator import (
     GovernedReadOrchestrator,
     GovernedReadWorkflowService,
-    InMemoryWorkflowReportStore,
+    PostgresCancellationStore,
+    PostgresCheckpointStore,
+    PostgresControlPlaneStore,
+    PostgresGovernanceLedger,
+    PostgresLeaseStore,
+    PostgresTaskRepository,
+    PostgresWorkflowReportStore,
 )
 from memory_service import InMemoryMemoryStore
 from read_workflows import (
@@ -39,13 +45,6 @@ from read_workflows import (
     ReferenceTypedPlanGenerator,
 )
 from semantic_catalog import SQLiteSemanticCatalog
-from task_runtime import InMemoryTaskStore
-from workflow_reliability import (
-    InMemoryCancellationStore,
-    InMemoryCheckpointStore,
-    InMemoryLeaseStore,
-)
-from governance import InMemoryGovernanceLedger
 
 
 class _PostgresQueryExecutor:
@@ -129,15 +128,18 @@ def create_application() -> AsgiGovernedReadApplication:
             "data.plan_read_query": _ServerOwnedQueryBuilder(database_id),
         },
     )
-    report_store = InMemoryWorkflowReportStore()
+    control_store = PostgresControlPlaneStore(
+        _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
+    )
+    control_store.set_event_sink(control_store.append)
     orchestrator = GovernedReadOrchestrator(
-        tasks=InMemoryTaskStore(),
-        leases=InMemoryLeaseStore(),
-        checkpoints=InMemoryCheckpointStore(),
-        cancellations=InMemoryCancellationStore(),
-        ledger=InMemoryGovernanceLedger(),
+        tasks=PostgresTaskRepository(control_store),
+        leases=PostgresLeaseStore(control_store),
+        checkpoints=PostgresCheckpointStore(control_store),
+        cancellations=PostgresCancellationStore(control_store),
+        ledger=PostgresGovernanceLedger(control_store),
         executor=capability_executor,
-        report_store=report_store,
+        report_store=PostgresWorkflowReportStore(control_store),
     )
     provider_name = _required_setting("ORQESTRA_MODEL_PROVIDER", default="reference")
     model = _required_setting("ORQESTRA_MODEL", default="reference-v1")

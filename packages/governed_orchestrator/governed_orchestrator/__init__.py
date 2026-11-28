@@ -10,6 +10,16 @@ from .report_store import (
     SQLiteWorkflowReportStore,
     WorkflowReportStore,
 )
+from .postgres_store import (
+    PostgresCancellationStore,
+    PostgresCheckpointStore,
+    PostgresControlPlaneStore,
+    PostgresGovernanceLedger,
+    PostgresIdempotencyStore,
+    PostgresLeaseStore,
+    PostgresTaskRepository,
+    PostgresWorkflowReportStore,
+)
 from .service import (
     GovernedReadWorkflowService,
     WorkflowReplanLimitError,
@@ -22,6 +32,14 @@ __all__ = [
     "GovernedReadWorkflowService",
     "InMemoryWorkflowReportStore",
     "SQLiteWorkflowReportStore",
+    "PostgresControlPlaneStore",
+    "PostgresCancellationStore",
+    "PostgresCheckpointStore",
+    "PostgresGovernanceLedger",
+    "PostgresIdempotencyStore",
+    "PostgresLeaseStore",
+    "PostgresTaskRepository",
+    "PostgresWorkflowReportStore",
     "WorkflowReportStore",
     "WorkflowReplanLimitError",
 ]

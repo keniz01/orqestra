@@ -30,6 +30,7 @@ services:
       AUTH0_DOMAIN_FILE: /run/secrets/auth0_domain
       AUTH0_AUDIENCE_FILE: /run/secrets/auth0_audience
       ORQESTRA_TENANT_DATABASES_FILE: /run/secrets/tenant_databases
+      ORQESTRA_CONTROL_DATABASE_DSN_FILE: /run/secrets/control_database_dsn
       ORQESTRA_DATABASE_ID: ${ORQESTRA_DATABASE_ID:-analytics}
       ORQESTRA_ALLOWED_ROLES: ${ORQESTRA_ALLOWED_ROLES:-viewer}
       ORQESTRA_DB_CONNECT_TIMEOUT: ${ORQESTRA_DB_CONNECT_TIMEOUT:-5}
@@ -38,6 +39,7 @@ services:
       - auth0_domain
       - auth0_audience
       - tenant_databases
+      - control_database_dsn
     networks:
       - frontend
       - backend
@@ -102,3 +104,5 @@ secrets:
     file: ${AUTH0_AUDIENCE_FILE:?Set AUTH0_AUDIENCE_FILE to a provisioned secret file}
   tenant_databases:
     file: ${ORQESTRA_TENANT_DATABASES_FILE:?Set ORQESTRA_TENANT_DATABASES_FILE to a provisioned JSON file}
+  control_database_dsn:
+    file: ${ORQESTRA_CONTROL_DATABASE_DSN_FILE:?Set ORQESTRA_CONTROL_DATABASE_DSN_FILE to a provisioned control-plane DSN file}

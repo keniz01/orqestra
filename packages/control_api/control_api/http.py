@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+from time import monotonic
 from collections.abc import Callable, Iterable
 from typing import Protocol
 
 from execution_kernel import Principal
 
 from .service import GovernedReadControl, GoalRequest
+from .observability import RequestMetrics, request_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,27 +30,51 @@ class WsgiGovernedReadApplication:
         self,
         control: GovernedReadControl,
         principal_resolver: PrincipalResolver,
+        *,
+        max_body_bytes: int = 16_384,
+        max_goal_chars: int = 2_000,
+        metrics: RequestMetrics | None = None,
     ) -> None:
+        if max_body_bytes < 1 or max_goal_chars < 1:
+            raise ValueError("request limits must be positive")
         self._control = control
         self._principal_resolver = principal_resolver
+        self._max_body_bytes = max_body_bytes
+        self._max_goal_chars = max_goal_chars
+        self.metrics = metrics or RequestMetrics()
 
     def __call__(
         self,
         environ: dict[str, object],
         start_response: Callable[[str, list[tuple[str, str]]], object],
     ) -> Iterable[bytes]:
+        current_request_id = request_id(environ)
+        environ["ORQESTRA_REQUEST_ID"] = current_request_id
+        started = monotonic()
         try:
             principal = self._principal_resolver.resolve(environ)
         except PermissionError as exc:
-            _LOGGER.info("Request authentication failed: %s", exc)
+            _LOGGER.info(
+                "request_rejected",
+                extra={"request_id": current_request_id, "reason": "authentication"},
+            )
             return self._response(
-                start_response, "401 Unauthorized", {"error": "Authentication required."}
+                start_response,
+                "401 Unauthorized",
+                {"error": "Authentication required."},
+                current_request_id,
+                started,
             )
 
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
         path = str(environ.get("PATH_INFO", ""))
         if method == "POST" and path == "/api/workflows":
-            return self._submit(environ, principal, start_response)
+            return self._submit(
+                environ,
+                principal,
+                start_response,
+                started=started,
+            )
         if method == "GET" and path.startswith("/api/workflows/"):
             trace_id = path.removeprefix("/api/workflows/")
             try:
@@ -56,70 +82,132 @@ class WsgiGovernedReadApplication:
             except (PermissionError, ValueError) as exc:
                 _LOGGER.info("Report request rejected: %s", exc)
                 return self._response(
-                    start_response, "404 Not Found", {"error": "Report not found."}
+                    start_response,
+                    "404 Not Found",
+                    {"error": "Report not found."},
+                    current_request_id,
+                    started,
                 )
             if report is None:
                 return self._response(
-                    start_response, "404 Not Found", {"error": "Report not found."}
+                    start_response,
+                    "404 Not Found",
+                    {"error": "Report not found."},
+                    current_request_id,
+                    started,
                 )
-            return self._response(start_response, "200 OK", {"report": _report_json(report)})
-        return self._response(start_response, "404 Not Found", {"error": "Not found."})
+            return self._response(
+                start_response,
+                "200 OK",
+                {"report": _report_json(report)},
+                current_request_id,
+                started,
+            )
+        return self._response(
+            start_response,
+            "404 Not Found",
+            {"error": "Not found."},
+            current_request_id,
+            started,
+        )
 
     def _submit(
         self,
         environ: dict[str, object],
         principal: Principal,
         start_response: Callable[[str, list[tuple[str, str]]], object],
+        *,
+        started: float,
     ) -> Iterable[bytes]:
         try:
-            body = _read_json(environ)
-            response = self._control.submit(principal, GoalRequest(body["goal"]))
+            body = _read_json(environ, max_body_bytes=self._max_body_bytes)
+            goal = body["goal"]
+            if not isinstance(goal, str) or len(goal.strip()) > self._max_goal_chars:
+                raise ValueError("goal exceeds the request limit")
+            response = self._control.submit(principal, GoalRequest(goal))
         except PermissionError as exc:
-            _LOGGER.info("Workflow request rejected: %s", exc)
+            _LOGGER.info(
+                "request_rejected",
+                extra={
+                    "request_id": environ["ORQESTRA_REQUEST_ID"],
+                    "reason": "authorization",
+                },
+            )
             return self._response(
-                start_response, "403 Forbidden", {"error": "Request not authorized."}
+                start_response,
+                "403 Forbidden",
+                {"error": "Request not authorized."},
+                str(environ["ORQESTRA_REQUEST_ID"]),
+                started,
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            _LOGGER.info("Invalid workflow request: %s", exc)
+            _LOGGER.info(
+                "request_rejected",
+                extra={
+                    "request_id": environ["ORQESTRA_REQUEST_ID"],
+                    "reason": "invalid_payload",
+                },
+            )
             return self._response(
-                start_response, "400 Bad Request", {"error": "Invalid request."}
+                start_response,
+                "400 Bad Request",
+                {"error": "Invalid request."},
+                str(environ["ORQESTRA_REQUEST_ID"]),
+                started,
             )
         except Exception:
-            _LOGGER.exception("Unhandled workflow request failure")
+            _LOGGER.exception(
+                "request_failed",
+                extra={"request_id": environ["ORQESTRA_REQUEST_ID"]},
+            )
             return self._response(
-                start_response, "500 Internal Server Error", {"error": "Request failed."}
+                start_response,
+                "500 Internal Server Error",
+                {"error": "Request failed."},
+                str(environ["ORQESTRA_REQUEST_ID"]),
+                started,
             )
         return self._response(
             start_response,
             "200 OK",
             {"trace_id": response.trace_id, "report": _report_json(response.report)},
+            str(environ["ORQESTRA_REQUEST_ID"]),
+            started,
         )
 
-    @staticmethod
     def _response(
+        self,
         start_response: Callable[[str, list[tuple[str, str]]], object],
         status: str,
         payload: dict[str, object],
+        current_request_id: str,
+        started: float,
     ) -> Iterable[bytes]:
         body = json.dumps(payload, default=str, separators=(",", ":")).encode("utf-8")
+        status_code = int(status.split(" ", 1)[0])
+        route = "workflow" if "trace_id" in payload or "report" in payload else "request"
+        self.metrics.record(route, status_code, monotonic() - started)
         start_response(
             status,
             [
                 ("Content-Type", "application/json"),
                 ("Content-Length", str(len(body))),
                 ("Cache-Control", "no-store"),
+                ("X-Request-ID", current_request_id),
             ],
         )
         return [body]
 
 
-def _read_json(environ: dict[str, object]) -> dict[str, object]:
+def _read_json(
+    environ: dict[str, object], *, max_body_bytes: int = 16_384
+) -> dict[str, object]:
     try:
         length = int(str(environ.get("CONTENT_LENGTH", "0")))
     except ValueError as exc:
         raise ValueError("Content-Length must be an integer.") from exc
-    if length < 1 or length > 16_384:
-        raise ValueError("Request body must be between 1 and 16384 bytes.")
+    if length < 1 or length > max_body_bytes:
+        raise ValueError("Request body exceeds the configured limit.")
     stream = environ.get("wsgi.input")
     if stream is None or not hasattr(stream, "read"):
         raise ValueError("Request body is missing.")

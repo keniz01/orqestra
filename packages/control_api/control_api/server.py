@@ -189,7 +189,16 @@ def create_application() -> AsgiGovernedReadApplication:
     return AsgiGovernedReadApplication(
         control,
         auth,
-        readiness_check=lambda: bool(tenant_bindings),
+        readiness_check=lambda: bool(tenant_bindings) and control_store.check_ready(),
+        max_concurrent_requests=int(
+            _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
+        ),
+        max_body_bytes=int(
+            _required_setting("ORQESTRA_MAX_REQUEST_BYTES", default="16384")
+        ),
+        max_goal_chars=int(
+            _required_setting("ORQESTRA_MAX_GOAL_CHARS", default="2000")
+        ),
     )
 
 

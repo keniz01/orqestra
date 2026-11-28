@@ -157,6 +157,14 @@ class PostgresControlPlaneStore:
     def set_event_sink(self, event_sink: Callable[[GovernanceEvent], None]) -> None:
         self._event_sink = event_sink
 
+    def check_ready(self) -> bool:
+        try:
+            with self._connect() as connection:
+                connection.execute("SELECT 1")
+        except psycopg.Error:
+            return False
+        return True
+
     def create(
         self,
         principal: Principal,

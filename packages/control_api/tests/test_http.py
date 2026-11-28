@@ -40,15 +40,17 @@ class Control:
         return self.report if trace_id == self.report.trace_id else None
 
 
-def call(app, method, path, payload=b""):
+def call(app, method, path, payload=b"", headers=None):
+    environ = {
+        "REQUEST_METHOD": method,
+        "PATH_INFO": path,
+        "CONTENT_LENGTH": str(len(payload)),
+        "wsgi.input": io.BytesIO(payload),
+    }
+    environ.update(headers or {})
     responses = []
     body = app(
-        {
-            "REQUEST_METHOD": method,
-            "PATH_INFO": path,
-            "CONTENT_LENGTH": str(len(payload)),
-            "wsgi.input": io.BytesIO(payload),
-        },
+        environ,
         lambda status, headers: responses.append((status, headers)),
     )
     return responses[0], json.loads(b"".join(body))
@@ -84,3 +86,24 @@ def test_http_adapter_rejects_malformed_goal_body():
 
     assert response[0] == "400 Bad Request"
     assert payload["error"] == "Invalid request."
+
+
+def test_http_adapter_preserves_safe_request_id_and_enforces_goal_limit():
+    app = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+        max_goal_chars=4,
+    )
+
+    response, payload = call(
+        app,
+        "POST",
+        "/api/workflows",
+        json.dumps({"goal": "too long"}).encode(),
+        {"HTTP_X_REQUEST_ID": "request-123"},
+    )
+
+    assert response[0] == "400 Bad Request"
+    assert payload["error"] == "Invalid request."
+    assert ("X-Request-ID", "request-123") in response[1]
+    assert app.metrics.snapshot()["requests"]["request:400"] == 1

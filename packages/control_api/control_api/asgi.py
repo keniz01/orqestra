@@ -26,9 +26,21 @@ class AsgiGovernedReadApplication:
         principal_resolver: PrincipalResolver,
         *,
         readiness_check: ReadinessCheck | None = None,
+        max_concurrent_requests: int = 32,
+        max_body_bytes: int = 16_384,
+        max_goal_chars: int = 2_000,
     ) -> None:
-        self._wsgi = WsgiGovernedReadApplication(control, principal_resolver)
+        if max_concurrent_requests < 1:
+            raise ValueError("max_concurrent_requests must be positive")
+        self._wsgi = WsgiGovernedReadApplication(
+            control,
+            principal_resolver,
+            max_body_bytes=max_body_bytes,
+            max_goal_chars=max_goal_chars,
+        )
         self._readiness_check = readiness_check or (lambda: True)
+        self._concurrency = asyncio.Semaphore(max_concurrent_requests)
+        self._max_body_bytes = max_body_bytes
 
     async def __call__(
         self, scope: dict[str, Any], receive: Receive, send: Send
@@ -46,7 +58,10 @@ class AsgiGovernedReadApplication:
             await self._send_json(send, 200, {"status": "ok"})
             return
         if path == "/readyz":
-            ready = self._readiness_check()
+            try:
+                ready = self._readiness_check()
+            except Exception:
+                ready = False
             await self._send_json(
                 send,
                 200 if ready else 503,
@@ -54,8 +69,16 @@ class AsgiGovernedReadApplication:
             )
             return
 
+        if self._concurrency.locked():
+            await self._send_json(send, 503, {"error": "Service busy."})
+            return
+        await self._concurrency.acquire()
         try:
-            environ = await _as_wsgi_environ(scope, receive)
+            environ = await _as_wsgi_environ(
+                scope,
+                receive,
+                max_body_bytes=self._max_body_bytes,
+            )
             response_status: str | None = None
             response_headers: list[tuple[str, str]] = []
 
@@ -78,6 +101,8 @@ class AsgiGovernedReadApplication:
         except Exception:
             await self._send_json(send, 500, {"error": "Request failed."})
             return
+        finally:
+            self._concurrency.release()
 
         await send(
             {
@@ -118,7 +143,10 @@ class AsgiGovernedReadApplication:
 
 
 async def _as_wsgi_environ(
-    scope: dict[str, Any], receive: Receive
+    scope: dict[str, Any],
+    receive: Receive,
+    *,
+    max_body_bytes: int = 16_384,
 ) -> dict[str, object]:
     body = bytearray()
     while True:
@@ -129,7 +157,7 @@ async def _as_wsgi_environ(
         if not isinstance(chunk, bytes):
             raise ValueError("Invalid request body.")
         body.extend(chunk)
-        if len(body) > 16_384:
+        if len(body) > max_body_bytes:
             raise ValueError("Request body is too large.")
         if not message.get("more_body", False):
             break

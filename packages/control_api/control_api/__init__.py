@@ -9,6 +9,7 @@ from .service import (
     ReadContextProvider,
 )
 from .http import PrincipalResolver, WsgiGovernedReadApplication
+from .observability import RequestMetrics
 
 __all__ = [
     "Auth0Configuration",
@@ -20,4 +21,5 @@ __all__ = [
     "ReadContextProvider",
     "PrincipalResolver",
     "WsgiGovernedReadApplication",
+    "RequestMetrics",
 ]

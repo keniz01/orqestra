@@ -9,11 +9,14 @@ printf 'tenant.example.auth0.com\n' >"$tmp_dir/auth0-domain"
 printf 'https://api.example.com\n' >"$tmp_dir/auth0-audience"
 printf '{"org-1":{"analytics":"postgresql://orqestra:ci-password@postgres:5432/orqestra"}}\n' \
   >"$tmp_dir/tenant-databases.json"
+printf 'postgresql://orqestra:ci-password@postgres:5432/orqestra\n' \
+  >"$tmp_dir/control-database-dsn"
 
 export POSTGRES_PASSWORD_FILE="$tmp_dir/postgres-password"
 export AUTH0_DOMAIN_FILE="$tmp_dir/auth0-domain"
 export AUTH0_AUDIENCE_FILE="$tmp_dir/auth0-audience"
 export ORQESTRA_TENANT_DATABASES_FILE="$tmp_dir/tenant-databases.json"
+export ORQESTRA_CONTROL_DATABASE_DSN_FILE="$tmp_dir/control-database-dsn"
 export ORQESTRA_IMAGE_REGISTRY="ghcr.io/example/orqestra"
 export ORQESTRA_IMAGE_TAG="ci"
 

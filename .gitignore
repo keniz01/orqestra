@@ -7,5 +7,7 @@ dist/
 build/
 *.egg-info/
 .env
+.env.*
+!.env.example
 secrets/
 .DS_Store

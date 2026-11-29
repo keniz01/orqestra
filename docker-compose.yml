@@ -33,6 +33,13 @@ services:
       ORQESTRA_CONTROL_DATABASE_DSN_FILE: /run/secrets/control_database_dsn
       ORQESTRA_DATABASE_ID: ${ORQESTRA_DATABASE_ID:-analytics}
       ORQESTRA_ALLOWED_ROLES: ${ORQESTRA_ALLOWED_ROLES:-viewer}
+      ORQESTRA_MODEL_PROVIDER: ${ORQESTRA_MODEL_PROVIDER:-reference}
+      ORQESTRA_MODEL: ${ORQESTRA_MODEL:-reference-v1}
+      ORQESTRA_MODEL_ENDPOINT: ${ORQESTRA_MODEL_ENDPOINT:-}
+      ORQESTRA_MODEL_API_KEY_FILE: /run/secrets/model_api_key
+      ORQESTRA_PROMPT_VERSION: ${ORQESTRA_PROMPT_VERSION:-goal-context-v1}
+      ORQESTRA_MODEL_TIMEOUT: ${ORQESTRA_MODEL_TIMEOUT:-10}
+      ORQESTRA_CATALOG_DB: ${ORQESTRA_CATALOG_DB:-:memory:}
       ORQESTRA_DB_CONNECT_TIMEOUT: ${ORQESTRA_DB_CONNECT_TIMEOUT:-5}
       ORQESTRA_DB_TIMEOUT: ${ORQESTRA_DB_TIMEOUT:-30}
       ORQESTRA_MAX_CONCURRENT_REQUESTS: ${ORQESTRA_MAX_CONCURRENT_REQUESTS:-32}
@@ -43,6 +50,7 @@ services:
       - auth0_audience
       - tenant_databases
       - control_database_dsn
+      - model_api_key
     networks:
       - frontend
       - backend
@@ -109,3 +117,5 @@ secrets:
     file: ${ORQESTRA_TENANT_DATABASES_FILE:?Set ORQESTRA_TENANT_DATABASES_FILE to a provisioned JSON file}
   control_database_dsn:
     file: ${ORQESTRA_CONTROL_DATABASE_DSN_FILE:?Set ORQESTRA_CONTROL_DATABASE_DSN_FILE to a provisioned control-plane DSN file}
+  model_api_key:
+    file: ${ORQESTRA_MODEL_API_KEY_FILE:?Set ORQESTRA_MODEL_API_KEY_FILE to a provisioned model API key file}

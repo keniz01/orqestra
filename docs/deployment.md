@@ -1,63 +1,147 @@
-# Deployment and rollback
+# Local staging deployment
 
-The Compose stack requires provisioned secret files; no secret values belong in
-the repository. Copy `.env.example` to an operator-managed environment file and
-set the four `*_FILE` paths to files readable by the deployment user:
+Staging runs on the Apple Silicon MacBook itself. Docker Desktop supplies the
+Linux container runtime; no VPS, remote Linux host, SSH deployment, or
+Kubernetes cluster is required. The checkout is `~/orqestra`, the host
+identifier is `macbook-staging`, and the initial endpoint is
+`http://127.0.0.1:8080`.
+
+## Prerequisites
+
+- macOS on Apple Silicon with Docker Desktop installed and running.
+- Docker Compose v2, provided by Docker Desktop.
+- A checkout at `~/orqestra`.
+- Staging-only Auth0 settings, tenant database bindings, and control-plane
+  database credentials.
+- Network access from Docker Desktop to Auth0, the configured model provider,
+  tenant databases, and GHCR when pulling release images.
+
+The pinned PostgreSQL image and the pinned Python, Node, and Nginx image
+indexes provide ARM variants. Docker Desktop may run an image's Linux
+container guest even though the host is macOS.
+
+## Initial setup
 
 ```bash
+mkdir -p ~/orqestra
+cd ~/orqestra
+cp .env.example .env
+mkdir -p secrets
+chmod 700 secrets
+chmod 600 .env
+```
+
+Create these local, untracked files with staging-only values:
+
+```text
+secrets/postgres_password.txt
+secrets/auth0_domain.txt
+secrets/auth0_audience.txt
+secrets/tenant_databases.json
+secrets/control_database_dsn.txt
+secrets/model_api_key.txt
+```
+
+The local Compose PostgreSQL service is addressed as `postgres` by containers,
+so the control DSN normally uses
+`postgresql://orqestra:<password>@postgres:5432/orqestra`. Tenant DSNs may use
+external hostnames. If a tenant database runs on the MacBook host, use
+`host.docker.internal` in that DSN; do not use Linux-only host-gateway
+assumptions. Do not publish database ports.
+
+Set `ORQESTRA_MODEL_PROVIDER=reference` for the built-in provider. For an HTTP
+model provider, set the existing `ORQESTRA_MODEL_PROVIDER`, `ORQESTRA_MODEL`,
+`ORQESTRA_MODEL_ENDPOINT`, `ORQESTRA_MODEL_API_KEY_FILE`, and
+`ORQESTRA_PROMPT_VERSION` settings in the untracked `.env`. Keep `.env`
+and the secret files readable only by the local macOS user. The API key file
+may be empty for the reference provider.
+
+## Deploy locally
+
+The deployment script checks Docker Desktop and Compose v2, validates required
+secret files through Compose rendering, builds local application images, starts
+the three services, waits for health checks, and probes both application and
+web endpoints:
+
+```bash
+cd ~/orqestra
+./scripts/deploy-staging.sh up
+```
+
+The control service initializes the schema from
+`migrations/001_control_plane.sql` when it starts. There is no separate
+migration container or command. A migration failure makes the control
+container unhealthy and the deployment command fails; do not bypass that
+failure.
+
+To deploy immutable images published by the release workflow instead of
+building locally:
+
+```bash
+docker login ghcr.io
 export ORQESTRA_IMAGE_REGISTRY=ghcr.io/keniz01/orqestra
 export ORQESTRA_IMAGE_TAG=v0.1.0
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait
+./scripts/deploy-staging.sh up --pull
 ```
 
-The deployment uses the control and web images tagged by the immutable release
-tag. Validate the rendered configuration before starting services:
+Use an immutable release tag, never `latest` or `edge`. GHCR credentials remain
+in Docker's local credential store and must not be written to this repository.
+
+## Verify and operate
 
 ```bash
-./scripts/validate-compose.sh
-docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+curl --fail http://127.0.0.1:8080/healthz
+docker compose ps
+docker compose logs --tail=100 control web postgres
 ```
 
-To roll back, set `ORQESTRA_IMAGE_TAG` to a previously validated release tag
-and recreate only the application services:
+`/healthz` confirms the HTTP process; `/readyz` is also checked inside the
+control container because the control port is intentionally not exposed on the
+MacBook. Authenticated workflow checks must use a real staging Auth0 token and
+staging tenant data. Verify that two tenants cannot read each other's data.
 
 ```bash
-export ORQESTRA_IMAGE_TAG=v0.0.9
-docker compose -f docker-compose.yml -f docker-compose.prod.yml pull control web
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps control web
+./scripts/deploy-staging.sh status
+./scripts/deploy-staging.sh restart
+./scripts/deploy-staging.sh down
 ```
 
-PostgreSQL data is kept in the named volume and is not changed by an
-application-image rollback. A release is not production-ready until the CI
-workflow, Compose smoke test, live PostgreSQL test, health checks, and rollback
-procedure have all been exercised in the target environment.
+`down` stops and removes containers but preserves the named PostgreSQL volume.
+Do not use `docker compose down --volumes` unless intentionally destroying
+local staging data. The MacBook is not assumed to be continuously available;
+start Docker Desktop and run the `up` command when staging is needed.
 
-## Staging recovery evidence
+## Networking and optional HTTPS
 
-Run the local recovery gate before staging promotion:
+Compose keeps `frontend` and `backend` networks private to the stack and binds
+the web port to loopback only. Containers make outbound HTTPS connections
+directly through Docker Desktop. No database or internal service is exposed
+publicly, and TLS verification must remain enabled.
 
-```bash
-./scripts/test-staging-recovery.sh
-```
+Localhost is sufficient for initial staging. If Auth0 callbacks, webhooks, or
+other external redirects require HTTPS, use an approved HTTPS tunnel to the
+loopback web port and register only that temporary callback URL. The tunnel is
+optional, must be access-controlled, and is not part of the baseline staging
+deployment.
 
-The gate builds immutable control and web image tags, verifies PostgreSQL state
-survives a restart, dumps and restores the control database, and runs the
-provider failure, cancellation, lease, tenant-isolation, and live PostgreSQL
-checks. Record the image tag, workflow URL, test output, backup artifact
-checksum, and rollback result in the release evidence store.
+## Troubleshooting
 
-In staging, inject the provisioned Auth0, tenant database, model-provider, and
-control-plane DSN secret files, then deploy only an immutable tag:
+- **Docker unavailable:** start Docker Desktop and wait for `docker info` to
+  succeed.
+- **Compose validation fails:** check every `*_FILE` path in `.env`; files must
+  exist and contain staging-only values.
+- **Control is not ready:** inspect `docker compose logs control postgres`.
+  Check the control DSN, Auth0 settings, tenant JSON, and external database
+  reachability.
+- **External database is unreachable:** use a resolvable hostname or
+  `host.docker.internal` for a service on the MacBook host; do not expose the
+  database to the public internet.
+- **GHCR pull fails:** authenticate with `docker login ghcr.io` and verify the
+  immutable registry and tag. Local build mode does not require GHCR.
+- **Resource pressure:** stop unneeded Docker workloads, keep only the three
+  staging services running, and retain the PostgreSQL named volume. Do not
+  reduce health checks or authentication to make the stack appear healthy.
 
-```bash
-export ORQESTRA_IMAGE_TAG="$RELEASE_TAG"
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait
-curl --fail http://127.0.0.1:8000/healthz
-curl --fail http://127.0.0.1:8000/readyz
-```
-
-Exercise rollback by setting `ORQESTRA_IMAGE_TAG` to the prior validated tag,
-recreating `control` and `web`, and repeating both probes and one authenticated
-tenant-scoped report replay. Do not mark the release complete unless the
-immutable tag, restart recovery, backup restore, tenant isolation, and rollback
-results are all recorded.
+Back up the staging PostgreSQL volume or database independently before
+destructive testing. Production credentials, production tenant bindings, and
+production image tags must not be used in this environment.

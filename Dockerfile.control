@@ -18,6 +18,7 @@ RUN groupadd --system --gid 10001 appgroup && \
       --shell /usr/sbin/nologin appuser
 COPY --from=builder /opt/venv /opt/venv
 COPY packages /app/packages
+COPY migrations /app/migrations
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH="/app/packages/execution_kernel:/app/packages/task_runtime:/app/packages/approval_plane:/app/packages/governance:/app/packages/memory_service:/app/packages/connector_execution:/app/packages/control_api:/app/packages/read_workflows:/app/packages/workflow_reliability:/app/packages/semantic_catalog:/app/packages/governed_orchestrator"
 USER appuser

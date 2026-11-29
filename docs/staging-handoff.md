@@ -19,12 +19,17 @@ The baseline stack is intentionally small:
 - `control`: the authenticated control API, tenant-bound database executor,
   model-provider boundary, and control-plane repositories.
 - `web`: the static experience served by Nginx and proxied to `control`.
+- `mock-llm`: an optional deterministic provider for local smoke tests only.
 
 The web endpoint is bound to `127.0.0.1:${ORQESTRA_WEB_PORT:-8080}`. The
 control port and PostgreSQL port are not published to the host. Compose's
 `frontend` and internal `backend` networks provide service-to-service access.
 Outbound traffic from containers goes through Docker Desktop to Auth0, the
 configured model provider, tenant databases, and GHCR when needed.
+
+The optional `mock-llm` service has no host port and is enabled only with the
+`mock-llm` Compose profile. It is a contract test double, not a real language
+model and not a replacement for real model-provider acceptance testing.
 
 The Dockerfiles use Linux base images because application containers need a
 Linux userspace. That is an implementation detail of Docker Desktop, not a
@@ -82,6 +87,19 @@ The release workflow still builds on GitHub Actions, but deployment and image
 pulling happen locally on the MacBook. Record the immutable tag and commit SHA,
 not credentials.
 
+For a deterministic local provider smoke test, set these untracked `.env`
+values and enable the optional profile:
+
+```env
+ORQESTRA_MODEL_PROVIDER=http
+ORQESTRA_MODEL=staging-mock-v1
+ORQESTRA_MODEL_ENDPOINT=http://mock-llm:8080/plan
+```
+
+```bash
+./scripts/deploy-staging.sh up --mock-llm
+```
+
 ### 4. Verify
 
 ```bash
@@ -91,10 +109,10 @@ docker compose logs --tail=100 control web postgres
 ```
 
 The deployment script also checks control `/healthz` and `/readyz` from inside
-the private Compose network. Complete an authenticated staging request with a
-real Auth0 token, verify tenant isolation, and verify that the configured model
-provider and tenant database are reachable. Do not replace these integrations
-with mocks for staging acceptance.
+the private Compose network. Complete an authenticated staging request with a real Auth0 token, verify
+tenant isolation, and verify that the configured tenant database is reachable.
+The mock provider is suitable only for local contract smoke tests; real model
+provider connectivity must still be tested separately for staging acceptance.
 
 ### 5. Recovery and rollback
 

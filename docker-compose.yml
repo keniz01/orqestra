@@ -98,6 +98,28 @@ services:
       retries: 12
       start_period: 5s
 
+  mock-llm:
+    profiles:
+      - mock-llm
+    build:
+      context: .
+      dockerfile: Dockerfile.mock-llm
+    networks:
+      - frontend
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
 networks:
   frontend:
   backend:

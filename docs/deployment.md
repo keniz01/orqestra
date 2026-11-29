@@ -56,6 +56,19 @@ model provider, set the existing `ORQESTRA_MODEL_PROVIDER`, `ORQESTRA_MODEL`,
 and the secret files readable only by the local macOS user. The API key file
 may be empty for the reference provider.
 
+For deterministic local smoke tests, use the optional lightweight mock provider:
+
+```env
+ORQESTRA_MODEL_PROVIDER=http
+ORQESTRA_MODEL=staging-mock-v1
+ORQESTRA_MODEL_ENDPOINT=http://mock-llm:8080/plan
+```
+
+Start it with `./scripts/deploy-staging.sh up --mock-llm`. The mock service is
+private to the Compose network, accepts the repository's typed `/plan` request,
+and returns one allowed capability without calling an external model. It is
+not a substitute for validating the real configured model provider.
+
 ## Deploy locally
 
 The deployment script checks Docker Desktop and Compose v2, validates required
@@ -73,6 +86,13 @@ The control service initializes the schema from
 migration container or command. A migration failure makes the control
 container unhealthy and the deployment command fails; do not bypass that
 failure.
+
+When using the local mock provider, set the three mock settings above before
+starting the profile:
+
+```bash
+./scripts/deploy-staging.sh up --mock-llm
+```
 
 To deploy immutable images published by the release workflow instead of
 building locally:

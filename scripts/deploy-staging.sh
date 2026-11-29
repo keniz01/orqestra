@@ -6,21 +6,26 @@ cd "$repo_root"
 
 mode="local"
 action="up"
+mock_llm=false
 while (($#)); do
   case "$1" in
     --pull)
       mode="pull"
+      ;;
+    --mock-llm)
+      mock_llm=true
       ;;
     up|down|restart|status)
       action="$1"
       ;;
     -h|--help)
       cat <<'USAGE'
-Usage: ./scripts/deploy-staging.sh [up|down|restart|status] [--pull]
+Usage: ./scripts/deploy-staging.sh [up|down|restart|status] [--pull] [--mock-llm]
 
 With no --pull flag, build the control and web images from this checkout.
 With --pull, use the immutable control and web images selected by
 ORQESTRA_IMAGE_REGISTRY and ORQESTRA_IMAGE_TAG.
+With --mock-llm, enable the optional deterministic local model provider.
 USAGE
       exit 0
       ;;
@@ -48,6 +53,9 @@ if ! docker compose version >/dev/null 2>&1; then
 fi
 
 compose=(docker compose -f docker-compose.yml)
+if [[ "$mock_llm" == true ]]; then
+  compose+=( --profile mock-llm )
+fi
 if [[ "$mode" == "pull" ]]; then
   : "${ORQESTRA_IMAGE_REGISTRY:?Set ORQESTRA_IMAGE_REGISTRY for --pull}"
   : "${ORQESTRA_IMAGE_TAG:?Set ORQESTRA_IMAGE_TAG for --pull}"
@@ -61,6 +69,9 @@ case "$action" in
       "${compose[@]}" build control web
     else
       "${compose[@]}" pull postgres control web
+    fi
+    if [[ "$mock_llm" == true ]]; then
+      "${compose[@]}" build mock-llm
     fi
     "${compose[@]}" up -d --wait
     ;;

@@ -12,8 +12,9 @@ default evaluate := {
 }
 
 allow if {
+	input.principal.user_id != ""
+	input.principal.org_id != ""
 	input.capability == "data.execute_read_query"
-	input.database_id == "analytics"
 	some role in input.principal.roles
 	lower(role) in {"viewer", "admin"}
 }

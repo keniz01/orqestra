@@ -15,6 +15,7 @@ from control_api import (
     GovernedReadControl,
 )
 from control_api.audit import persist_kernel_audit
+from control_api.runtime import require_durable_catalog, require_durable_memory_store
 from execution_kernel import (
     ExecutionKernel,
     Principal,
@@ -85,6 +86,8 @@ class _ServerOwnedQueryBuilder:
 
 class _CatalogContextProvider:
     def __init__(self, catalog_path: str) -> None:
+        require_durable_catalog(catalog_path)
+        require_durable_memory_store()
         self._assembler = ContextAssembler(
             SQLiteSemanticCatalog(catalog_path),
             InMemoryMemoryStore(),

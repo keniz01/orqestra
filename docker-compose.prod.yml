@@ -2,6 +2,9 @@ services:
   control:
     image: ${ORQESTRA_IMAGE_REGISTRY:?Set ORQESTRA_IMAGE_REGISTRY}/control:${ORQESTRA_IMAGE_TAG:?Set ORQESTRA_IMAGE_TAG}
     build: !reset null
+    environment:
+      ORQESTRA_ENVIRONMENT: production
+      ORQESTRA_CATALOG_DB: ${ORQESTRA_CATALOG_DB:?Set ORQESTRA_CATALOG_DB to a durable catalog database}
 
   web:
     image: ${ORQESTRA_IMAGE_REGISTRY:?Set ORQESTRA_IMAGE_REGISTRY}/web:${ORQESTRA_IMAGE_TAG:?Set ORQESTRA_IMAGE_TAG}

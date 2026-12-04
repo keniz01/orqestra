@@ -42,11 +42,13 @@ def test_postgres_control_plane_survives_reopen_and_preserves_tenant_scope():
         expected_version=task.version,
     )
     lease = PostgresLeaseStore(store).acquire(
+        principal.org_id,
         task.task_id,
         "worker-1",
         timedelta(minutes=1),
     )
     checkpoint = PostgresCheckpointStore(store).save(
+        principal.org_id,
         task.task_id,
         {"status": "running"},
     )
@@ -65,8 +67,14 @@ def test_postgres_control_plane_survives_reopen_and_preserves_tenant_scope():
 
     reopened = PostgresControlPlaneStore(dsn)
     assert PostgresTaskRepository(reopened).get(principal, task.task_id).status is TaskStatus.RUNNING
-    assert PostgresCheckpointStore(reopened).latest(task.task_id).version == checkpoint.version
-    assert PostgresLeaseStore(reopened).get(task.task_id).lease_id == lease.lease_id
+    assert (
+        PostgresCheckpointStore(reopened).latest(principal.org_id, task.task_id).version
+        == checkpoint.version
+    )
+    assert (
+        PostgresLeaseStore(reopened).get(principal.org_id, task.task_id).lease_id
+        == lease.lease_id
+    )
     assert (
         PostgresWorkflowReportStore(reopened)
         .get(principal.org_id, task.task_id)

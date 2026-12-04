@@ -405,21 +405,31 @@ class SQLiteLeaseStore:
     def __init__(self, store: SQLiteReliabilityStore) -> None:
         self._store = store
 
-    def get(self, workflow_id: str, *, now: datetime | None = None) -> Lease | None:
+    def get(
+        self,
+        org_id: str,
+        workflow_id: str,
+        *,
+        now: datetime | None = None,
+    ) -> Lease | None:
+        del org_id
         return self._store.get_lease(workflow_id, now=now)
 
     def acquire(
         self,
+        org_id: str,
         workflow_id: str,
         owner_id: str,
         ttl: timedelta,
         *,
         now: datetime | None = None,
     ) -> Lease:
+        del org_id
         return self._store.acquire_lease(workflow_id, owner_id, ttl, now=now)
 
     def renew(
         self,
+        org_id: str,
         workflow_id: str,
         lease_id: str,
         owner_id: str,
@@ -427,6 +437,7 @@ class SQLiteLeaseStore:
         *,
         now: datetime | None = None,
     ) -> Lease:
+        del org_id
         return self._store.renew_lease(
             workflow_id,
             lease_id,
@@ -437,12 +448,14 @@ class SQLiteLeaseStore:
 
     def release(
         self,
+        org_id: str,
         workflow_id: str,
         lease_id: str,
         owner_id: str,
         *,
         now: datetime | None = None,
     ) -> None:
+        del org_id
         self._store.release_lease(
             workflow_id,
             lease_id,
@@ -457,11 +470,13 @@ class SQLiteCheckpointStore:
     def __init__(self, store: SQLiteReliabilityStore) -> None:
         self._store = store
 
-    def latest(self, workflow_id: str) -> Checkpoint | None:
+    def latest(self, org_id: str, workflow_id: str) -> Checkpoint | None:
+        del org_id
         return self._store.latest_checkpoint(workflow_id)
 
     def save(
         self,
+        org_id: str,
         workflow_id: str,
         state: Mapping[str, Any],
         *,
@@ -469,6 +484,7 @@ class SQLiteCheckpointStore:
         checkpoint_id: str | None = None,
         now: datetime | None = None,
     ) -> Checkpoint:
+        del org_id
         return self._store.save_checkpoint(
             workflow_id,
             state,
@@ -486,15 +502,19 @@ class SQLiteCancellationStore:
 
     def request(
         self,
+        org_id: str,
         workflow_id: str,
         reason: str = "Cancellation requested.",
         *,
         now: datetime | None = None,
     ) -> Cancellation:
+        del org_id
         return self._store.request_cancellation(workflow_id, reason, now=now)
 
-    def get(self, workflow_id: str) -> Cancellation | None:
+    def get(self, org_id: str, workflow_id: str) -> Cancellation | None:
+        del org_id
         return self._store.get_cancellation(workflow_id)
 
-    def raise_if_cancelled(self, workflow_id: str) -> None:
+    def raise_if_cancelled(self, org_id: str, workflow_id: str) -> None:
+        del org_id
         self._store.raise_if_cancelled(workflow_id)

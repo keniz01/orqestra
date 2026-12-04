@@ -111,6 +111,7 @@ class GovernedReadOrchestrator:
             expected_version=task.version,
         )
         lease = self._leases.acquire(
+            principal.org_id,
             task.task_id,
             self._owner_id,
             self._lease_ttl,
@@ -139,6 +140,7 @@ class GovernedReadOrchestrator:
         )
 
         checkpoint = self._checkpoints.save(
+            principal.org_id,
             task.task_id,
             {"status": "running", "completed_steps": [], "completed_results": []},
             now=self._now(),
@@ -146,8 +148,8 @@ class GovernedReadOrchestrator:
         results: list[GovernedCapabilityResult] = []
         try:
             for step in plan.steps:
-                self._ensure_lease(lease)
-                self._cancellations.raise_if_cancelled(task.task_id)
+                self._ensure_lease(principal.org_id, lease)
+                self._cancellations.raise_if_cancelled(principal.org_id, task.task_id)
                 self._emit(
                     principal,
                     task.task_id,
@@ -194,6 +196,7 @@ class GovernedReadOrchestrator:
                     raise ValueError("Executor result does not match the planned step.")
                 results.append(result)
                 checkpoint = self._checkpoints.save(
+                    principal.org_id,
                     task.task_id,
                     {
                         "status": "running",
@@ -214,8 +217,8 @@ class GovernedReadOrchestrator:
                     capability=step.capability,
                     payload={"step_id": step.step_id, "version": checkpoint.version},
                 )
-                self._ensure_lease(lease)
-            self._cancellations.raise_if_cancelled(task.task_id)
+                self._ensure_lease(principal.org_id, lease)
+            self._cancellations.raise_if_cancelled(principal.org_id, task.task_id)
             result = self._review(plan, self._runner.run(plan, results))
         except WorkflowCancelled as exc:
             result = ReadWorkflowResult(
@@ -225,7 +228,7 @@ class GovernedReadOrchestrator:
             task, checkpoint = self._finish(
                 principal, task, TaskStatus.CANCELLED, result, checkpoint
             )
-            self._release(lease)
+            self._release(principal.org_id, lease)
             return self._outcome(task, result, checkpoint, lease.lease_id, plan)
 
         except (LookupError, PermissionError) as exc:
@@ -236,7 +239,7 @@ class GovernedReadOrchestrator:
             task, checkpoint = self._finish(
                 principal, task, TaskStatus.FAILED, result, checkpoint
             )
-            self._release(lease)
+            self._release(principal.org_id, lease)
             return self._outcome(task, result, checkpoint, lease.lease_id, plan)
 
         task_status = (
@@ -247,7 +250,7 @@ class GovernedReadOrchestrator:
         task, checkpoint = self._finish(
             principal, task, task_status, result, checkpoint
         )
-        self._release(lease)
+        self._release(principal.org_id, lease)
         return self._outcome(task, result, checkpoint, lease.lease_id, plan)
 
     def resume(
@@ -259,7 +262,7 @@ class GovernedReadOrchestrator:
         """Resume a running task from its latest checkpoint."""
 
         task = self._tasks.get(principal, task_id)
-        checkpoint = self._checkpoints.latest(task_id)
+        checkpoint = self._checkpoints.latest(principal.org_id, task_id)
         if checkpoint is None:
             raise LookupError("Workflow checkpoint was not found.")
         results = [
@@ -270,6 +273,7 @@ class GovernedReadOrchestrator:
             item.step_id for item in results
         } | set(checkpoint.state.get("completed_steps", []))
         lease = self._leases.acquire(
+            principal.org_id,
             task_id,
             self._owner_id,
             self._lease_ttl,
@@ -279,8 +283,8 @@ class GovernedReadOrchestrator:
             for step in plan.steps:
                 if step.step_id in completed_steps:
                     continue
-                self._ensure_lease(lease)
-                self._cancellations.raise_if_cancelled(task_id)
+                self._ensure_lease(principal.org_id, lease)
+                self._cancellations.raise_if_cancelled(principal.org_id, task_id)
                 try:
                     result = self._executor.execute(principal, task_id, step)
                 except PermissionError:
@@ -299,6 +303,7 @@ class GovernedReadOrchestrator:
                     raise ValueError("Executor result does not match the planned step.")
                 results.append(result)
                 checkpoint = self._checkpoints.save(
+                    principal.org_id,
                     task_id,
                     {
                         "status": "running",
@@ -319,7 +324,7 @@ class GovernedReadOrchestrator:
             task, checkpoint = self._finish(
                 principal, task, TaskStatus.CANCELLED, result, checkpoint
             )
-            self._release(lease)
+            self._release(principal.org_id, lease)
             return self._outcome(task, result, checkpoint, lease.lease_id, plan)
         except (LookupError, PermissionError) as exc:
             result = ReadWorkflowResult(
@@ -329,7 +334,7 @@ class GovernedReadOrchestrator:
             task, checkpoint = self._finish(
                 principal, task, TaskStatus.FAILED, result, checkpoint
             )
-            self._release(lease)
+            self._release(principal.org_id, lease)
             return self._outcome(task, result, checkpoint, lease.lease_id, plan)
 
         task_status = (
@@ -340,7 +345,7 @@ class GovernedReadOrchestrator:
         task, checkpoint = self._finish(
             principal, task, task_status, result, checkpoint
         )
-        self._release(lease)
+        self._release(principal.org_id, lease)
         return self._outcome(task, result, checkpoint, lease.lease_id, plan)
 
     @staticmethod
@@ -456,6 +461,7 @@ class GovernedReadOrchestrator:
     ) -> tuple[Task, Checkpoint]:
         checkpoint_version = checkpoint.version
         checkpoint = self._checkpoints.save(
+            task.owner.org_id,
             task.task_id,
             {"status": result.state.value, "reason": result.reason},
             expected_version=checkpoint_version,
@@ -477,9 +483,10 @@ class GovernedReadOrchestrator:
         )
         return updated, checkpoint
 
-    def _release(self, lease: Lease) -> None:
+    def _release(self, org_id: str, lease: Lease) -> None:
         try:
             self._leases.release(
+                org_id,
                 lease.workflow_id,
                 lease.lease_id,
                 lease.owner_id,
@@ -488,8 +495,8 @@ class GovernedReadOrchestrator:
         except (LookupError, PermissionError):
             pass
 
-    def _ensure_lease(self, lease: Lease) -> None:
-        current = self._leases.get(lease.workflow_id, now=self._now())
+    def _ensure_lease(self, org_id: str, lease: Lease) -> None:
+        current = self._leases.get(org_id, lease.workflow_id, now=self._now())
         if current is None or current.lease_id != lease.lease_id:
             raise PermissionError("Workflow lease is stale or expired.")
 

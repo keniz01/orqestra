@@ -11,6 +11,7 @@ from .models import (
 )
 from .store import InMemoryMemoryStore, MemoryAuthorizationError, MemoryNotFound
 from .sqlite_store import SQLiteMemoryStore
+from .postgres_store import EmbeddingProvider, PostgresMemoryStore
 
 __all__ = [
     "InMemoryMemoryStore",
@@ -24,4 +25,6 @@ __all__ = [
     "MemoryScope",
     "RetentionClass",
     "SQLiteMemoryStore",
+    "EmbeddingProvider",
+    "PostgresMemoryStore",
 ]

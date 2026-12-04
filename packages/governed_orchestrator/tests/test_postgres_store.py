@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 
 from execution_kernel import Principal
+from governance import GovernanceEvent
 from governed_orchestrator import (
     PostgresCheckpointStore,
     PostgresControlPlaneStore,
@@ -74,3 +75,44 @@ def test_postgres_control_plane_survives_reopen_and_preserves_tenant_scope():
     )
     with pytest.raises(TaskScopeError):
         PostgresTaskRepository(reopened).get(other_principal, task.task_id)
+
+
+def test_postgres_governance_events_form_a_hash_chain():
+    dsn = _dsn()
+    store = PostgresControlPlaneStore(dsn)
+    first = GovernanceEvent(
+        org_id="org-a",
+        event_type="security.first",
+        actor_user_id="user-a",
+        decision="deny",
+        reason="First event.",
+    )
+    second = GovernanceEvent(
+        org_id="org-a",
+        event_type="security.second",
+        actor_user_id="user-a",
+        decision="allow",
+        reason="Second event.",
+    )
+
+    store.append(first)
+    store.append(second)
+
+    import psycopg
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(dsn, row_factory=dict_row) as connection:
+        rows = connection.execute(
+            """
+            SELECT prev_audit_hash, audit_hash
+            FROM governance_events
+            WHERE event_id IN (%s, %s)
+            ORDER BY sequence
+            """,
+            (first.event_id, second.event_id),
+        ).fetchall()
+
+    assert rows[0]["prev_audit_hash"] == ""
+    assert rows[0]["audit_hash"]
+    assert rows[1]["prev_audit_hash"] == rows[0]["audit_hash"]
+    assert rows[1]["audit_hash"]

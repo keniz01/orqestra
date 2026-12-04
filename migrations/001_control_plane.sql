@@ -24,8 +24,14 @@ CREATE TABLE IF NOT EXISTS governance_events (
     approval_id TEXT,
     capability TEXT,
     payload_json JSONB NOT NULL,
-    occurred_at TIMESTAMPTZ NOT NULL
+    occurred_at TIMESTAMPTZ NOT NULL,
+    prev_audit_hash TEXT NOT NULL DEFAULT '',
+    audit_hash TEXT NOT NULL DEFAULT ''
 );
+ALTER TABLE governance_events
+    ADD COLUMN IF NOT EXISTS prev_audit_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE governance_events
+    ADD COLUMN IF NOT EXISTS audit_hash TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS governance_events_org_task_idx
     ON governance_events (org_id, task_id, sequence);
 

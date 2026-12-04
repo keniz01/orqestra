@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from memory_service import OpenAIEmbeddingProvider
+from memory_service import OllamaEmbeddingProvider, OpenAIEmbeddingProvider
 
 
 class _Response:
@@ -48,3 +48,22 @@ def test_openai_provider_rejects_invalid_vector_response():
     ):
         with pytest.raises(RuntimeError, match="invalid response"):
             OpenAIEmbeddingProvider("test-key").embed("catalog text")
+
+
+def test_ollama_provider_uses_local_qwen_contract_without_api_key():
+    payload = {"data": [{"embedding": [0.5] * 1536}]}
+    with patch(
+        "urllib.request.urlopen",
+        return_value=_Response(payload),
+    ) as urlopen:
+        vector = OllamaEmbeddingProvider().embed("local text")
+
+    request = urlopen.call_args.args[0]
+    assert request.full_url == "http://localhost:11434/v1/embeddings"
+    assert json.loads(request.data) == {
+        "input": "local text",
+        "model": "qwen3-embedding:4b",
+        "dimensions": 1536,
+    }
+    assert "Authorization" not in request.headers
+    assert len(vector) == 1536

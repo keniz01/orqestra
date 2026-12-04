@@ -32,8 +32,8 @@ def source(tenant_id: str, source_id: str = "warehouse") -> DataSourceMetadata:
 def test_sqlite_catalog_survives_restart_and_filters_by_tenant():
     connection = sqlite3.connect(":memory:")
     catalog = SQLiteSemanticCatalog(connection)
-    catalog.upsert(source("org-1"))
-    catalog.upsert(source("org-2", "other"))
+    catalog.upsert(principal("org-1"), source("org-1"))
+    catalog.upsert(principal("org-2"), source("org-2", "other"))
 
     assert [item.source_id for item in catalog.read(principal("org-1"))] == ["warehouse"]
     assert catalog.read(principal("org-2"))[0].source_id == "other"
@@ -45,6 +45,7 @@ def test_sqlite_catalog_survives_restart_and_filters_by_tenant():
 def test_sqlite_catalog_preserves_policy_filtering():
     catalog = SQLiteSemanticCatalog(":memory:")
     catalog.upsert(
+        principal("org-1"),
         DataSourceMetadata(
             tenant_id="org-1",
             source_id="secret",

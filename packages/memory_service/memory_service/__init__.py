@@ -12,7 +12,12 @@ from .models import (
 from .store import InMemoryMemoryStore, MemoryAuthorizationError, MemoryNotFound
 from .sqlite_store import SQLiteMemoryStore
 from .postgres_store import EmbeddingProvider, PostgresMemoryStore
-from .openai_embedding import OpenAIEmbeddingProvider
+from .openai_embedding import (
+    OllamaEmbeddingProvider,
+    OpenAICompatibleEmbeddingProvider,
+    OpenAIEmbeddingProvider,
+)
+from .embedding_worker import EmbeddingJobWorker
 
 __all__ = [
     "InMemoryMemoryStore",
@@ -29,4 +34,7 @@ __all__ = [
     "EmbeddingProvider",
     "PostgresMemoryStore",
     "OpenAIEmbeddingProvider",
+    "OpenAICompatibleEmbeddingProvider",
+    "OllamaEmbeddingProvider",
+    "EmbeddingJobWorker",
 ]

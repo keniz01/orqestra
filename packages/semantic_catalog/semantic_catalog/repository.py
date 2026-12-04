@@ -26,7 +26,7 @@ from .models import (
 class CatalogRepository(Protocol):
     """Persistence contract for catalog sources."""
 
-    def upsert(self, source: DataSourceMetadata) -> None:
+    def upsert(self, principal: Principal, source: DataSourceMetadata) -> None:
         ...
 
     def read(
@@ -73,7 +73,7 @@ class MetadataIngestionService:
             raise CatalogScopeError("collector returned metadata for another tenant")
         for source in sources:
             _require_provenance(source)
-            self._repository.upsert(source)
+            self._repository.upsert(principal, source)
             if self._ledger is not None:
                 self._ledger.append(
                     GovernanceEvent(
@@ -105,6 +105,11 @@ def _require_provenance(source: DataSourceMetadata) -> None:
         for column in table.columns:
             if column.provenance is None:
                 raise ValueError("column provenance is required for ingestion")
+
+
+def _require_write_scope(principal: Principal, source: DataSourceMetadata) -> None:
+    if principal.org_id != source.tenant_id:
+        raise CatalogScopeError("catalog source belongs to another tenant")
 
 
 def _timestamp(value: datetime) -> str:
@@ -264,7 +269,8 @@ class SQLiteSemanticCatalog:
     def close(self) -> None:
         self._connection.close()
 
-    def upsert(self, source: DataSourceMetadata) -> None:
+    def upsert(self, principal: Principal, source: DataSourceMetadata) -> None:
+        _require_write_scope(principal, source)
         with self._connection:
             self._connection.execute(
                 """

@@ -24,13 +24,14 @@ NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 def test_lease_expiry_allows_reacquisition():
     store = InMemoryLeaseStore()
-    first = store.acquire("workflow-1", "worker-1", timedelta(seconds=10), now=NOW)
+    first = store.acquire("org-1", "workflow-1", "worker-1", timedelta(seconds=10), now=NOW)
 
-    assert store.get("workflow-1", now=NOW + timedelta(seconds=9)) == first
+    assert store.get("org-1", "workflow-1", now=NOW + timedelta(seconds=9)) == first
     with pytest.raises(LeaseConflict):
-        store.acquire("workflow-1", "worker-2", timedelta(seconds=10), now=NOW)
+        store.acquire("org-1", "workflow-1", "worker-2", timedelta(seconds=10), now=NOW)
 
     replacement = store.acquire(
+        "org-1",
         "workflow-1", "worker-2", timedelta(seconds=10), now=NOW + timedelta(seconds=10)
     )
     assert replacement.owner_id == "worker-2"
@@ -39,10 +40,11 @@ def test_lease_expiry_allows_reacquisition():
 
 def test_lease_rejects_stale_ownership():
     store = InMemoryLeaseStore()
-    lease = store.acquire("workflow-1", "worker-1", timedelta(minutes=1), now=NOW)
+    lease = store.acquire("org-1", "workflow-1", "worker-1", timedelta(minutes=1), now=NOW)
 
     with pytest.raises(LeaseOwnershipError):
         store.renew(
+            "org-1",
             "workflow-1",
             lease.lease_id,
             "worker-2",
@@ -77,27 +79,28 @@ def test_idempotency_returns_duplicate_result_without_running_operation():
         calls += 1
         return "completed"
 
-    assert store.execute("request-1", "hash-1", operation) == "completed"
-    assert store.execute("request-1", "hash-1", operation) == "completed"
+    assert store.execute("org-1", "request-1", "hash-1", operation) == "completed"
+    assert store.execute("org-1", "request-1", "hash-1", operation) == "completed"
     assert calls == 1
 
     with pytest.raises(IdempotencyConflict):
-        store.execute("request-1", "different-hash", operation)
+        store.execute("org-1", "request-1", "different-hash", operation)
 
 
 def test_cancellation_is_idempotent_and_observable():
     store = InMemoryCancellationStore()
-    cancellation = store.request("workflow-1", now=NOW)
+    cancellation = store.request("org-1", "workflow-1", now=NOW)
 
-    assert store.request("workflow-1", reason="ignored", now=NOW) == cancellation
+    assert store.request("org-1", "workflow-1", reason="ignored", now=NOW) == cancellation
     with pytest.raises(WorkflowCancelled):
-        store.raise_if_cancelled("workflow-1")
+        store.raise_if_cancelled("org-1", "workflow-1")
 
 
 def test_checkpoint_versions_require_current_version():
     store = InMemoryCheckpointStore()
-    first = store.save("workflow-1", {"step": 1}, now=NOW)
+    first = store.save("org-1", "workflow-1", {"step": 1}, now=NOW)
     second = store.save(
+        "org-1",
         "workflow-1",
         {"step": 2},
         expected_version=first.version,
@@ -105,9 +108,9 @@ def test_checkpoint_versions_require_current_version():
     )
 
     assert second.version == 2
-    assert store.get("workflow-1", version=2).state == {"step": 2}
+    assert store.get("org-1", "workflow-1", version=2).state == {"step": 2}
     with pytest.raises(CheckpointConflict):
-        store.save("workflow-1", {"step": 3}, expected_version=first.version)
+        store.save("org-1", "workflow-1", {"step": 3}, expected_version=first.version)
 
 
 def test_sqlite_reliability_state_survives_reopen(tmp_path):

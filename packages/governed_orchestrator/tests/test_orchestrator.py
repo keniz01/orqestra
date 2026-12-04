@@ -170,7 +170,7 @@ def test_cancellation_stops_before_capability_invocation():
 
     def create(*args, **kwargs):
         task = original_create(*args, **kwargs)
-        cancellation_store.request(task.task_id)
+        cancellation_store.request(task.owner.org_id, task.task_id)
         return task
 
     tasks.create = create

@@ -179,13 +179,22 @@ def test_workflow_lease_and_checkpoint_contracts_are_optimistic(
     governance_harness: GovernanceHarness,
 ) -> None:
     lease = governance_harness.leases.acquire(
-        "task-workflow", "worker-1", timedelta(seconds=10), now=NOW
+        governance_harness.actor.org_id,
+        "task-workflow",
+        "worker-1",
+        timedelta(seconds=10),
+        now=NOW,
     )
     with pytest.raises(LeaseConflict):
         governance_harness.leases.acquire(
-            "task-workflow", "worker-2", timedelta(seconds=10), now=NOW
+            governance_harness.actor.org_id,
+            "task-workflow",
+            "worker-2",
+            timedelta(seconds=10),
+            now=NOW,
         )
     renewed = governance_harness.leases.renew(
+        governance_harness.actor.org_id,
         "task-workflow",
         lease.lease_id,
         "worker-1",
@@ -195,6 +204,7 @@ def test_workflow_lease_and_checkpoint_contracts_are_optimistic(
     assert renewed.version == 1
     with pytest.raises(LeaseOwnershipError):
         governance_harness.leases.renew(
+            governance_harness.actor.org_id,
             "task-workflow",
             renewed.lease_id,
             "worker-2",
@@ -202,8 +212,14 @@ def test_workflow_lease_and_checkpoint_contracts_are_optimistic(
             now=NOW,
         )
 
-    first = governance_harness.checkpoints.save("task-workflow", {"step": "read"}, now=NOW)
+    first = governance_harness.checkpoints.save(
+        governance_harness.actor.org_id,
+        "task-workflow",
+        {"step": "read"},
+        now=NOW,
+    )
     second = governance_harness.checkpoints.save(
+        governance_harness.actor.org_id,
         "task-workflow",
         {"step": "assemble"},
         expected_version=first.version,
@@ -212,6 +228,7 @@ def test_workflow_lease_and_checkpoint_contracts_are_optimistic(
     assert second.version == 2
     with pytest.raises(CheckpointConflict):
         governance_harness.checkpoints.save(
+            governance_harness.actor.org_id,
             "task-workflow",
             {"step": "stale"},
             expected_version=first.version,

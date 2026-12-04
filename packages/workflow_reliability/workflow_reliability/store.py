@@ -67,18 +67,26 @@ class InMemoryLeaseStore:
     """Exclusive leases with expiry and owner checks."""
 
     def __init__(self) -> None:
-        self._leases: dict[str, Lease] = {}
+        self._leases: dict[tuple[str, str], Lease] = {}
 
-    def get(self, workflow_id: str, *, now: datetime | None = None) -> Lease | None:
+    def get(
+        self,
+        org_id: str,
+        workflow_id: str,
+        *,
+        now: datetime | None = None,
+    ) -> Lease | None:
         _text("workflow_id", workflow_id)
-        lease = self._leases.get(workflow_id)
+        key = (org_id, workflow_id)
+        lease = self._leases.get(key)
         if lease is not None and not lease.is_active(_now(now)):
-            self._leases.pop(workflow_id, None)
+            self._leases.pop(key, None)
             return None
         return lease
 
     def acquire(
         self,
+        org_id: str,
         workflow_id: str,
         owner_id: str,
         ttl: timedelta,
@@ -86,7 +94,7 @@ class InMemoryLeaseStore:
         now: datetime | None = None,
     ) -> Lease:
         current = _now(now)
-        existing = self.get(workflow_id, now=current)
+        existing = self.get(org_id, workflow_id, now=current)
         if existing is not None:
             raise LeaseConflict("Workflow already has an active lease.")
         lease = Lease(
@@ -95,11 +103,12 @@ class InMemoryLeaseStore:
             owner_id=owner_id,
             expires_at=current + _ttl(ttl),
         )
-        self._leases[workflow_id] = lease
+        self._leases[(org_id, workflow_id)] = lease
         return lease
 
     def renew(
         self,
+        org_id: str,
         workflow_id: str,
         lease_id: str,
         owner_id: str,
@@ -108,7 +117,7 @@ class InMemoryLeaseStore:
         now: datetime | None = None,
     ) -> Lease:
         current = _now(now)
-        lease = self._require_owned(workflow_id, lease_id, owner_id, current)
+        lease = self._require_owned(org_id, workflow_id, lease_id, owner_id, current)
         renewed = Lease(
             workflow_id=lease.workflow_id,
             lease_id=lease.lease_id,
@@ -116,24 +125,36 @@ class InMemoryLeaseStore:
             expires_at=current + _ttl(ttl),
             version=lease.version + 1,
         )
-        self._leases[workflow_id] = renewed
+        self._leases[(org_id, workflow_id)] = renewed
         return renewed
 
     def release(
         self,
+        org_id: str,
         workflow_id: str,
         lease_id: str,
         owner_id: str,
         *,
         now: datetime | None = None,
     ) -> None:
-        lease = self._require_owned(workflow_id, lease_id, owner_id, _now(now))
-        del self._leases[lease.workflow_id]
+        lease = self._require_owned(
+            org_id,
+            workflow_id,
+            lease_id,
+            owner_id,
+            _now(now),
+        )
+        del self._leases[(org_id, lease.workflow_id)]
 
     def _require_owned(
-        self, workflow_id: str, lease_id: str, owner_id: str, now: datetime
+        self,
+        org_id: str,
+        workflow_id: str,
+        lease_id: str,
+        owner_id: str,
+        now: datetime,
     ) -> Lease:
-        lease = self.get(workflow_id, now=now)
+        lease = self.get(org_id, workflow_id, now=now)
         if lease is None:
             raise LeaseNotFound("Workflow lease was not found or has expired.")
         if lease.lease_id != lease_id or lease.owner_id != owner_id:
@@ -145,28 +166,29 @@ class InMemoryIdempotencyStore:
     """Single-process idempotency record store with request-fingerprint checks."""
 
     def __init__(self) -> None:
-        self._records: dict[str, IdempotencyRecord] = {}
+        self._records: dict[tuple[str, str], IdempotencyRecord] = {}
 
-    def get(self, key: str) -> IdempotencyRecord | None:
+    def get(self, org_id: str, key: str) -> IdempotencyRecord | None:
         _text("key", key)
-        record = self._records.get(key)
+        record = self._records.get((org_id, key))
         return deepcopy(record) if record is not None else None
 
     def execute(
         self,
+        org_id: str,
         key: str,
         request_hash: str,
         operation: Callable[[], T],
     ) -> T:
         _text("key", key)
         _text("request_hash", request_hash, max_length=512)
-        existing = self._records.get(key)
+        existing = self._records.get((org_id, key))
         if existing is not None:
             if existing.request_hash != request_hash:
                 raise IdempotencyConflict("Idempotency key has a different request.")
             return deepcopy(existing.response)
         response = operation()
-        self._records[key] = IdempotencyRecord(
+        self._records[(org_id, key)] = IdempotencyRecord(
             key=key,
             request_hash=request_hash,
             response=deepcopy(response),
@@ -178,17 +200,18 @@ class InMemoryCancellationStore:
     """Idempotent cancellation requests with an explicit observation helper."""
 
     def __init__(self) -> None:
-        self._cancellations: dict[str, Cancellation] = {}
+        self._cancellations: dict[tuple[str, str], Cancellation] = {}
 
     def request(
         self,
+        org_id: str,
         workflow_id: str,
         reason: str = "Cancellation requested.",
         *,
         now: datetime | None = None,
     ) -> Cancellation:
         _text("workflow_id", workflow_id)
-        existing = self._cancellations.get(workflow_id)
+        existing = self._cancellations.get((org_id, workflow_id))
         if existing is not None:
             return existing
         cancellation = Cancellation(
@@ -196,15 +219,15 @@ class InMemoryCancellationStore:
             reason=reason,
             requested_at=_now(now),
         )
-        self._cancellations[workflow_id] = cancellation
+        self._cancellations[(org_id, workflow_id)] = cancellation
         return cancellation
 
-    def get(self, workflow_id: str) -> Cancellation | None:
+    def get(self, org_id: str, workflow_id: str) -> Cancellation | None:
         _text("workflow_id", workflow_id)
-        return self._cancellations.get(workflow_id)
+        return self._cancellations.get((org_id, workflow_id))
 
-    def raise_if_cancelled(self, workflow_id: str) -> None:
-        if self.get(workflow_id) is not None:
+    def raise_if_cancelled(self, org_id: str, workflow_id: str) -> None:
+        if self.get(org_id, workflow_id) is not None:
             raise WorkflowCancelled("Workflow cancellation was requested.")
 
 
@@ -212,16 +235,18 @@ class InMemoryCheckpointStore:
     """Optimistically versioned in-memory workflow checkpoints."""
 
     def __init__(self) -> None:
-        self._checkpoints: dict[str, Checkpoint] = {}
-        self._history: dict[str, dict[int, Checkpoint]] = {}
+        self._checkpoints: dict[tuple[str, str], Checkpoint] = {}
+        self._history: dict[tuple[str, str], dict[int, Checkpoint]] = {}
 
-    def latest(self, workflow_id: str) -> Checkpoint | None:
+    def latest(self, org_id: str, workflow_id: str) -> Checkpoint | None:
         _text("workflow_id", workflow_id)
-        checkpoint = self._checkpoints.get(workflow_id)
+        key = (org_id, workflow_id)
+        checkpoint = self._checkpoints.get(key)
         return deepcopy(checkpoint) if checkpoint is not None else None
 
     def save(
         self,
+        org_id: str,
         workflow_id: str,
         state: Mapping[str, Any],
         *,
@@ -232,7 +257,8 @@ class InMemoryCheckpointStore:
         _text("workflow_id", workflow_id)
         if expected_version < 0:
             raise ValueError("expected_version must not be negative")
-        current = self._checkpoints.get(workflow_id)
+        key = (org_id, workflow_id)
+        current = self._checkpoints.get(key)
         current_version = current.version if current is not None else 0
         if current_version != expected_version:
             raise CheckpointConflict("Checkpoint version is stale.")
@@ -243,17 +269,22 @@ class InMemoryCheckpointStore:
             state=deepcopy(state),
             created_at=_now(now),
         )
-        self._checkpoints[workflow_id] = checkpoint
-        self._history.setdefault(workflow_id, {})[checkpoint.version] = checkpoint
+        self._checkpoints[key] = checkpoint
+        self._history.setdefault(key, {})[checkpoint.version] = checkpoint
         return deepcopy(checkpoint)
 
-    def get(self, workflow_id: str, version: int | None = None) -> Checkpoint:
-        checkpoint = self.latest(workflow_id)
+    def get(
+        self,
+        org_id: str,
+        workflow_id: str,
+        version: int | None = None,
+    ) -> Checkpoint:
+        checkpoint = self.latest(org_id, workflow_id)
         if checkpoint is None:
             raise CheckpointNotFound("Workflow checkpoint was not found.")
         if version is None:
             return checkpoint
-        historical = self._history.get(workflow_id, {}).get(version)
+        historical = self._history.get((org_id, workflow_id), {}).get(version)
         if historical is None:
             raise CheckpointNotFound("Requested checkpoint version was not found.")
         return deepcopy(historical)

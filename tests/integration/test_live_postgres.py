@@ -189,7 +189,7 @@ def test_control_plane_tables_require_matching_tenant_context():
             """
         )
         connection.execute(
-            "GRANT SELECT, INSERT ON control_tasks, governance_events TO orqestra_control_rls_test"
+            "GRANT SELECT, INSERT ON control_tasks, governance_events, workflow_reports TO orqestra_control_rls_test"
         )
         connection.execute("SET ROLE orqestra_control_rls_test")
         connection.execute(
@@ -232,6 +232,36 @@ def test_control_plane_tables_require_matching_tenant_context():
                 )
                 """
             )
+
+        connection.rollback()
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-control-1",),
+        )
+        connection.execute(
+            """
+            INSERT INTO workflow_reports (org_id, trace_id, report_json)
+            VALUES ('org-control-1', 'rls-report-1', '{}'::jsonb)
+            ON CONFLICT (org_id, trace_id) DO NOTHING
+            """
+        )
+        connection.commit()
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-control-2",),
+        )
+        assert connection.execute(
+            "SELECT count(*) FROM workflow_reports WHERE trace_id = %s",
+            ("rls-report-1",),
+        ).fetchone()[0] == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                """
+                INSERT INTO workflow_reports (org_id, trace_id, report_json)
+                VALUES ('org-control-1', 'rls-report-2', '{}'::jsonb)
+                """
+            )
+
 
 def test_postgres_memory_store_persists_and_retrieves_vectors():
     dsn = _dsn()

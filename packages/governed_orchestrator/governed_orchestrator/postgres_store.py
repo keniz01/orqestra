@@ -690,6 +690,7 @@ class PostgresControlPlaneStore:
 
     def save_report(self, org_id: str, report: ReadWorkflowReport) -> None:
         with self._connect() as connection:
+            self._set_tenant(connection, org_id)
             connection.execute(
                 """
                 INSERT INTO workflow_reports (org_id, trace_id, report_json)
@@ -701,6 +702,7 @@ class PostgresControlPlaneStore:
 
     def get_report(self, org_id: str, trace_id: str) -> ReadWorkflowReport | None:
         with self._connect() as connection:
+            self._set_tenant(connection, org_id)
             row = connection.execute(
                 """
                 SELECT report_json FROM workflow_reports

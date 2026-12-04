@@ -28,6 +28,7 @@ class OpaPolicyService:
             raise ValueError("OPA URL must not be empty")
         if timeout_seconds <= 0:
             raise ValueError("OPA timeout must be positive")
+        self._health_url = f"{normalized_url}/health"
         self._url = f"{normalized_url}/v1/data/gateway/evaluate"
         self._timeout_seconds = timeout_seconds
         self._opener = opener
@@ -43,6 +44,17 @@ class OpaPolicyService:
             url,
             timeout_seconds=float(os.getenv("ORQESTRA_OPA_TIMEOUT", "1.0")),
         )
+
+    def check_ready(self) -> bool:
+        """Return false when the policy service cannot be reached."""
+
+        health_request = request.Request(self._health_url, method="GET")
+        try:
+            with self._opener(health_request, timeout=self._timeout_seconds) as response:
+                status = getattr(response, "status", None)
+        except (error.URLError, TimeoutError, OSError):
+            return False
+        return isinstance(status, int) and 200 <= status < 300
 
     def decide(self, request_data: PolicyDecisionRequest) -> Mapping[str, object]:
         """Return the validated OPA result document."""

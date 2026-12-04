@@ -1,4 +1,4 @@
-"""Bounded policy-service contracts and deterministic reference adapter."""
+"""Bounded policy-service contracts and fail-closed policy adapter."""
 
 from __future__ import annotations
 
@@ -9,12 +9,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Protocol
 
-from .contracts import CapabilityRequest, Principal
+from .contracts import CapabilityRequest
 from .policy import (
     DecisionProvenance,
     PolicyDecision,
     PolicyEvaluator,
-    RulePolicyEvaluator,
 )
 
 
@@ -202,60 +201,4 @@ class PolicyServiceAdapter(PolicyEvaluator):
                 evaluated_at=self._clock(),
                 tenant_id=request.tenant_id,
             ),
-        )
-
-
-class _ReferencePolicyService:
-    def __init__(self, evaluator: RulePolicyEvaluator, policy_version: str) -> None:
-        self._evaluator = evaluator
-        self._policy_version = policy_version
-
-    def decide(self, request: PolicyDecisionRequest) -> PolicyDecisionResponse:
-        capability_request = CapabilityRequest(
-            principal=Principal(
-                user_id=request.user_id,
-                org_id=request.tenant_id,
-                roles=request.roles,
-            ),
-            capability=request.capability,
-            database_id=request.database_id,
-            tables=request.tables,
-            columns=request.columns,
-            purpose=request.purpose,
-            task_id=request.task_id,
-        )
-        decision = self._evaluator.evaluate(capability_request)
-        decision_id = hashlib.sha256(
-            repr(request).encode("utf-8")
-        ).hexdigest()
-        return PolicyDecisionResponse(
-            allowed=decision.allowed,
-            reason=decision.reason,
-            masked_columns=decision.masked_columns,
-            provenance=DecisionProvenance(
-                source="reference",
-                policy_version=self._policy_version,
-                decision_id=decision_id,
-                evaluated_at=datetime.now(timezone.utc),
-                tenant_id=request.tenant_id,
-            ),
-        )
-
-
-class ReferencePolicyServiceAdapter(PolicyServiceAdapter):
-    """Deterministic in-memory policy-service adapter for local use and tests."""
-
-    def __init__(
-        self,
-        *,
-        allow_rules: tuple[dict[str, object], ...] = (),
-        deny_rules: tuple[dict[str, object], ...] = (),
-        policy_version: str = "reference-v1",
-    ) -> None:
-        super().__init__(
-            _ReferencePolicyService(
-                RulePolicyEvaluator(allow_rules=allow_rules, deny_rules=deny_rules),
-                policy_version,
-            ),
-            source="reference",
         )

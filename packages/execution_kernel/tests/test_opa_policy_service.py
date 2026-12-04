@@ -38,13 +38,14 @@ def test_opa_policy_service_posts_bounded_input_and_parses_decision():
         captured["url"] = http_request.full_url
         captured["timeout"] = timeout
         captured["body"] = json.loads(http_request.data)
+        request_id = captured["body"]["input"]["request_id"]
         return _Response(
             {
                 "result": {
                     "allowed": True,
                     "reason": "Allowed.",
                     "policy_version": "bundle-v1",
-                    "decision_id": "decision-1",
+                    "decision_id": request_id,
                     "masked_columns": ["email"],
                 }
             }
@@ -59,7 +60,9 @@ def test_opa_policy_service_posts_bounded_input_and_parses_decision():
     assert captured["url"] == "http://opa:8181/v1/data/gateway/evaluate"
     assert captured["timeout"] == 0.5
     assert captured["body"]["input"]["principal"]["org_id"] == "org-1"
-    assert captured["body"]["input"]["request_id"]
+    request_id = captured["body"]["input"]["request_id"]
+    assert request_id
+    assert result["provenance"]["decision_id"] == request_id
     assert result["allowed"] is True
     assert result["masked_columns"] == ("email",)
     assert result["provenance"]["policy_version"] == "bundle-v1"
@@ -104,6 +107,8 @@ def test_opa_policy_service_reports_unavailable_health():
         {"allowed": False, "reason": "", "policy_version": "v1"},
         {"allowed": False, "reason": "bad", "policy_version": ""},
         {"allowed": False, "reason": "bad", "policy_version": "v1"},
+        {"allowed": False, "reason": "bad", "policy_version": "v1", "decision_id": "  "},
+        {"allowed": False, "reason": "bad", "policy_version": "v1", "decision_id": 123},
         {"allowed": False, "reason": "bad", "policy_version": "v1", "masked_columns": "email"},
     ],
 )

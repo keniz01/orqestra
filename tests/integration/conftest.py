@@ -18,10 +18,10 @@ from execution_kernel import (
     ExecutionKernel,
     Principal,
     QueryPlan,
-    RulePolicyEvaluator,
     TenantBinding,
     TenantBindingRegistry,
 )
+from tests.policy_fixtures import StaticPolicyEvaluator
 from governance import GovernanceEvent, InMemoryGovernanceLedger
 from memory_service import InMemoryMemoryStore
 from read_workflows import InMemoryReadWorkflowRunner
@@ -98,7 +98,7 @@ def governance_harness() -> GovernanceHarness:
                 )
             }
         ),
-        policy=RulePolicyEvaluator(
+        policy=StaticPolicyEvaluator(
             allow_rules=(
                 {
                     "capability": "data.execute_read_query",

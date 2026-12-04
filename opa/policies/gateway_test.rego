@@ -12,8 +12,7 @@ test_viewer_can_execute_read_query if {
 		"tables": ["customers"],
 		"referenced_columns": [],
 		"request_id": "decision-1",
-	}
-	== {
+	} == {
 		"allowed": true,
 		"reason": "Allowed by OPA policy.",
 		"policy_version": "orqestra-gateway-v1",

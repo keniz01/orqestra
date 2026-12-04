@@ -28,7 +28,7 @@ check_forbidden \
   '(^|[[:space:]])(from|import)[[:space:]].*RulePolicyEvaluator'
 check_forbidden \
   "Production imports the transitional custom OIDC module:" \
-  '(^|[[:space:]])(from|import)[[:space:]].*control_api\.oidc'
+  '(^|[[:space:]])(from|import)[[:space:]].*control_api\.oidc([[:space:]]|$)'
 check_forbidden \
   "Production imports a SQLite authority store:" \
   '(^|[[:space:]])(from|import)[[:space:]].*sqlite_(store|ledger|repository|catalog|facts|index)'

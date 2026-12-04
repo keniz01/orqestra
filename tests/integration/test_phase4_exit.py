@@ -6,10 +6,10 @@ from execution_kernel import (
     ExecutionKernel,
     Principal,
     QueryPlan,
-    RulePolicyEvaluator,
     TenantBinding,
     TenantBindingRegistry,
 )
+from tests.policy_fixtures import StaticPolicyEvaluator
 from control_api import GovernedReadControl, GoalRequest
 from governed_orchestrator import (
     GovernedReadOrchestrator,
@@ -78,7 +78,7 @@ def test_phase4_read_workflow_completes_with_governance_and_replay():
                 )
             }
         ),
-        policy=RulePolicyEvaluator(
+        policy=StaticPolicyEvaluator(
             allow_rules=(
                 {
                     "capability": "data.execute_read_query",

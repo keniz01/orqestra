@@ -6,8 +6,9 @@ from execution_kernel import OpaPolicyService, PolicyDecisionRequest
 
 
 class _Response:
-    def __init__(self, body):
+    def __init__(self, body, *, status=200):
         self._body = json.dumps(body).encode()
+        self.status = status
 
     def __enter__(self):
         return self
@@ -62,6 +63,38 @@ def test_opa_policy_service_posts_bounded_input_and_parses_decision():
     assert result["allowed"] is True
     assert result["masked_columns"] == ("email",)
     assert result["provenance"]["policy_version"] == "bundle-v1"
+
+
+def test_opa_policy_service_reports_health():
+    captured = {}
+
+    def opener(http_request, *, timeout):
+        captured["url"] = http_request.full_url
+        captured["method"] = http_request.method
+        captured["timeout"] = timeout
+        return _Response({}, status=204)
+
+    service = OpaPolicyService(
+        "http://opa:8181",
+        timeout_seconds=0.5,
+        opener=opener,
+    )
+
+    assert service.check_ready() is True
+    assert captured == {
+        "url": "http://opa:8181/health",
+        "method": "GET",
+        "timeout": 0.5,
+    }
+
+
+def test_opa_policy_service_reports_unavailable_health():
+    def opener(*_args, **_kwargs):
+        raise TimeoutError
+
+    service = OpaPolicyService("http://opa:8181", opener=opener)
+
+    assert service.check_ready() is False
 
 
 @pytest.mark.parametrize(

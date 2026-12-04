@@ -14,12 +14,12 @@ from execution_kernel import (
     ExecutionTimedOut,
     Principal,
     QueryPlan,
-    RulePolicyEvaluator,
     TenantBinding,
     TenantBindingRegistry,
     SqlValidationError,
     validate_read_query,
 )
+from tests.policy_fixtures import StaticPolicyEvaluator
 from datetime import datetime, timedelta, timezone
 
 
@@ -69,7 +69,7 @@ def make_kernel(audit_events, executor=None):
             )
         }
     )
-    policy = RulePolicyEvaluator(
+    policy = StaticPolicyEvaluator(
         allow_rules=(
             {
                 "capability": "data.execute_read_query",
@@ -105,7 +105,7 @@ def make_approval_kernel(audit_events, approval_checker=None):
             )
         }
     )
-    policy = RulePolicyEvaluator(
+    policy = StaticPolicyEvaluator(
         allow_rules=(
             {
                 "capability": "data.execute_read_query",
@@ -339,7 +339,7 @@ def test_cancellable_executor_receives_deadline():
                 )
             }
         ),
-        policy=RulePolicyEvaluator(
+        policy=StaticPolicyEvaluator(
             allow_rules=(
                 {
                     "capability": "data.execute_read_query",

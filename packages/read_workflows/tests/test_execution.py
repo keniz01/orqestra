@@ -6,10 +6,10 @@ from execution_kernel import (
     ExecutionKernel,
     Principal,
     QueryPlan,
-    RulePolicyEvaluator,
     TenantBinding,
     TenantBindingRegistry,
 )
+from tests.policy_fixtures import StaticPolicyEvaluator
 from read_workflows import (
     KernelCapabilityExecutor,
     KernelReadRequest,
@@ -42,7 +42,7 @@ def kernel(allow: bool) -> ExecutionKernel:
                 )
             }
         ),
-        policy=RulePolicyEvaluator(
+        policy=StaticPolicyEvaluator(
             allow_rules=(
                 (
                     {

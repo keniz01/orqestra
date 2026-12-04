@@ -9,7 +9,6 @@ from execution_kernel import (
     PolicyDecisionResponse,
     PolicyServiceAdapter,
     Principal,
-    ReferencePolicyServiceAdapter,
 )
 
 
@@ -31,39 +30,6 @@ def provenance(tenant_id: str = "org-1") -> DecisionProvenance:
         evaluated_at=datetime.now(timezone.utc),
         tenant_id=tenant_id,
     )
-
-
-def test_reference_adapter_allows_and_preserves_decision_provenance():
-    adapter = ReferencePolicyServiceAdapter(
-        allow_rules=(
-            {
-                "capability": "data.execute_read_query",
-                "org_id": "org-1",
-                "roles": ("viewer",),
-                "database_id": "analytics",
-                "tables": ("customers",),
-                "masked_columns": ("email",),
-            },
-        )
-    )
-
-    decision = adapter.evaluate(make_request())
-
-    assert decision.allowed is True
-    assert decision.masked_columns == frozenset({"email"})
-    assert decision.provenance is not None
-    assert decision.provenance.tenant_id == "org-1"
-    assert decision.provenance.source == "reference"
-
-
-def test_reference_adapter_denies_when_no_rule_matches():
-    adapter = ReferencePolicyServiceAdapter()
-
-    decision = adapter.evaluate(make_request())
-
-    assert decision.allowed is False
-    assert "No allow policy" in decision.reason
-    assert decision.provenance is not None
 
 
 def test_adapter_fails_closed_on_timeout():

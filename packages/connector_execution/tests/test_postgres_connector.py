@@ -89,6 +89,10 @@ def test_postgres_connector_enforces_read_only_session_and_server_binding():
     assert connection.rolled_back is True
     assert connection.closed is True
     assert connection.cursor_instance.statements == [
+        (
+            "SELECT set_config('app.org_id', %(org_id)s, true)",
+            {"org_id": "org-1"},
+        ),
         ("SET TRANSACTION READ ONLY", None),
         ("SET LOCAL statement_timeout = '2000ms'", None),
         ("SELECT amount FROM revenue", {}),

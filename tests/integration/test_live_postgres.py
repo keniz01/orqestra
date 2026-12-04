@@ -14,6 +14,7 @@ from connector_execution import (
 )
 from connector_execution.contracts import BoundExecutionRequest, ExecutionRequest
 from execution_kernel import Principal
+from governed_orchestrator import PostgresControlPlaneStore
 
 
 pytestmark = pytest.mark.live
@@ -85,3 +86,69 @@ def test_real_postgres_connector_rejects_mutation():
                 bound, CancellationToken()
             )
         )
+
+
+def test_pgvector_tables_require_matching_tenant_context():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            """
+            DO $$
+            BEGIN
+                CREATE ROLE orqestra_rls_test NOLOGIN;
+            EXCEPTION
+                WHEN duplicate_object THEN NULL;
+            END
+            $$;
+            """
+        )
+        connection.execute(
+            "GRANT SELECT, INSERT ON memory_records TO orqestra_rls_test"
+        )
+        connection.execute("SET ROLE orqestra_rls_test")
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-1",),
+        )
+        connection.execute(
+            """
+            INSERT INTO memory_records (
+                memory_id, org_id, scope, scope_id, content, classification,
+                retention_policy, provenance_source, provenance_source_id,
+                provenance_recorded_by, provenance_reason, metadata_json,
+                created_at
+            ) VALUES (
+                'rls-memory-1', 'org-1', 'tenant', 'org-1', 'tenant memory',
+                'internal', 'standard', 'test', 'rls-memory-1', 'test',
+                'RLS test', '{}'::jsonb, now()
+            )
+            ON CONFLICT (memory_id) DO NOTHING
+            """
+        )
+        connection.commit()
+
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-2",),
+        )
+        assert connection.execute(
+            "SELECT count(*) FROM memory_records WHERE memory_id = %s",
+            ("rls-memory-1",),
+        ).fetchone()[0] == 0
+
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                """
+                INSERT INTO memory_records (
+                    memory_id, org_id, scope, scope_id, content, classification,
+                    retention_policy, provenance_source, provenance_source_id,
+                    provenance_recorded_by, provenance_reason, metadata_json,
+                    created_at
+                ) VALUES (
+                    'rls-memory-2', 'org-1', 'tenant', 'org-1', 'cross-tenant',
+                    'internal', 'standard', 'test', 'rls-memory-2', 'test',
+                    'RLS test', '{}'::jsonb, now()
+                )
+                """
+            )

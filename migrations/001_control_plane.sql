@@ -51,6 +51,22 @@ CREATE POLICY governance_events_tenant_isolation ON governance_events
     USING (org_id = current_setting('app.org_id', true))
     WITH CHECK (org_id = current_setting('app.org_id', true));
 
+CREATE OR REPLACE FUNCTION prevent_governance_event_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'governance_events is append-only'
+        USING ERRCODE = 'insufficient_privilege';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS governance_events_append_only ON governance_events;
+CREATE TRIGGER governance_events_append_only
+    BEFORE UPDATE OR DELETE ON governance_events
+    FOR EACH ROW
+    EXECUTE FUNCTION prevent_governance_event_mutation();
+
 CREATE TABLE IF NOT EXISTS workflow_leases (
     org_id TEXT NOT NULL,
     workflow_id TEXT NOT NULL,

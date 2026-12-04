@@ -53,27 +53,30 @@ CREATE POLICY governance_events_tenant_isolation ON governance_events
 
 CREATE TABLE IF NOT EXISTS workflow_leases (
     org_id TEXT NOT NULL,
-    workflow_id TEXT PRIMARY KEY,
+    workflow_id TEXT NOT NULL,
     lease_id TEXT NOT NULL,
     owner_id TEXT NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
-    version INTEGER NOT NULL
+    version INTEGER NOT NULL,
+    PRIMARY KEY (org_id, workflow_id)
 );
 
 CREATE TABLE IF NOT EXISTS workflow_idempotency (
     org_id TEXT NOT NULL,
-    key TEXT PRIMARY KEY,
+    key TEXT NOT NULL,
     request_hash TEXT NOT NULL,
     response_json JSONB NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL
+    created_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (org_id, key)
 );
 
 CREATE TABLE IF NOT EXISTS workflow_cancellations (
     org_id TEXT NOT NULL,
-    workflow_id TEXT PRIMARY KEY,
+    workflow_id TEXT NOT NULL,
     reason TEXT NOT NULL,
     requested_at TIMESTAMPTZ NOT NULL,
-    version INTEGER NOT NULL
+    version INTEGER NOT NULL,
+    PRIMARY KEY (org_id, workflow_id)
 );
 
 CREATE TABLE IF NOT EXISTS workflow_checkpoints (
@@ -83,7 +86,7 @@ CREATE TABLE IF NOT EXISTS workflow_checkpoints (
     checkpoint_id TEXT NOT NULL,
     state_json JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (workflow_id, version)
+    PRIMARY KEY (org_id, workflow_id, version)
 );
 
 ALTER TABLE workflow_leases
@@ -102,6 +105,79 @@ ALTER TABLE workflow_checkpoints
     ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE workflow_checkpoints
     ALTER COLUMN org_id DROP DEFAULT;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint AS constraint_row
+        JOIN pg_class AS table_row ON table_row.oid = constraint_row.conrelid
+        WHERE table_row.relname = 'workflow_leases'
+          AND constraint_row.contype = 'p'
+          AND pg_get_constraintdef(constraint_row.oid) =
+              'PRIMARY KEY (org_id, workflow_id)'
+    ) THEN
+        ALTER TABLE workflow_leases DROP CONSTRAINT IF EXISTS workflow_leases_pkey;
+        ALTER TABLE workflow_leases
+            ADD CONSTRAINT workflow_leases_pkey PRIMARY KEY (org_id, workflow_id);
+    END IF;
+END
+$$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint AS constraint_row
+        JOIN pg_class AS table_row ON table_row.oid = constraint_row.conrelid
+        WHERE table_row.relname = 'workflow_idempotency'
+          AND constraint_row.contype = 'p'
+          AND pg_get_constraintdef(constraint_row.oid) =
+              'PRIMARY KEY (org_id, key)'
+    ) THEN
+        ALTER TABLE workflow_idempotency DROP CONSTRAINT IF EXISTS workflow_idempotency_pkey;
+        ALTER TABLE workflow_idempotency
+            ADD CONSTRAINT workflow_idempotency_pkey PRIMARY KEY (org_id, key);
+    END IF;
+END
+$$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint AS constraint_row
+        JOIN pg_class AS table_row ON table_row.oid = constraint_row.conrelid
+        WHERE table_row.relname = 'workflow_cancellations'
+          AND constraint_row.contype = 'p'
+          AND pg_get_constraintdef(constraint_row.oid) =
+              'PRIMARY KEY (org_id, workflow_id)'
+    ) THEN
+        ALTER TABLE workflow_cancellations DROP CONSTRAINT IF EXISTS workflow_cancellations_pkey;
+        ALTER TABLE workflow_cancellations
+            ADD CONSTRAINT workflow_cancellations_pkey PRIMARY KEY (org_id, workflow_id);
+    END IF;
+END
+$$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint AS constraint_row
+        JOIN pg_class AS table_row ON table_row.oid = constraint_row.conrelid
+        WHERE table_row.relname = 'workflow_checkpoints'
+          AND constraint_row.contype = 'p'
+          AND pg_get_constraintdef(constraint_row.oid) =
+              'PRIMARY KEY (org_id, workflow_id, version)'
+    ) THEN
+        ALTER TABLE workflow_checkpoints DROP CONSTRAINT IF EXISTS workflow_checkpoints_pkey;
+        ALTER TABLE workflow_checkpoints
+            ADD CONSTRAINT workflow_checkpoints_pkey
+                PRIMARY KEY (org_id, workflow_id, version);
+    END IF;
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS workflow_leases_org_workflow_idx
     ON workflow_leases (org_id, workflow_id);

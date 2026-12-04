@@ -350,6 +350,70 @@ def test_workflow_reliability_tables_require_matching_tenant_context():
             )
 
 
+def test_workflow_reliability_keys_are_tenant_scoped():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            """
+            DO $$
+            BEGIN
+                CREATE ROLE orqestra_workflow_key_test NOLOGIN;
+            EXCEPTION
+                WHEN duplicate_object THEN NULL;
+            END
+            $$;
+            """
+        )
+        connection.execute(
+            """
+            GRANT SELECT, INSERT
+            ON workflow_leases, workflow_idempotency,
+               workflow_cancellations, workflow_checkpoints
+            TO orqestra_workflow_key_test
+            """
+        )
+        connection.execute("SET ROLE orqestra_workflow_key_test")
+        for org_id in ("org-key-1", "org-key-2"):
+            connection.execute(
+                "SELECT set_config('app.org_id', %s, true)",
+                (org_id,),
+            )
+            connection.execute(
+                """
+                INSERT INTO workflow_leases
+                    (org_id, workflow_id, lease_id, owner_id, expires_at, version)
+                VALUES (%s, 'shared-workflow', %s, 'worker', now() + interval '1 minute', 0)
+                """,
+                (org_id, f"lease-{org_id}"),
+            )
+            connection.execute(
+                """
+                INSERT INTO workflow_idempotency
+                    (org_id, key, request_hash, response_json, created_at)
+                VALUES (%s, 'shared-key', 'hash', '{}'::jsonb, now())
+                """,
+                (org_id,),
+            )
+            connection.execute(
+                """
+                INSERT INTO workflow_cancellations
+                    (org_id, workflow_id, reason, requested_at, version)
+                VALUES (%s, 'shared-workflow', 'test', now(), 0)
+                """,
+                (org_id,),
+            )
+            connection.execute(
+                """
+                INSERT INTO workflow_checkpoints
+                    (org_id, workflow_id, version, checkpoint_id, state_json, created_at)
+                VALUES (%s, 'shared-workflow', 1, %s, '{}'::jsonb, now())
+                """,
+                (org_id, f"checkpoint-{org_id}"),
+            )
+        connection.commit()
+
+
 def test_postgres_memory_store_persists_and_retrieves_vectors():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)

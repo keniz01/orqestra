@@ -7,7 +7,7 @@ from read_workflows import (
     WorkflowResultState,
 )
 
-from governed_orchestrator import SQLiteWorkflowReportStore
+from governed_orchestrator.report_store import SQLiteWorkflowReportStore
 
 
 def test_sqlite_report_store_is_tenant_scoped(tmp_path):

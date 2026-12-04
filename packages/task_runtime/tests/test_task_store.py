@@ -12,8 +12,8 @@ from task_runtime import (
     TaskRepository,
     TaskScopeError,
     TaskStatus,
-    SQLiteTaskRepository,
 )
+from task_runtime.sqlite_store import SQLiteTaskRepository
 
 
 def principal(user_id: str = "user-1", org_id: str = "org-1") -> Principal:

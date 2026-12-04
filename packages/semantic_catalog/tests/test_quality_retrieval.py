@@ -11,8 +11,8 @@ from semantic_catalog import (
     HashEmbeddingProvider,
     QualityMetadata,
     QualityStatus,
-    SQLiteEmbeddingIndex,
 )
+from semantic_catalog.retrieval import SQLiteEmbeddingIndex
 
 
 NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)

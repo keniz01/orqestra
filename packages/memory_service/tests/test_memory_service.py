@@ -13,8 +13,8 @@ from memory_service import (
     MemoryRetention,
     MemoryScope,
     RetentionClass,
-    SQLiteMemoryStore,
 )
+from memory_service.sqlite_store import SQLiteMemoryStore
 
 
 def principal(user_id: str, org_id: str = "org-1") -> Principal:

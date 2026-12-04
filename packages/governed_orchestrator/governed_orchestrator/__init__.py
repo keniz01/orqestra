@@ -7,7 +7,6 @@ from .orchestrator import (
 )
 from .report_store import (
     InMemoryWorkflowReportStore,
-    SQLiteWorkflowReportStore,
     WorkflowReportStore,
 )
 from .postgres_store import (
@@ -31,7 +30,6 @@ __all__ = [
     "GovernedReadOutcome",
     "GovernedReadWorkflowService",
     "InMemoryWorkflowReportStore",
-    "SQLiteWorkflowReportStore",
     "PostgresControlPlaneStore",
     "PostgresCancellationStore",
     "PostgresCheckpointStore",

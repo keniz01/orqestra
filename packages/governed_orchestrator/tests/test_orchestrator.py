@@ -11,7 +11,8 @@ from governed_orchestrator import (
     InMemoryWorkflowReportStore,
     WorkflowReplanLimitError,
 )
-from governance import InMemoryGovernanceLedger, SQLiteGovernanceLedger
+from governance import InMemoryGovernanceLedger
+from governance.sqlite_ledger import SQLiteGovernanceLedger
 from read_workflows import (
     CapabilityResultState,
     CritiqueState,
@@ -23,11 +24,14 @@ from read_workflows import (
     WorkflowResultState,
     WorkflowCritique,
 )
-from task_runtime import InMemoryTaskStore, SQLiteTaskRepository, TaskStatus
+from task_runtime import InMemoryTaskStore, TaskStatus
+from task_runtime.sqlite_store import SQLiteTaskRepository
 from workflow_reliability import (
     InMemoryCancellationStore,
     InMemoryCheckpointStore,
     InMemoryLeaseStore,
+)
+from workflow_reliability.sqlite_store import (
     SQLiteCancellationStore,
     SQLiteCheckpointStore,
     SQLiteLeaseStore,

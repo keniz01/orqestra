@@ -14,9 +14,9 @@ from workflow_reliability import (
     LeaseConflict,
     LeaseOwnershipError,
     RetryPolicy,
-    SQLiteReliabilityStore,
     WorkflowCancelled,
 )
+from workflow_reliability.sqlite_store import SQLiteReliabilityStore
 
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)

@@ -10,9 +10,9 @@ from semantic_catalog import (
     Classification,
     DataSourceMetadata,
     MetadataIngestionService,
-    SQLiteSemanticCatalog,
     SourceKind,
 )
+from semantic_catalog.repository import SQLiteSemanticCatalog
 
 
 def principal(org_id: str) -> Principal:

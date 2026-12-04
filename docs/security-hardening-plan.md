@@ -245,11 +245,11 @@ No long-term dual workflow engine is permitted.
 
 ## Phase 6: make audit evidence mandatory
 
-The current production path sends kernel audit events to the PostgreSQL
-governance ledger through `packages/control_api/control_api/server.py:128`.
-Verify that this sink cannot be disabled, dropped, or replaced by a
-success-shaped fallback. A failed security-event write must fail closed.
-PostgreSQL storage is not sufficient as the final immutable evidence boundary.
+The production path sends governance events to the PostgreSQL ledger and the
+configured S3 Object Lock evidence boundary. The application requires the
+external bucket in production; delivery failures raise and fail the governed
+operation rather than becoming a success-shaped fallback. PostgreSQL is also
+built with `pgaudit` enabled for database-level evidence.
 
 Audit:
 
@@ -276,9 +276,9 @@ Reference:
 - `secure-db-access-gateway/sql_query_api/config/app_logger.py`
 - `secure-db-access-gateway/sql_query_api/tests/test_audit_hash_chain.py`
 
-Ship high-value events to append-only storage, immudb, or WORM object storage.
-Use pgaudit for database-level evidence. A failed audit write must fail closed
-for security-sensitive operations; it must not be silently logged and ignored.
+Ship high-value events to append-only WORM object storage with COMPLIANCE
+retention and immutable object keys. A failed audit write must fail closed for
+security-sensitive operations; it must not be silently logged and ignored.
 
 ## Phase 7: remove unsafe data-governance assumptions
 

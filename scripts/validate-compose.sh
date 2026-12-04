@@ -5,6 +5,7 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 printf 'ci-password\n' >"$tmp_dir/postgres-password"
+printf 'ci-redis-password\n' >"$tmp_dir/redis-password"
 printf 'https://id.example.test/realms/orqestra\n' >"$tmp_dir/oidc-issuer"
 printf 'orqestra-api\n' >"$tmp_dir/oidc-audience"
 printf 'https://id.example.test/realms/orqestra/protocol/openid-connect/certs\n' \
@@ -17,6 +18,7 @@ touch "$tmp_dir/model-api-key"
 touch "$tmp_dir/embedding-api-key"
 
 export POSTGRES_PASSWORD_FILE="$tmp_dir/postgres-password"
+export REDIS_PASSWORD_FILE="$tmp_dir/redis-password"
 export ORQESTRA_OIDC_ISSUER_FILE="$tmp_dir/oidc-issuer"
 export ORQESTRA_OIDC_AUDIENCE_FILE="$tmp_dir/oidc-audience"
 export ORQESTRA_OIDC_JWKS_URL_FILE="$tmp_dir/oidc-jwks-url"

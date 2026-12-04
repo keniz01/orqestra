@@ -7,6 +7,7 @@ dependencies = [
     "cryptography>=45,<47",
     "psycopg[binary]>=3.2,<4",
     "pyjwt>=2.10,<3",
+    "redis>=5,<7",
     "sqlglot>=26,<27",
     "uvicorn[standard]>=0.34,<1",
 ]

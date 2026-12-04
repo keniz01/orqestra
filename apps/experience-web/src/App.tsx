@@ -153,12 +153,71 @@ export default function App() {
             </div>
           </dl>
           <h3>Evidence</h3>
-          <ul>
-            {report.citations.map((citation) => (
-              <li key={citation}>{citation}</li>
-            ))}
-          </ul>
-          <p className="trace">Trace: {report.trace_id}</p>
+          <div className="evidence-grid">
+            <div>
+              <h4>Sources and citations</h4>
+              {report.citations.length > 0 ? (
+                <ul>
+                  {report.citations.map((citation) => (
+                    <li key={citation}>{citation}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">No citations were returned.</p>
+              )}
+            </div>
+            <div>
+              <h4>Governed query hashes</h4>
+              {report.query_hashes.length > 0 ? (
+                <ul className="hash-list">
+                  {report.query_hashes.map((queryHash) => (
+                    <li key={queryHash}>{queryHash}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">No query hashes were returned.</p>
+              )}
+            </div>
+          </div>
+          <div className="timeline" aria-label="Workflow timeline">
+            <h3>Workflow trace</h3>
+            <ol>
+              <li className="timeline-complete">
+                <strong>Goal received</strong>
+                <span>Natural-language intent captured.</span>
+              </li>
+              <li
+                className={
+                  report.state === "completed"
+                    ? "timeline-complete"
+                    : "timeline-current"
+                }
+              >
+                <strong>Governed read executed</strong>
+                <span>Tenant policy and read-only controls applied.</span>
+              </li>
+              <li
+                className={
+                  report.state === "completed"
+                    ? "timeline-complete"
+                    : "timeline-current"
+                }
+              >
+                <strong>Evidence reviewed</strong>
+                <span>Confidence and provenance attached to the result.</span>
+              </li>
+            </ol>
+          </div>
+          {report.critique && (
+            <div className="critique">
+              <h3>Review outcome</h3>
+              <p>
+                <strong>{report.critique.state.replace("_", " ")}</strong>{" "}
+                {report.critique.reason}
+              </p>
+            </div>
+          )}
+          <p className="trace">Trace ID: {report.trace_id}</p>
         </section>
       )}
     </main>

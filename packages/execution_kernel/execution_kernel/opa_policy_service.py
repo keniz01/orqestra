@@ -72,9 +72,10 @@ class OpaPolicyService:
             "purpose": request_data.purpose,
             "task_id": request_data.task_id,
         }
-        input_document["request_id"] = hashlib.sha256(
+        request_id = hashlib.sha256(
             json.dumps(input_document, sort_keys=True).encode("utf-8")
         ).hexdigest()
+        input_document["request_id"] = request_id
         payload = json.dumps({"input": input_document}).encode("utf-8")
         http_request = request.Request(
             self._url,

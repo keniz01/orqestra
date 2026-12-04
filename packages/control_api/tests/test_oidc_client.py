@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from control_api.oidc_client import (
+    AuthlibOidcClient,
+    OidcClientConfiguration,
+    OidcStateStore,
+)
+from execution_kernel import Principal
+
+
+class FakeBackend:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def setex(self, key: str, ttl_seconds: int, value: str) -> None:
+        del ttl_seconds
+        self.values[key] = value
+
+    def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+    def delete(self, key: str) -> None:
+        self.values.pop(key, None)
+
+    def check_ready(self) -> bool:
+        return True
+
+
+class Response:
+    def __init__(self, value: dict[str, str]) -> None:
+        self.value = value
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict[str, str]:
+        return self.value
+
+
+class FakeSession:
+    def __init__(self, *args, **kwargs):
+        del args
+        self.metadata = kwargs["server_metadata"]
+        self.calls: list[tuple[str, str]] = []
+
+    def request(self, method, url, **kwargs):
+        del kwargs
+        self.calls.append((method, url))
+        return Response(
+            {
+                "authorization_endpoint": "https://id.example.test/authorize",
+                "token_endpoint": "https://id.example.test/token",
+                "jwks_uri": "https://id.example.test/certs",
+            }
+        )
+
+    def create_authorization_url(self, url, **params):
+        query = "&".join(f"{key}={value}" for key, value in params.items())
+        return f"{url}?{query}", params["state"]
+
+    def fetch_token(self, url, **kwargs):
+        assert url == "https://id.example.test/token"
+        assert kwargs["state"]
+        return {"access_token": "server-token", "id_token": "validated-by-authlib"}
+
+    def parse_id_token(self, token, *, nonce):
+        assert token["id_token"] == "validated-by-authlib"
+        assert nonce
+        return {
+            "sub": "user-1",
+            "https://app.secure-db-access-gateway.org/tenant_id": "org-1",
+            "roles": ["viewer"],
+            "email": "user@example.test",
+        }
+
+
+def configuration() -> OidcClientConfiguration:
+    return OidcClientConfiguration(
+        issuer="https://id.example.test/realms/orqestra",
+        client_id="orqestra-api",
+        client_secret="server-secret",
+        redirect_uri="https://app.example.test/auth/callback",
+    )
+
+
+def test_oidc_client_uses_authlib_for_authorization_and_claims():
+    backend = FakeBackend()
+    state_store = OidcStateStore(backend)
+    client = AuthlibOidcClient(configuration(), session_factory=FakeSession)
+
+    authorization = client.begin(state_store)
+    state = parse_qs(urlparse(authorization.url).query)["state"][0]
+    principal, access_token = client.complete(
+        "https://app.example.test/auth/callback?code=code&state=" + state,
+        state=state,
+        state_store=state_store,
+    )
+
+    assert principal == Principal(
+        user_id="user-1",
+        org_id="org-1",
+        roles=frozenset({"viewer"}),
+        attributes={"email": "user@example.test"},
+    )
+    assert access_token == "server-token"
+    assert state_store.consume(state) is None
+
+
+def test_oidc_client_rejects_replayed_or_unknown_state():
+    state_store = OidcStateStore(FakeBackend())
+    client = AuthlibOidcClient(configuration(), session_factory=FakeSession)
+
+    with pytest.raises(PermissionError, match="state"):
+        client.complete(
+            "https://app.example.test/auth/callback?code=code&state=unknown",
+            state="unknown",
+            state_store=state_store,
+        )

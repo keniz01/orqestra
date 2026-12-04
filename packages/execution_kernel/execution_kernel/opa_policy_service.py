@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections.abc import Callable, Mapping
@@ -47,16 +48,21 @@ class OpaPolicyService:
         """Return the validated OPA result document."""
 
         input_document = {
-            "user_id": request_data.user_id,
-            "tenant_id": request_data.tenant_id,
-            "roles": sorted(request_data.roles),
+            "principal": {
+                "user_id": request_data.user_id,
+                "org_id": request_data.tenant_id,
+                "roles": sorted(request_data.roles),
+            },
             "capability": request_data.capability,
             "database_id": request_data.database_id,
             "tables": list(request_data.tables),
-            "columns": sorted(request_data.columns),
+            "referenced_columns": sorted(request_data.columns),
             "purpose": request_data.purpose,
             "task_id": request_data.task_id,
         }
+        input_document["request_id"] = hashlib.sha256(
+            json.dumps(input_document, sort_keys=True).encode("utf-8")
+        ).hexdigest()
         payload = json.dumps({"input": input_document}).encode("utf-8")
         http_request = request.Request(
             self._url,

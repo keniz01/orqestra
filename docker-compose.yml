@@ -32,7 +32,8 @@ services:
       ORQESTRA_TENANT_DATABASES_FILE: /run/secrets/tenant_databases
       ORQESTRA_CONTROL_DATABASE_DSN_FILE: /run/secrets/control_database_dsn
       ORQESTRA_DATABASE_ID: ${ORQESTRA_DATABASE_ID:-analytics}
-      ORQESTRA_ALLOWED_ROLES: ${ORQESTRA_ALLOWED_ROLES:-viewer}
+      ORQESTRA_OPA_URL: http://opa:8181
+      ORQESTRA_OPA_TIMEOUT: ${ORQESTRA_OPA_TIMEOUT:-1.0}
       ORQESTRA_MODEL_PROVIDER: ${ORQESTRA_MODEL_PROVIDER:-reference}
       ORQESTRA_MODEL: ${ORQESTRA_MODEL:-reference-v1}
       ORQESTRA_MODEL_ENDPOINT: ${ORQESTRA_MODEL_ENDPOINT:-}
@@ -56,6 +57,8 @@ services:
       - backend
     depends_on:
       postgres:
+        condition: service_healthy
+      opa:
         condition: service_healthy
     read_only: true
     tmpfs:
@@ -97,6 +100,38 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+
+  opa:
+    image: openpolicyagent/opa:1.8.0
+    expose:
+      - "8181"
+    volumes:
+      - ./opa/policies:/etc/opa/policies:ro
+      - ./opa/data.json:/etc/opa/data.json:ro
+    networks:
+      - backend
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "run"
+      - "--server"
+      - "--addr=:8181"
+      - "--log-level=info"
+      - "/etc/opa/policies"
+      - "/etc/opa/data.json"
+    healthcheck:
+      test: ["CMD", "/opa", "eval", "--fail", "-d", "/etc/opa/data.json", "-d", "/etc/opa/policies", "data.gateway.evaluate"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
 
   mock-llm:
     profiles:

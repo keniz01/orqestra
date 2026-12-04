@@ -18,9 +18,10 @@ from control_api.audit import persist_kernel_audit
 from control_api.runtime import require_durable_catalog, require_durable_memory_store
 from execution_kernel import (
     ExecutionKernel,
+    OpaPolicyService,
+    PolicyServiceAdapter,
     Principal,
     QueryPlan,
-    RulePolicyEvaluator,
     TenantBinding,
     TenantBindingRegistry,
 )
@@ -108,20 +109,10 @@ def create_application() -> AsgiGovernedReadApplication:
         _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
     )
     control_store.set_event_sink(control_store.append)
-    policy = RulePolicyEvaluator(
-        allow_rules=(
-            {
-                "capability": "data.execute_read_query",
-                "roles": tuple(
-                    role.strip()
-                    for role in _required_setting(
-                        "ORQESTRA_ALLOWED_ROLES", default="viewer"
-                    ).split(",")
-                    if role.strip()
-                ),
-                "database_id": database_id,
-            },
-        )
+    policy = PolicyServiceAdapter(
+        OpaPolicyService.from_environment(),
+        timeout_seconds=float(_required_setting("ORQESTRA_OPA_TIMEOUT", default="1.0")),
+        source="opa",
     )
     kernel = ExecutionKernel(
         tenants=TenantBindingRegistry(tenant_bindings),

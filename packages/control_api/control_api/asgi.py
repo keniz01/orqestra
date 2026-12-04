@@ -7,8 +7,11 @@ import json
 import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
+from urllib.parse import parse_qs
 
+from .auth_flow import OidcSessionAuth
 from .http import PrincipalResolver, WsgiGovernedReadApplication
+from .session_auth import cookie_value, session_id_from_environ
 from .service import GovernedReadControl
 
 ASGIMessage = dict[str, Any]
@@ -25,6 +28,7 @@ class AsgiGovernedReadApplication:
         control: GovernedReadControl,
         principal_resolver: PrincipalResolver,
         *,
+        auth_service: OidcSessionAuth | None = None,
         readiness_check: ReadinessCheck | None = None,
         max_concurrent_requests: int = 32,
         max_body_bytes: int = 16_384,
@@ -39,6 +43,7 @@ class AsgiGovernedReadApplication:
             max_goal_chars=max_goal_chars,
         )
         self._readiness_check = readiness_check or (lambda: True)
+        self._auth_service = auth_service
         self._concurrency = asyncio.Semaphore(max_concurrent_requests)
         self._max_body_bytes = max_body_bytes
 
@@ -54,6 +59,13 @@ class AsgiGovernedReadApplication:
             return
 
         path = str(scope.get("path", ""))
+        if self._auth_service is not None and path in {
+            "/auth/login",
+            "/auth/callback",
+            "/auth/logout",
+        }:
+            await self._auth_route(scope, receive, send, path)
+            return
         if path == "/healthz":
             await self._send_json(send, 200, {"status": "ok"})
             return
@@ -116,6 +128,83 @@ class AsgiGovernedReadApplication:
         )
         await send({"type": "http.response.body", "body": body})
 
+    async def _auth_route(
+        self,
+        scope: dict[str, Any],
+        receive: Receive,
+        send: Send,
+        path: str,
+    ) -> None:
+        method = str(scope.get("method", "GET")).upper()
+        if path == "/auth/login" and method == "GET":
+            authorization = self._auth_service.begin()
+            await self._send_redirect(
+                send,
+                authorization.url,
+                headers=[(b"set-cookie", self._auth_service.state_cookie_header(authorization.state).encode())],
+            )
+            return
+        if path == "/auth/callback" and method == "GET":
+            query = _query_values(scope)
+            state = query.get("state")
+            code = query.get("code")
+            state_cookie = cookie_value(
+                _header(scope, "cookie") or "",
+                self._auth_service.state_cookie_name,
+            )
+            if not state or not code:
+                await self._send_json(send, 400, {"error": "Invalid authentication callback."})
+                return
+            try:
+                callback_url = self._auth_service.client.redirect_uri
+                separator = "&" if "?" in callback_url else "?"
+                session_id, record = self._auth_service.complete(
+                    callback_url + separator + str(scope.get("query_string", b"",).decode("latin-1")),
+                    state=state,
+                    state_cookie=state_cookie,
+                )
+            except (PermissionError, ValueError, RuntimeError):
+                await self._send_json(send, 400, {"error": "Authentication failed."})
+                return
+            session_cookie, csrf_cookie = self._auth_service.session_headers(
+                session_id,
+                record,
+            )
+            await self._send_redirect(
+                send,
+                self._auth_service.configuration.post_login_path,
+                headers=[
+                    (b"set-cookie", session_cookie.encode()),
+                    (b"set-cookie", csrf_cookie.encode()),
+                    (b"set-cookie", self._auth_service.clear_state_cookie_header().encode()),
+                ],
+            )
+            return
+        if path == "/auth/logout" and method == "POST":
+            environ = await _as_wsgi_environ(
+                scope,
+                receive,
+                max_body_bytes=self._max_body_bytes,
+            )
+            try:
+                self._auth_service.session_resolver.resolve(environ)
+            except PermissionError:
+                await self._send_json(send, 403, {"error": "Request not authorized."})
+                return
+            self._auth_service.logout(session_id_from_environ(environ, self._auth_service.security))
+            session_cookie, csrf_cookie = self._auth_service.clear_session_headers()
+            await self._send_response(
+                send,
+                204,
+                b"",
+                headers=[
+                    (b"set-cookie", session_cookie.encode()),
+                    (b"set-cookie", csrf_cookie.encode()),
+                ],
+            )
+            return
+        await self._send_json(send, 404, {"error": "Not found."})
+
     async def _lifespan(self, receive: Receive, send: Send) -> None:
         while True:
             message = await receive()
@@ -128,11 +217,41 @@ class AsgiGovernedReadApplication:
     @staticmethod
     async def _send_json(send: Send, status: int, payload: dict[str, object]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        await AsgiGovernedReadApplication._send_response(
+            send,
+            status,
+            body,
+            headers=[(b"content-type", b"application/json")],
+        )
+
+    @staticmethod
+    async def _send_redirect(
+        send: Send,
+        location: str,
+        *,
+        headers: list[tuple[bytes, bytes]] | None = None,
+    ) -> None:
+        await AsgiGovernedReadApplication._send_response(
+            send,
+            302,
+            b"",
+            headers=[(b"location", location.encode("latin-1")), *(headers or [])],
+        )
+
+    @staticmethod
+    async def _send_response(
+        send: Send,
+        status: int,
+        body: bytes,
+        *,
+        headers: list[tuple[bytes, bytes]] | None = None,
+    ) -> None:
         await send(
             {
                 "type": "http.response.start",
                 "status": status,
                 "headers": [
+                    *(headers or []),
                     (b"content-type", b"application/json"),
                     (b"content-length", str(len(body)).encode("ascii")),
                     (b"cache-control", b"no-store"),
@@ -178,3 +297,22 @@ async def _as_wsgi_environ(
         else:
             environ[f"HTTP_{header_name}"] = decoded
     return environ
+
+
+def _header(scope: dict[str, Any], name: str) -> str | None:
+    target = name.lower().encode("latin-1")
+    for key, value in scope.get("headers", []):
+        if key.lower() == target:
+            return value.decode("latin-1")
+    return None
+
+
+def _query_values(scope: dict[str, Any]) -> dict[str, str]:
+    raw = scope.get("query_string", b"")
+    if not isinstance(raw, bytes):
+        return {}
+    return {
+        key: values[-1]
+        for key, values in parse_qs(raw.decode("latin-1"), keep_blank_values=True).items()
+        if values
+    }

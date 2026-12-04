@@ -176,6 +176,10 @@ def _cookie(environ: Mapping[str, object], name: str) -> str | None:
     raw = environ.get("HTTP_COOKIE")
     if not isinstance(raw, str) or not raw:
         return None
+    return cookie_value(raw, name)
+
+
+def cookie_value(raw: str, name: str) -> str | None:
     cookies = SimpleCookie()
     try:
         cookies.load(raw)
@@ -183,6 +187,13 @@ def _cookie(environ: Mapping[str, object], name: str) -> str | None:
         return None
     morsel = cookies.get(name)
     return morsel.value if morsel is not None else None
+
+
+def session_id_from_environ(
+    environ: Mapping[str, object],
+    configuration: SessionSecurityConfiguration,
+) -> str | None:
+    return _cookie(environ, configuration.session_cookie_name)
 
 
 def _normalize_origin(value: str) -> str | None:

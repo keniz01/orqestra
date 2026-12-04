@@ -44,6 +44,12 @@ jobs:
       - run: docker build --file Dockerfile.control --tag orqestra-control:ci .
       - run: docker build --file Dockerfile.web --tag orqestra-web:ci .
 
+  opa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-opa.sh
+
   live-postgres:
     runs-on: ubuntu-latest
     steps:

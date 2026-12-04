@@ -1,7 +1,7 @@
 """Transport-neutral control boundary for governed read workflows."""
 
-from .auth import Auth0Configuration, Auth0PrincipalResolver
 from .asgi import AsgiGovernedReadApplication
+from .oidc import OidcConfiguration, OidcPrincipalResolver
 from .service import (
     GovernedReadControl,
     GoalRequest,
@@ -12,8 +12,8 @@ from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics
 
 __all__ = [
-    "Auth0Configuration",
-    "Auth0PrincipalResolver",
+    "OidcConfiguration",
+    "OidcPrincipalResolver",
     "AsgiGovernedReadApplication",
     "GovernedReadControl",
     "GoalRequest",

@@ -10,9 +10,9 @@ from typing import Any
 
 from control_api import (
     AsgiGovernedReadApplication,
-    Auth0Configuration,
-    Auth0PrincipalResolver,
     GovernedReadControl,
+    OidcConfiguration,
+    OidcPrincipalResolver,
 )
 from control_api.audit import persist_kernel_audit
 from control_api.runtime import require_durable_catalog, require_durable_memory_store
@@ -102,7 +102,7 @@ class _CatalogContextProvider:
 def create_application() -> AsgiGovernedReadApplication:
     """Build the service from server-owned environment and secret-file settings."""
 
-    auth = Auth0PrincipalResolver(Auth0Configuration.from_environment())
+    auth = OidcPrincipalResolver(OidcConfiguration.from_environment())
     tenant_bindings = _tenant_bindings()
     database_id = _required_setting("ORQESTRA_DATABASE_ID", default="analytics")
     control_store = PostgresControlPlaneStore(

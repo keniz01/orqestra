@@ -72,3 +72,146 @@ CREATE TABLE IF NOT EXISTS workflow_reports (
     report_json JSONB NOT NULL,
     PRIMARY KEY (org_id, trace_id)
 );
+
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS memory_records (
+    memory_id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    scope_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    classification TEXT NOT NULL,
+    retention_policy TEXT NOT NULL,
+    expires_at TIMESTAMPTZ,
+    provenance_source TEXT NOT NULL,
+    provenance_source_id TEXT NOT NULL,
+    provenance_recorded_by TEXT NOT NULL,
+    provenance_reason TEXT NOT NULL,
+    owner_user_id TEXT,
+    metadata_json JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    embedding_model TEXT NOT NULL DEFAULT 'text-embedding-3-small',
+    embedding_dimensions INTEGER NOT NULL DEFAULT 1536,
+    embedding_status TEXT NOT NULL DEFAULT 'pending',
+    embedding vector(1536),
+    embedding_updated_at TIMESTAMPTZ,
+    CHECK (embedding_dimensions = 1536),
+    CHECK (embedding_status IN ('pending', 'ready', 'failed')),
+    CHECK (
+        (embedding_status = 'ready' AND embedding IS NOT NULL)
+        OR (embedding_status <> 'ready')
+    )
+);
+CREATE INDEX IF NOT EXISTS memory_records_org_scope_idx
+    ON memory_records (org_id, scope, scope_id);
+CREATE INDEX IF NOT EXISTS memory_records_org_expiry_idx
+    ON memory_records (org_id, expires_at);
+CREATE INDEX IF NOT EXISTS memory_records_embedding_idx
+    ON memory_records USING hnsw (embedding vector_cosine_ops)
+    WHERE embedding_status = 'ready';
+
+CREATE TABLE IF NOT EXISTS catalog_sources (
+    org_id TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    metadata_json JSONB NOT NULL,
+    classification INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (org_id, source_id)
+);
+CREATE INDEX IF NOT EXISTS catalog_sources_org_classification_idx
+    ON catalog_sources (org_id, classification);
+
+CREATE TABLE IF NOT EXISTS semantic_facts (
+    org_id TEXT NOT NULL,
+    fact_type TEXT NOT NULL,
+    fact_id TEXT NOT NULL,
+    classification INTEGER NOT NULL,
+    fact_json JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (org_id, fact_type, fact_id)
+);
+CREATE INDEX IF NOT EXISTS semantic_facts_org_type_idx
+    ON semantic_facts (org_id, fact_type, classification);
+
+CREATE TABLE IF NOT EXISTS catalog_embeddings (
+    org_id TEXT NOT NULL,
+    object_type TEXT NOT NULL,
+    object_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    classification INTEGER NOT NULL,
+    embedding_model TEXT NOT NULL DEFAULT 'text-embedding-3-small',
+    embedding_dimensions INTEGER NOT NULL DEFAULT 1536,
+    embedding_status TEXT NOT NULL DEFAULT 'pending',
+    embedding vector(1536),
+    updated_at TIMESTAMPTZ NOT NULL,
+    CHECK (embedding_dimensions = 1536),
+    CHECK (embedding_status IN ('pending', 'ready', 'failed')),
+    CHECK (
+        (embedding_status = 'ready' AND embedding IS NOT NULL)
+        OR (embedding_status <> 'ready')
+    ),
+    PRIMARY KEY (org_id, object_type, object_id)
+);
+CREATE INDEX IF NOT EXISTS catalog_embeddings_org_classification_idx
+    ON catalog_embeddings (org_id, classification);
+CREATE INDEX IF NOT EXISTS catalog_embeddings_vector_idx
+    ON catalog_embeddings USING hnsw (embedding vector_cosine_ops)
+    WHERE embedding_status = 'ready';
+
+CREATE TABLE IF NOT EXISTS embedding_jobs (
+    job_id BIGSERIAL PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    object_type TEXT NOT NULL,
+    object_id TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT 'text-embedding-3-small',
+    dimensions INTEGER NOT NULL DEFAULT 1536,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    UNIQUE (org_id, object_type, object_id, model),
+    CHECK (dimensions = 1536),
+    CHECK (status IN ('pending', 'processing', 'completed', 'failed'))
+);
+CREATE INDEX IF NOT EXISTS embedding_jobs_status_idx
+    ON embedding_jobs (status, updated_at);
+
+ALTER TABLE memory_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE memory_records FORCE ROW LEVEL SECURITY;
+ALTER TABLE catalog_sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE catalog_sources FORCE ROW LEVEL SECURITY;
+ALTER TABLE semantic_facts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE semantic_facts FORCE ROW LEVEL SECURITY;
+ALTER TABLE catalog_embeddings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE catalog_embeddings FORCE ROW LEVEL SECURITY;
+ALTER TABLE embedding_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE embedding_jobs FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS memory_records_tenant_isolation ON memory_records;
+CREATE POLICY memory_records_tenant_isolation ON memory_records
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
+DROP POLICY IF EXISTS catalog_sources_tenant_isolation ON catalog_sources;
+CREATE POLICY catalog_sources_tenant_isolation ON catalog_sources
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
+DROP POLICY IF EXISTS semantic_facts_tenant_isolation ON semantic_facts;
+CREATE POLICY semantic_facts_tenant_isolation ON semantic_facts
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
+DROP POLICY IF EXISTS catalog_embeddings_tenant_isolation ON catalog_embeddings;
+CREATE POLICY catalog_embeddings_tenant_isolation ON catalog_embeddings
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
+DROP POLICY IF EXISTS embedding_jobs_tenant_isolation ON embedding_jobs;
+CREATE POLICY embedding_jobs_tenant_isolation ON embedding_jobs
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));

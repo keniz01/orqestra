@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from control_api import Auth0Configuration, Auth0PrincipalResolver
+from control_api import OidcConfiguration, OidcPrincipalResolver
 
 
 TENANT_CLAIM = "https://app.secure-db-access-gateway.org/tenant_id"
@@ -28,12 +28,13 @@ class StaticJwksClient:
 @pytest.fixture
 def resolver():
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    configuration = Auth0Configuration(
-        domain="tenant.example.auth0.com",
+    configuration = OidcConfiguration(
+        issuer="https://id.example.test/realms/orqestra",
         audience="https://api.example.com",
+        jwks_url="https://id.example.test/realms/orqestra/protocol/openid-connect/certs",
     )
     return (
-        Auth0PrincipalResolver(
+        OidcPrincipalResolver(
             configuration,
             jwks_client=StaticJwksClient(private_key.public_key()),
         ),
@@ -45,7 +46,7 @@ def resolver():
 def make_token(private_key, configuration, **claims):
     now = datetime.now(timezone.utc)
     payload = {
-        "sub": "auth0|user-1",
+        "sub": "oidc|user-1",
         TENANT_CLAIM: "org-a",
         "iss": configuration.issuer_url,
         "aud": configuration.audience,
@@ -66,7 +67,7 @@ def test_resolves_principal_from_valid_token_and_ignores_client_tenant_header(re
         }
     )
 
-    assert principal.user_id == "auth0|user-1"
+    assert principal.user_id == "oidc|user-1"
     assert principal.org_id == "org-a"
 
 

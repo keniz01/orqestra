@@ -1,4 +1,4 @@
-"""Auth0 bearer-token validation and trusted principal construction."""
+"""OIDC bearer-token validation and trusted principal construction."""
 
 from __future__ import annotations
 
@@ -19,64 +19,65 @@ DEFAULT_ROLES_CLAIM = "https://app.read-only-database-explorer.org/roles"
 
 
 class SigningKeyClient(Protocol):
-    """Resolve the signing key for a JWT, normally from Auth0 JWKS."""
+    """Resolve the signing key for a JWT from the configured OIDC JWKS."""
 
     def get_signing_key_from_jwt(self, token: str) -> Any:
         """Return an object with the public key in its ``key`` attribute."""
 
 
 @dataclass(frozen=True, slots=True)
-class Auth0Configuration:
-    """Validated configuration for one Auth0 API audience and issuer."""
+class OidcConfiguration:
+    """Validated configuration for one OIDC issuer and audience."""
 
-    domain: str
+    issuer: str
     audience: str
-    issuer: str | None = None
+    jwks_url: str
     tenant_claim: str = DEFAULT_TENANT_CLAIM
     roles_claim: str = DEFAULT_ROLES_CLAIM
 
     def __post_init__(self) -> None:
-        for field_name in ("domain", "audience", "tenant_claim", "roles_claim"):
+        for field_name in (
+            "issuer",
+            "audience",
+            "jwks_url",
+            "tenant_claim",
+            "roles_claim",
+        ):
             value = getattr(self, field_name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{field_name} must be a non-empty string")
-        if self.issuer is not None and not self.issuer.strip():
-            raise ValueError("issuer must be non-empty when provided")
 
     @property
     def issuer_url(self) -> str:
-        return (self.issuer or f"https://{self.domain}/").rstrip("/") + "/"
-
-    @property
-    def jwks_url(self) -> str:
-        return f"https://{self.domain}/.well-known/jwks.json"
+        return self.issuer.rstrip("/") + "/"
 
     @classmethod
-    def from_environment(cls) -> Auth0Configuration:
+    def from_environment(cls) -> OidcConfiguration:
         """Load production configuration without accepting request metadata."""
 
-        domain = _read_setting("AUTH0_DOMAIN")
-        audience = (
-            _read_setting("AUTH0_AUDIENCE")
-            or _read_setting("AUTH0_API_AUDIENCE")
-        )
-        if not domain or not audience:
-            raise ValueError("AUTH0_DOMAIN and AUTH0_AUDIENCE are required.")
+        issuer = _read_setting("ORQESTRA_OIDC_ISSUER")
+        audience = _read_setting("ORQESTRA_OIDC_AUDIENCE")
+        jwks_url = _read_setting("ORQESTRA_OIDC_JWKS_URL")
+        if not issuer or not audience or not jwks_url:
+            raise ValueError(
+                "ORQESTRA_OIDC_ISSUER, ORQESTRA_OIDC_AUDIENCE, and "
+                "ORQESTRA_OIDC_JWKS_URL are required."
+            )
         return cls(
-            domain=domain,
+            issuer=issuer,
             audience=audience,
-            issuer=_read_setting("AUTH0_ISSUER") or None,
-            tenant_claim=_read_setting("AUTH0_TENANT_CLAIM") or DEFAULT_TENANT_CLAIM,
-            roles_claim=_read_setting("AUTH0_ROLES_CLAIM") or DEFAULT_ROLES_CLAIM,
+            jwks_url=jwks_url,
+            tenant_claim=_read_setting("ORQESTRA_OIDC_TENANT_CLAIM") or DEFAULT_TENANT_CLAIM,
+            roles_claim=_read_setting("ORQESTRA_OIDC_ROLES_CLAIM") or DEFAULT_ROLES_CLAIM,
         )
 
 
-class Auth0PrincipalResolver:
-    """Resolve a principal only from a server-validated Auth0 access token."""
+class OidcPrincipalResolver:
+    """Resolve a principal only from a server-validated OIDC access token."""
 
     def __init__(
         self,
-        configuration: Auth0Configuration,
+        configuration: OidcConfiguration,
         *,
         jwks_client: SigningKeyClient | None = None,
         leeway_seconds: int = 2,
@@ -137,7 +138,7 @@ def _read_setting(name: str) -> str:
 
 def _principal_from_claims(
     claims: Mapping[str, Any],
-    configuration: Auth0Configuration,
+    configuration: OidcConfiguration,
 ) -> Principal | None:
     user_id = claims.get("sub")
     org_id = claims.get(configuration.tenant_claim)

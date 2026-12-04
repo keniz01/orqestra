@@ -27,8 +27,9 @@ services:
       context: .
       dockerfile: Dockerfile.control
     environment:
-      AUTH0_DOMAIN_FILE: /run/secrets/auth0_domain
-      AUTH0_AUDIENCE_FILE: /run/secrets/auth0_audience
+      ORQESTRA_OIDC_ISSUER_FILE: /run/secrets/oidc_issuer
+      ORQESTRA_OIDC_AUDIENCE_FILE: /run/secrets/oidc_audience
+      ORQESTRA_OIDC_JWKS_URL_FILE: /run/secrets/oidc_jwks_url
       ORQESTRA_TENANT_DATABASES_FILE: /run/secrets/tenant_databases
       ORQESTRA_CONTROL_DATABASE_DSN_FILE: /run/secrets/control_database_dsn
       ORQESTRA_DATABASE_ID: ${ORQESTRA_DATABASE_ID:-analytics}
@@ -47,8 +48,9 @@ services:
       ORQESTRA_MAX_REQUEST_BYTES: ${ORQESTRA_MAX_REQUEST_BYTES:-16384}
       ORQESTRA_MAX_GOAL_CHARS: ${ORQESTRA_MAX_GOAL_CHARS:-2000}
     secrets:
-      - auth0_domain
-      - auth0_audience
+      - oidc_issuer
+      - oidc_audience
+      - oidc_jwks_url
       - tenant_databases
       - control_database_dsn
       - model_api_key
@@ -166,10 +168,12 @@ volumes:
 secrets:
   postgres_password:
     file: ${POSTGRES_PASSWORD_FILE:?Set POSTGRES_PASSWORD_FILE to a provisioned secret file}
-  auth0_domain:
-    file: ${AUTH0_DOMAIN_FILE:?Set AUTH0_DOMAIN_FILE to a provisioned secret file}
-  auth0_audience:
-    file: ${AUTH0_AUDIENCE_FILE:?Set AUTH0_AUDIENCE_FILE to a provisioned secret file}
+  oidc_issuer:
+    file: ${ORQESTRA_OIDC_ISSUER_FILE:?Set ORQESTRA_OIDC_ISSUER_FILE to a provisioned secret file}
+  oidc_audience:
+    file: ${ORQESTRA_OIDC_AUDIENCE_FILE:?Set ORQESTRA_OIDC_AUDIENCE_FILE to a provisioned secret file}
+  oidc_jwks_url:
+    file: ${ORQESTRA_OIDC_JWKS_URL_FILE:?Set ORQESTRA_OIDC_JWKS_URL_FILE to a provisioned secret file}
   tenant_databases:
     file: ${ORQESTRA_TENANT_DATABASES_FILE:?Set ORQESTRA_TENANT_DATABASES_FILE to a provisioned JSON file}
   control_database_dsn:

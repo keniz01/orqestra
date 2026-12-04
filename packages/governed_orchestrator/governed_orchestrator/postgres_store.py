@@ -170,6 +170,13 @@ class PostgresControlPlaneStore:
     def _connect(self):
         return psycopg.connect(self._dsn, row_factory=dict_row)
 
+    @staticmethod
+    def _set_tenant(connection, org_id: str) -> None:
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            (org_id,),
+        )
+
     def _initialize(self, migration_path: Path) -> None:
         migration = migration_path.read_text(encoding="utf-8")
         with self._connect() as connection:
@@ -199,6 +206,7 @@ class PostgresControlPlaneStore:
             steps=tuple(steps),
         )
         with self._connect() as connection:
+            self._set_tenant(connection, principal.org_id)
             connection.execute(
                 """
                 INSERT INTO control_tasks
@@ -233,6 +241,7 @@ class PostgresControlPlaneStore:
 
     def get_task(self, principal: Principal, task_id: str) -> Task:
         with self._connect() as connection:
+            self._set_tenant(connection, principal.org_id)
             row = connection.execute(
                 "SELECT * FROM control_tasks WHERE task_id = %s",
                 (task_id,),
@@ -261,6 +270,7 @@ class PostgresControlPlaneStore:
             )
         updated = current.with_status(target)
         with self._connect() as connection:
+            self._set_tenant(connection, principal.org_id)
             result = connection.execute(
                 """
                 UPDATE control_tasks
@@ -606,6 +616,7 @@ class PostgresControlPlaneStore:
     def append(self, event: GovernanceEvent) -> None:
         try:
             with self._connect() as connection:
+                self._set_tenant(connection, event.org_id)
                 connection.execute(
                     "SELECT pg_advisory_xact_lock(hashtext(%s))",
                     (f"orqestra:audit:{event.org_id}",),
@@ -647,6 +658,7 @@ class PostgresControlPlaneStore:
                 )
         except psycopg.errors.UniqueViolation:
             with self._connect() as connection:
+                self._set_tenant(connection, event.org_id)
                 row = connection.execute(
                     "SELECT * FROM governance_events WHERE event_id = %s",
                     (event.event_id,),
@@ -672,6 +684,7 @@ class PostgresControlPlaneStore:
             params.append(task_id)
         query += " ORDER BY sequence"
         with self._connect() as connection:
+            self._set_tenant(connection, principal.org_id)
             rows = connection.execute(query, tuple(params)).fetchall()
         return tuple(_event_from_row(row) for row in rows)
 

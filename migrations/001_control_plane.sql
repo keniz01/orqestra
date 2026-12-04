@@ -12,6 +12,14 @@ CREATE TABLE IF NOT EXISTS control_tasks (
 CREATE INDEX IF NOT EXISTS control_tasks_org_task_idx
     ON control_tasks (org_id, task_id);
 
+ALTER TABLE control_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE control_tasks FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS control_tasks_tenant_isolation ON control_tasks;
+CREATE POLICY control_tasks_tenant_isolation ON control_tasks
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
 CREATE TABLE IF NOT EXISTS governance_events (
     sequence BIGSERIAL PRIMARY KEY,
     event_id TEXT NOT NULL UNIQUE,
@@ -34,6 +42,14 @@ ALTER TABLE governance_events
     ADD COLUMN IF NOT EXISTS audit_hash TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS governance_events_org_task_idx
     ON governance_events (org_id, task_id, sequence);
+
+ALTER TABLE governance_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE governance_events FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS governance_events_tenant_isolation ON governance_events;
+CREATE POLICY governance_events_tenant_isolation ON governance_events
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
 
 CREATE TABLE IF NOT EXISTS workflow_leases (
     workflow_id TEXT PRIMARY KEY,

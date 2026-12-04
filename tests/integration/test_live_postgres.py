@@ -46,6 +46,25 @@ def _dsn() -> str:
     return value
 
 
+def test_pgaudit_is_loaded_and_configured():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        extension = connection.execute(
+            "SELECT 1 FROM pg_extension WHERE extname = 'pgaudit'"
+        ).fetchone()
+        preload = connection.execute(
+            "SELECT current_setting('shared_preload_libraries')"
+        ).fetchone()
+        audit_log = connection.execute(
+            "SELECT current_setting('pgaudit.log')"
+        ).fetchone()
+
+    assert extension is not None
+    assert preload is not None and "pgaudit" in preload[0].split(",")
+    assert audit_log is not None and {"write", "ddl", "role"} <= set(audit_log[0].split(","))
+
+
 def test_real_postgres_connector_executes_read_only_query():
     dsn = _dsn()
     with psycopg.connect(dsn) as connection:

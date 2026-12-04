@@ -41,6 +41,16 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
+          file: Dockerfile.postgres
+          push: true
+          tags: |
+            ${{ env.IMAGE_REGISTRY }}/postgres:${{ env.IMAGE_TAG }}
+            ${{ env.IMAGE_REGISTRY }}/postgres:${{ github.sha }}
+          provenance: true
+          sbom: true
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
           file: Dockerfile.web
           push: true
           tags: |

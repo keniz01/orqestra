@@ -1,4 +1,8 @@
 services:
+  postgres:
+    image: ${ORQESTRA_IMAGE_REGISTRY:?Set ORQESTRA_IMAGE_REGISTRY}/postgres:${ORQESTRA_IMAGE_TAG:?Set ORQESTRA_IMAGE_TAG}
+    build: !reset null
+
   control:
     image: ${ORQESTRA_IMAGE_REGISTRY:?Set ORQESTRA_IMAGE_REGISTRY}/control:${ORQESTRA_IMAGE_TAG:?Set ORQESTRA_IMAGE_TAG}
     build: !reset null

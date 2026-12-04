@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS pgaudit;
+
 CREATE TABLE IF NOT EXISTS control_tasks (
     task_id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,

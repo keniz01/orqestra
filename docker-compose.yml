@@ -1,6 +1,17 @@
 services:
   postgres:
-    image: pgvector/pgvector:0.8.0-pg16@sha256:a132765ec351c65111b5b675928a3a0515a466a40f97277329db8b8209ad8bc9
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+    image: orqestra-postgres:local
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pgaudit
+      - -c
+      - pgaudit.log=write,ddl,role
+      - -c
+      - pgaudit.log_relation=on
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-orqestra}
       POSTGRES_DB: ${POSTGRES_DB:-orqestra}

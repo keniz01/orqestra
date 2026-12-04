@@ -790,6 +790,24 @@ class PostgresControlPlaneStore:
             ).fetchone()
         return _report_from_json(row["report_json"]) if row is not None else None
 
+    def list_reports(
+        self, org_id: str, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        with self._connect() as connection:
+            self._set_tenant(connection, org_id)
+            rows = connection.execute(
+                """
+                SELECT report_json FROM workflow_reports
+                WHERE org_id = %s
+                ORDER BY trace_id DESC
+                LIMIT %s
+                """,
+                (org_id, limit),
+            ).fetchall()
+        return tuple(_report_from_json(row["report_json"]) for row in rows)
+
     def _emit(self, event: GovernanceEvent) -> None:
         if self._event_sink is not None:
             self._event_sink(event)
@@ -961,6 +979,11 @@ class PostgresWorkflowReportStore:
 
     def get(self, org_id: str, trace_id: str) -> ReadWorkflowReport | None:
         return self._store.get_report(org_id, trace_id)
+
+    def list(
+        self, org_id: str, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        return self._store.list_reports(org_id, limit=limit)
 
 
 def _checkpoint_from_row(row: Mapping[str, Any]) -> Checkpoint:

@@ -35,6 +35,9 @@ class FakeService:
     def report_for(self, principal, trace_id):
         return self.report if trace_id == self.report.trace_id else None
 
+    def reports_for(self, principal, *, limit):
+        return (self.report,)[:limit]
+
 
 def test_goal_boundary_assembles_context_and_replays_tenant_scoped_report():
     principal = Principal("user-1", "org-1", frozenset({"viewer"}))
@@ -57,5 +60,6 @@ def test_goal_boundary_assembles_context_and_replays_tenant_scoped_report():
     assert response.report == report
     assert provider.calls == [("org-1", report.goal)]
     assert control.report_for(principal, "task-1") == report
+    assert control.reports_for(principal) == (report,)
     with pytest.raises(ValueError):
         control.submit(principal, GoalRequest("   "))

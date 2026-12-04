@@ -451,6 +451,13 @@ class GovernedReadOrchestrator:
             return None
         return self._report_store.get(principal.org_id, trace_id)
 
+    def reports_for(
+        self, principal: Principal, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        if self._report_store is None:
+            return ()
+        return self._report_store.list(principal.org_id, limit=limit)
+
     def _finish(
         self,
         principal: Principal,

@@ -87,3 +87,8 @@ class GovernedReadWorkflowService:
         """Replay a report only within the principal's tenant."""
 
         return self._orchestrator.report_for(principal, trace_id)
+
+    def reports_for(
+        self, principal: Principal, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        return self._orchestrator.reports_for(principal, limit=limit)

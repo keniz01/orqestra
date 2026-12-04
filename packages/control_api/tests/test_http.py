@@ -39,6 +39,9 @@ class Control:
     def report_for(self, principal, trace_id):
         return self.report if trace_id == self.report.trace_id else None
 
+    def reports_for(self, principal, *, limit):
+        return (self.report,)[:limit]
+
 
 def call(app, method, path, payload=b"", headers=None):
     environ = {
@@ -74,6 +77,10 @@ def test_http_adapter_submits_goal_and_replays_report_without_client_identity():
     assert payload["trace_id"] == "task-1"
     assert replayed[0] == "200 OK"
     assert replay_payload["report"]["trace_id"] == "task-1"
+
+    history_response, history_payload = call(app, "GET", "/api/workflows")
+    assert history_response[0] == "200 OK"
+    assert history_payload["reports"][0]["trace_id"] == "task-1"
 
 
 def test_http_adapter_rejects_malformed_goal_body():

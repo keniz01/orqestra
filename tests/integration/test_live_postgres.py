@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import datetime, timezone
 
 import psycopg
 import pytest
@@ -15,6 +16,16 @@ from connector_execution import (
 from connector_execution.contracts import BoundExecutionRequest, ExecutionRequest
 from execution_kernel import Principal
 from governed_orchestrator import PostgresControlPlaneStore
+from memory_service import (
+    MemoryClassification,
+    MemoryNotFound,
+    MemoryProvenance,
+    MemoryRecord,
+    MemoryRetention,
+    MemoryScope,
+    PostgresMemoryStore,
+    RetentionClass,
+)
 
 
 pytestmark = pytest.mark.live
@@ -152,3 +163,44 @@ def test_pgvector_tables_require_matching_tenant_context():
                 )
                 """
             )
+
+
+def test_postgres_memory_store_persists_and_retrieves_vectors():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+
+    class Provider:
+        model = "test-embedding"
+        dimensions = 1536
+
+        def embed(self, text: str) -> tuple[float, ...]:
+            vector = [0.0] * self.dimensions
+            vector[0 if "first" in text else 1] = 1.0
+            return tuple(vector)
+
+    principal = Principal("memory-user", "org-memory")
+    other_principal = Principal("other-user", "org-other")
+    record = MemoryRecord(
+        org_id="org-memory",
+        scope=MemoryScope.TENANT,
+        scope_id="org-memory",
+        content="first durable memory",
+        classification=MemoryClassification.INTERNAL,
+        retention=MemoryRetention(RetentionClass.STANDARD),
+        provenance=MemoryProvenance("test", "memory-1", "test", "integration"),
+        metadata={"source": "integration"},
+        memory_id="postgres-memory-1",
+        created_at=datetime.now(timezone.utc),
+    )
+    store = PostgresMemoryStore(dsn, embedding_provider=Provider())
+
+    store.write(principal, record)
+
+    assert store.get(principal, record.memory_id) == record
+    with pytest.raises(MemoryNotFound):
+        store.get(other_principal, record.memory_id)
+    similar = store.retrieve_similar(
+        principal,
+        [1.0] + [0.0] * 1535,
+    )
+    assert similar == (record,)

@@ -58,10 +58,16 @@ def _timestamp(value: datetime) -> datetime:
 class PostgresSemanticCatalog:
     """Durable tenant-scoped catalog source repository."""
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        embedding_provider: EmbeddingProvider | None = None,
+    ) -> None:
         if not dsn.strip():
             raise ValueError("dsn must be a non-empty string")
         self._dsn = dsn
+        self._embedding_provider = embedding_provider
 
     def _connect(self):
         return psycopg.connect(self._dsn, row_factory=dict_row)
@@ -75,6 +81,20 @@ class PostgresSemanticCatalog:
 
     def upsert(self, source: DataSourceMetadata) -> None:
         now = datetime.now(timezone.utc)
+        embedding_text = f"{source.name}\n{source.description}\n{_serialize_source(source)}"
+        provider = self._embedding_provider
+        if provider is None:
+            embedding = None
+            embedding_model = "text-embedding-3-small"
+            embedding_dimensions = 1536
+            embedding_status = "pending"
+        else:
+            embedding_dimensions = getattr(provider, "dimensions", 1536)
+            if embedding_dimensions != 1536:
+                raise ValueError("embedding provider must produce 1536-dimensional vectors")
+            embedding = _vector_literal(provider.embed(embedding_text), embedding_dimensions)
+            embedding_model = getattr(provider, "model", "text-embedding-3-small")
+            embedding_status = "ready"
         with self._connect() as connection:
             self._set_tenant(connection, source.tenant_id)
             connection.execute(
@@ -97,20 +117,20 @@ class PostgresSemanticCatalog:
                     now,
                 ),
             )
-            embedding_text = f"{source.name}\n{source.description}\n{_serialize_source(source)}"
             connection.execute(
                 """
                 INSERT INTO catalog_embeddings (
                     org_id, object_type, object_id, text, classification,
                     embedding_model, embedding_dimensions, embedding_status,
                     embedding, updated_at
-                ) VALUES (%s, 'source', %s, %s, %s, 'text-embedding-3-small',
-                          1536, 'pending', NULL, %s)
+                ) VALUES (%s, 'source', %s, %s, %s, %s, %s, %s, %s::vector, %s)
                 ON CONFLICT (org_id, object_type, object_id) DO UPDATE SET
                     text = EXCLUDED.text,
                     classification = EXCLUDED.classification,
-                    embedding_status = 'pending',
-                    embedding = NULL,
+                    embedding_model = EXCLUDED.embedding_model,
+                    embedding_dimensions = EXCLUDED.embedding_dimensions,
+                    embedding_status = EXCLUDED.embedding_status,
+                    embedding = EXCLUDED.embedding,
                     updated_at = EXCLUDED.updated_at
                 """,
                 (
@@ -118,23 +138,36 @@ class PostgresSemanticCatalog:
                     source.source_id,
                     embedding_text,
                     int(source.classification),
+                    embedding_model,
+                    embedding_dimensions,
+                    embedding_status,
+                    embedding,
                     now,
                 ),
             )
-            connection.execute(
-                """
-                INSERT INTO embedding_jobs (
-                    org_id, object_type, object_id, model, dimensions,
-                    status, created_at, updated_at
-                ) VALUES (%s, 'catalog_source', %s, 'text-embedding-3-small',
-                          1536, 'pending', %s, %s)
-                ON CONFLICT (org_id, object_type, object_id, model)
-                DO UPDATE SET
-                    status = 'pending',
-                    updated_at = EXCLUDED.updated_at
-                """,
-                (source.tenant_id, source.source_id, now, now),
-            )
+            if embedding_status == "pending":
+                connection.execute(
+                    """
+                    INSERT INTO embedding_jobs (
+                        org_id, object_type, object_id, model, dimensions,
+                        status, created_at, updated_at
+                    ) VALUES (%s, 'catalog_source', %s, %s,
+                              %s, 'pending', %s, %s)
+                    ON CONFLICT (org_id, object_type, object_id, model)
+                    DO UPDATE SET
+                        dimensions = EXCLUDED.dimensions,
+                        status = 'pending',
+                        updated_at = EXCLUDED.updated_at
+                    """,
+                    (
+                        source.tenant_id,
+                        source.source_id,
+                        embedding_model,
+                        embedding_dimensions,
+                        now,
+                        now,
+                    ),
+                )
 
     def read(
         self,

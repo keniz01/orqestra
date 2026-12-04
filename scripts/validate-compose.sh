@@ -14,6 +14,7 @@ printf '{"org-1":{"analytics":"postgresql://orqestra:ci-password@postgres:5432/o
 printf 'postgresql://orqestra:ci-password@postgres:5432/orqestra\n' \
   >"$tmp_dir/control-database-dsn"
 touch "$tmp_dir/model-api-key"
+touch "$tmp_dir/embedding-api-key"
 
 export POSTGRES_PASSWORD_FILE="$tmp_dir/postgres-password"
 export ORQESTRA_OIDC_ISSUER_FILE="$tmp_dir/oidc-issuer"
@@ -22,6 +23,7 @@ export ORQESTRA_OIDC_JWKS_URL_FILE="$tmp_dir/oidc-jwks-url"
 export ORQESTRA_TENANT_DATABASES_FILE="$tmp_dir/tenant-databases.json"
 export ORQESTRA_CONTROL_DATABASE_DSN_FILE="$tmp_dir/control-database-dsn"
 export ORQESTRA_MODEL_API_KEY_FILE="$tmp_dir/model-api-key"
+export ORQESTRA_EMBEDDING_API_KEY_FILE="$tmp_dir/embedding-api-key"
 export ORQESTRA_IMAGE_REGISTRY="ghcr.io/example/orqestra"
 export ORQESTRA_IMAGE_TAG="ci"
 

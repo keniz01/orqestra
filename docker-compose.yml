@@ -39,6 +39,11 @@ services:
       ORQESTRA_MODEL: ${ORQESTRA_MODEL:-reference-v1}
       ORQESTRA_MODEL_ENDPOINT: ${ORQESTRA_MODEL_ENDPOINT:-}
       ORQESTRA_MODEL_API_KEY_FILE: /run/secrets/model_api_key
+      ORQESTRA_EMBEDDING_PROVIDER: ${ORQESTRA_EMBEDDING_PROVIDER:-none}
+      ORQESTRA_EMBEDDING_API_KEY_FILE: /run/secrets/embedding_api_key
+      ORQESTRA_EMBEDDING_ENDPOINT: ${ORQESTRA_EMBEDDING_ENDPOINT:-https://api.openai.com/v1/embeddings}
+      ORQESTRA_EMBEDDING_TIMEOUT: ${ORQESTRA_EMBEDDING_TIMEOUT:-10}
+      ORQESTRA_EMBEDDING_MAX_INPUT_CHARS: ${ORQESTRA_EMBEDDING_MAX_INPUT_CHARS:-12000}
       ORQESTRA_PROMPT_VERSION: ${ORQESTRA_PROMPT_VERSION:-goal-context-v1}
       ORQESTRA_MODEL_TIMEOUT: ${ORQESTRA_MODEL_TIMEOUT:-10}
       ORQESTRA_DB_CONNECT_TIMEOUT: ${ORQESTRA_DB_CONNECT_TIMEOUT:-5}
@@ -53,6 +58,7 @@ services:
       - tenant_databases
       - control_database_dsn
       - model_api_key
+      - embedding_api_key
     networks:
       - frontend
       - backend
@@ -179,3 +185,5 @@ secrets:
     file: ${ORQESTRA_CONTROL_DATABASE_DSN_FILE:?Set ORQESTRA_CONTROL_DATABASE_DSN_FILE to a provisioned control-plane DSN file}
   model_api_key:
     file: ${ORQESTRA_MODEL_API_KEY_FILE:?Set ORQESTRA_MODEL_API_KEY_FILE to a provisioned model API key file}
+  embedding_api_key:
+    file: ${ORQESTRA_EMBEDDING_API_KEY_FILE:?Set ORQESTRA_EMBEDDING_API_KEY_FILE to a provisioned embedding API key file}

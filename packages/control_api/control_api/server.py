@@ -35,7 +35,7 @@ from governed_orchestrator import (
     PostgresTaskRepository,
     PostgresWorkflowReportStore,
 )
-from memory_service import PostgresMemoryStore
+from memory_service import OpenAIEmbeddingProvider, PostgresMemoryStore
 from read_workflows import (
     AllowlistedPlanProvider,
     ContextAssembler,
@@ -85,10 +85,16 @@ class _ServerOwnedQueryBuilder:
 
 
 class _CatalogContextProvider:
-    def __init__(self, database_dsn: str) -> None:
+    def __init__(self, database_dsn: str, embedding_provider=None) -> None:
         self._assembler = ContextAssembler(
-            PostgresSemanticCatalog(database_dsn),
-            PostgresMemoryStore(database_dsn),
+            PostgresSemanticCatalog(
+                database_dsn,
+                embedding_provider=embedding_provider,
+            ),
+            PostgresMemoryStore(
+                database_dsn,
+                embedding_provider=embedding_provider,
+            ),
         )
 
     def build(self, principal: Principal, goal: str):
@@ -103,6 +109,7 @@ def create_application() -> AsgiGovernedReadApplication:
     tenant_bindings = _tenant_bindings()
     database_id = _required_setting("ORQESTRA_DATABASE_ID", default="analytics")
     control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
+    embedding_provider = _embedding_provider()
     control_store = PostgresControlPlaneStore(control_database_dsn)
     control_store.set_event_sink(control_store.append)
     policy = PolicyServiceAdapter(
@@ -175,7 +182,7 @@ def create_application() -> AsgiGovernedReadApplication:
     )
     control = GovernedReadControl(
         service,
-        _CatalogContextProvider(control_database_dsn),
+        _CatalogContextProvider(control_database_dsn, embedding_provider),
     )
     return AsgiGovernedReadApplication(
         control,
@@ -233,6 +240,27 @@ def _read_setting(name: str) -> str:
     if file_name:
         return Path(file_name).read_text(encoding="utf-8").strip()
     return ""
+
+
+def _embedding_provider():
+    provider = _required_setting("ORQESTRA_EMBEDDING_PROVIDER", default="none")
+    if provider == "none":
+        return None
+    if provider != "openai":
+        raise ValueError("ORQESTRA_EMBEDDING_PROVIDER is not allowlisted.")
+    return OpenAIEmbeddingProvider(
+        _required_setting("ORQESTRA_EMBEDDING_API_KEY"),
+        endpoint=_required_setting(
+            "ORQESTRA_EMBEDDING_ENDPOINT",
+            default="https://api.openai.com/v1/embeddings",
+        ),
+        timeout_seconds=float(
+            _required_setting("ORQESTRA_EMBEDDING_TIMEOUT", default="10")
+        ),
+        max_input_chars=int(
+            _required_setting("ORQESTRA_EMBEDDING_MAX_INPUT_CHARS", default="12000")
+        ),
+    )
 
 
 app = create_application()

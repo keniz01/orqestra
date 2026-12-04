@@ -59,6 +59,11 @@ services:
       ORQESTRA_OIDC_JWKS_URL_FILE: /run/secrets/oidc_jwks_url
       ORQESTRA_TENANT_DATABASES_FILE: /run/secrets/tenant_databases
       ORQESTRA_CONTROL_DATABASE_DSN_FILE: /run/secrets/control_database_dsn
+      ORQESTRA_AUTH_MODE: ${ORQESTRA_AUTH_MODE:-bearer}
+      ORQESTRA_OIDC_CLIENT_ID_FILE: /run/secrets/oidc_client_id
+      ORQESTRA_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      ORQESTRA_OIDC_REDIRECT_URI: ${ORQESTRA_OIDC_REDIRECT_URI:-http://localhost:8080/auth/callback}
+      ORQESTRA_ALLOWED_ORIGINS: ${ORQESTRA_ALLOWED_ORIGINS:-http://localhost:8080}
       ORQESTRA_SESSION_REDIS_URL: redis://redis:6379/0
       ORQESTRA_SESSION_REDIS_PASSWORD_FILE: /run/secrets/redis_password
       ORQESTRA_DATABASE_ID: ${ORQESTRA_DATABASE_ID:-analytics}
@@ -85,6 +90,8 @@ services:
       - oidc_issuer
       - oidc_audience
       - oidc_jwks_url
+      - oidc_client_id
+      - oidc_client_secret
       - tenant_databases
       - control_database_dsn
       - model_api_key
@@ -246,6 +253,10 @@ secrets:
     file: ${ORQESTRA_OIDC_AUDIENCE_FILE:?Set ORQESTRA_OIDC_AUDIENCE_FILE to a provisioned secret file}
   oidc_jwks_url:
     file: ${ORQESTRA_OIDC_JWKS_URL_FILE:?Set ORQESTRA_OIDC_JWKS_URL_FILE to a provisioned secret file}
+  oidc_client_id:
+    file: ${ORQESTRA_OIDC_CLIENT_ID_FILE:?Set ORQESTRA_OIDC_CLIENT_ID_FILE to a provisioned client ID file}
+  oidc_client_secret:
+    file: ${ORQESTRA_OIDC_CLIENT_SECRET_FILE:?Set ORQESTRA_OIDC_CLIENT_SECRET_FILE to a provisioned client secret file}
   tenant_databases:
     file: ${ORQESTRA_TENANT_DATABASES_FILE:?Set ORQESTRA_TENANT_DATABASES_FILE to a provisioned JSON file}
   control_database_dsn:

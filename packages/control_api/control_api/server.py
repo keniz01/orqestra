@@ -15,6 +15,10 @@ from control_api import (
     OidcPrincipalResolver,
 )
 from control_api.audit import persist_kernel_audit
+from control_api.auth_flow import OidcSessionAuth
+from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
+from control_api.session_auth import SessionPrincipalResolver, SessionSecurityConfiguration
+from control_api.session_store import OpaqueSessionStore
 from execution_kernel import (
     ExecutionKernel,
     OpaPolicyService,
@@ -109,7 +113,25 @@ class _CatalogContextProvider:
 def create_application() -> AsgiGovernedReadApplication:
     """Build the service from server-owned environment and secret-file settings."""
 
-    auth = OidcPrincipalResolver(OidcConfiguration.from_environment())
+    auth_mode = _required_setting("ORQESTRA_AUTH_MODE", default="bearer").lower()
+    if auth_mode not in {"bearer", "session"}:
+        raise ValueError("ORQESTRA_AUTH_MODE must be bearer or session.")
+    if (
+        _read_setting("ORQESTRA_ENVIRONMENT").lower() in {"prod", "production"}
+        and auth_mode != "session"
+    ):
+        raise ValueError("Production requires ORQESTRA_AUTH_MODE=session.")
+    session_auth: OidcSessionAuth | None = None
+    if auth_mode == "session":
+        sessions = OpaqueSessionStore.from_environment()
+        session_auth = OidcSessionAuth(
+            AuthlibOidcClient(OidcClientConfiguration.from_environment()),
+            sessions,
+            SessionSecurityConfiguration.from_environment(),
+        )
+        auth = session_auth.session_resolver
+    else:
+        auth = OidcPrincipalResolver(OidcConfiguration.from_environment())
     tenant_bindings = _tenant_bindings()
     database_id = _required_setting("ORQESTRA_DATABASE_ID", default="analytics")
     control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
@@ -196,7 +218,9 @@ def create_application() -> AsgiGovernedReadApplication:
             bool(tenant_bindings)
             and control_store.check_ready()
             and opa.check_ready()
+            and (session_auth is None or session_auth.sessions.check_ready())
         ),
+        auth_service=session_auth,
         max_concurrent_requests=int(
             _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
         ),

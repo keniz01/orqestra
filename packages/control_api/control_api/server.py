@@ -116,8 +116,9 @@ def create_application() -> AsgiGovernedReadApplication:
     embedding_provider = _embedding_provider()
     control_store = PostgresControlPlaneStore(control_database_dsn)
     control_store.set_event_sink(control_store.append)
+    opa = OpaPolicyService.from_environment()
     policy = PolicyServiceAdapter(
-        OpaPolicyService.from_environment(),
+        opa,
         timeout_seconds=float(_required_setting("ORQESTRA_OPA_TIMEOUT", default="1.0")),
         source="opa",
     )
@@ -191,7 +192,11 @@ def create_application() -> AsgiGovernedReadApplication:
     return AsgiGovernedReadApplication(
         control,
         auth,
-        readiness_check=lambda: bool(tenant_bindings) and control_store.check_ready(),
+        readiness_check=lambda: (
+            bool(tenant_bindings)
+            and control_store.check_ready()
+            and opa.check_ready()
+        ),
         max_concurrent_requests=int(
             _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
         ),

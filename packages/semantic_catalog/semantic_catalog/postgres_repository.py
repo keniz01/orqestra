@@ -97,6 +97,44 @@ class PostgresSemanticCatalog:
                     now,
                 ),
             )
+            embedding_text = f"{source.name}\n{source.description}\n{_serialize_source(source)}"
+            connection.execute(
+                """
+                INSERT INTO catalog_embeddings (
+                    org_id, object_type, object_id, text, classification,
+                    embedding_model, embedding_dimensions, embedding_status,
+                    embedding, updated_at
+                ) VALUES (%s, 'source', %s, %s, %s, 'text-embedding-3-small',
+                          1536, 'pending', NULL, %s)
+                ON CONFLICT (org_id, object_type, object_id) DO UPDATE SET
+                    text = EXCLUDED.text,
+                    classification = EXCLUDED.classification,
+                    embedding_status = 'pending',
+                    embedding = NULL,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (
+                    source.tenant_id,
+                    source.source_id,
+                    embedding_text,
+                    int(source.classification),
+                    now,
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO embedding_jobs (
+                    org_id, object_type, object_id, model, dimensions,
+                    status, created_at, updated_at
+                ) VALUES (%s, 'catalog_source', %s, 'text-embedding-3-small',
+                          1536, 'pending', %s, %s)
+                ON CONFLICT (org_id, object_type, object_id, model)
+                DO UPDATE SET
+                    status = 'pending',
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (source.tenant_id, source.source_id, now, now),
+            )
 
     def read(
         self,

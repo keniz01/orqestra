@@ -5,7 +5,10 @@ retrieval implementation. Its typed contracts describe data sources, tables,
 columns, classification, freshness expectations, and provenance.
 
 `InMemorySemanticCatalog` is the reference implementation for this phase.
-`SQLiteSemanticCatalog` provides the durable adapter, and
+`PostgresSemanticCatalog` and `PostgresSemanticFacts` provide the production
+adapters in the control PostgreSQL database. Catalog embeddings use pgvector
+with the 1536-dimensional `text-embedding-3-small` contract, and metadata
+updates enqueue durable embedding jobs.
 `MetadataIngestionService` is the connector-neutral ingestion boundary. A read
 is always scoped from the trusted `Principal.org_id`; a
 `CatalogPolicy` then filters source, table, and column metadata by classification
@@ -22,4 +25,5 @@ an agent or execution planner.
 The Phase 3 exit proof combines durable ingestion, governance provenance,
 classification-filtered retrieval, and bounded context assembly. The proof
 asserts that a principal receives no records from another tenant and no facts
-above the requested classification.
+above the requested classification. `SQLiteSemanticCatalog` and
+`SQLiteSemanticFacts` remain local/test adapters only.

@@ -24,7 +24,6 @@ export ORQESTRA_CONTROL_DATABASE_DSN_FILE="$tmp_dir/control-database-dsn"
 export ORQESTRA_MODEL_API_KEY_FILE="$tmp_dir/model-api-key"
 export ORQESTRA_IMAGE_REGISTRY="ghcr.io/example/orqestra"
 export ORQESTRA_IMAGE_TAG="ci"
-export ORQESTRA_CATALOG_DB="$tmp_dir/catalog.sqlite"
 
 docker compose config --quiet
 docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet

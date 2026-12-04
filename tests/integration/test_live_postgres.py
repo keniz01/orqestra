@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import psycopg
@@ -204,6 +205,29 @@ def test_postgres_memory_store_persists_and_retrieves_vectors():
     store.write(principal, record)
 
     assert store.get(principal, record.memory_id) == record
+    with psycopg.connect(dsn) as connection:
+        assert connection.execute(
+            """
+            SELECT count(*) FROM embedding_jobs
+            WHERE org_id = %s AND object_type = 'memory' AND object_id = %s
+            """,
+            (principal.org_id, record.memory_id),
+        ).fetchone()[0] == 0
+
+    pending_record = replace(
+        record,
+        memory_id="postgres-memory-pending",
+        content="pending durable memory",
+    )
+    PostgresMemoryStore(dsn).write(principal, pending_record)
+    with psycopg.connect(dsn) as connection:
+        assert connection.execute(
+            """
+            SELECT status FROM embedding_jobs
+            WHERE org_id = %s AND object_type = 'memory' AND object_id = %s
+            """,
+            (principal.org_id, pending_record.memory_id),
+        ).fetchone()[0] == "pending"
     with pytest.raises(MemoryNotFound):
         store.get(other_principal, record.memory_id)
     similar = store.retrieve_similar(
@@ -230,6 +254,15 @@ def test_postgres_catalog_and_embedding_index_are_tenant_scoped():
 
     assert catalog.read(principal) == (source,)
     assert catalog.read(other_principal) == ()
+    with psycopg.connect(dsn) as connection:
+        assert connection.execute(
+            """
+            SELECT status FROM embedding_jobs
+            WHERE org_id = %s AND object_type = 'catalog_source'
+              AND object_id = %s
+            """,
+            (principal.org_id, source.source_id),
+        ).fetchone()[0] == "pending"
 
     class Provider:
         model = "test-embedding"

@@ -56,6 +56,13 @@ model provider, set the existing `ORQESTRA_MODEL_PROVIDER`, `ORQESTRA_MODEL`,
 and the secret files readable only by the local macOS user. The API key file
 may be empty for the reference provider.
 
+Production also requires an S3-compatible bucket with Object Lock enabled in
+COMPLIANCE mode. Set `ORQESTRA_AUDIT_WORM_BUCKET`, optionally
+`ORQESTRA_AUDIT_WORM_ENDPOINT`, and retain the default
+`ORQESTRA_AUDIT_WORM_RETENTION_DAYS` unless the approved retention policy
+requires a longer period. The runtime uses the AWS credential provider chain;
+do not place access keys in this repository.
+
 For deterministic local smoke tests, use the optional lightweight mock provider:
 
 ```env

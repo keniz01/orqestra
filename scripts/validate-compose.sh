@@ -34,6 +34,7 @@ export ORQESTRA_MODEL_API_KEY_FILE="$tmp_dir/model-api-key"
 export ORQESTRA_EMBEDDING_API_KEY_FILE="$tmp_dir/embedding-api-key"
 export ORQESTRA_IMAGE_REGISTRY="ghcr.io/example/orqestra"
 export ORQESTRA_IMAGE_TAG="ci"
+export ORQESTRA_AUDIT_WORM_BUCKET="ci-audit-worm"
 
 docker compose config --quiet
 docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet

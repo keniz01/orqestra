@@ -26,6 +26,13 @@ from memory_service import (
     PostgresMemoryStore,
     RetentionClass,
 )
+from semantic_catalog import (
+    Classification,
+    DataSourceMetadata,
+    PostgresCatalogEmbeddingIndex,
+    PostgresSemanticCatalog,
+    SourceKind,
+)
 
 
 pytestmark = pytest.mark.live
@@ -204,3 +211,39 @@ def test_postgres_memory_store_persists_and_retrieves_vectors():
         [1.0] + [0.0] * 1535,
     )
     assert similar == (record,)
+
+
+def test_postgres_catalog_and_embedding_index_are_tenant_scoped():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    principal = Principal("catalog-user", "org-catalog")
+    other_principal = Principal("other-user", "org-other")
+    source = DataSourceMetadata(
+        tenant_id="org-catalog",
+        source_id="warehouse",
+        name="Warehouse",
+        kind=SourceKind.WAREHOUSE,
+        classification=Classification.PUBLIC,
+    )
+    catalog = PostgresSemanticCatalog(dsn)
+    catalog.upsert(source)
+
+    assert catalog.read(principal) == (source,)
+    assert catalog.read(other_principal) == ()
+
+    class Provider:
+        model = "test-embedding"
+        dimensions = 1536
+
+        def embed(self, text: str) -> tuple[float, ...]:
+            vector = [0.0] * self.dimensions
+            vector[0 if "warehouse" in text else 1] = 1.0
+            return tuple(vector)
+
+    index = PostgresCatalogEmbeddingIndex(dsn, Provider())
+    index.index(principal, "warehouse", "warehouse customer metadata", Classification.PUBLIC)
+
+    assert index.search(principal, "warehouse", limit=1) == (
+        ("warehouse", 1.0, "warehouse customer metadata"),
+    )
+    assert index.search(other_principal, "warehouse") == ()

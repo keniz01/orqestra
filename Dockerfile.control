@@ -4,6 +4,7 @@ WORKDIR /app
 RUN python -m venv /opt/venv
 COPY pyproject.toml README.md /app/
 RUN /opt/venv/bin/pip install --no-cache-dir \
+    "boto3>=1.35,<2" \
     "cryptography>=45,<47" \
     "psycopg[binary]>=3.2,<4" \
     "pyjwt>=2.10,<3" \

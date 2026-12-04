@@ -14,7 +14,11 @@ from control_api import (
     OidcConfiguration,
     OidcPrincipalResolver,
 )
-from control_api.audit import persist_kernel_audit
+from control_api.audit import (
+    GovernanceAuditSink,
+    S3ObjectLockAuditSink,
+    persist_kernel_audit,
+)
 from control_api.auth_flow import OidcSessionAuth
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
 from control_api.session_auth import SessionPrincipalResolver, SessionSecurityConfiguration
@@ -141,7 +145,8 @@ def create_application() -> AsgiGovernedReadApplication:
     control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
     embedding_provider = _embedding_provider()
     control_store = PostgresControlPlaneStore(control_database_dsn)
-    control_store.set_event_sink(control_store.append)
+    audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
+    control_store.set_event_sink(audit_sink.append)
     opa = OpaPolicyService.from_environment()
     policy = PolicyServiceAdapter(
         opa,
@@ -152,7 +157,7 @@ def create_application() -> AsgiGovernedReadApplication:
         tenants=TenantBindingRegistry(tenant_bindings),
         policy=policy,
         executor=_PostgresQueryExecutor(),
-        audit_sink=lambda event: persist_kernel_audit(control_store, event),
+        audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
     )
     capability_executor = KernelCapabilityExecutor(
         kernel,
@@ -304,6 +309,20 @@ def _read_setting(name: str) -> str:
     if file_name:
         return Path(file_name).read_text(encoding="utf-8").strip()
     return ""
+
+
+def _immutable_audit_sink():
+    if _read_setting("ORQESTRA_ENVIRONMENT").lower() not in {"prod", "production"}:
+        return None
+    return S3ObjectLockAuditSink.from_environment(
+        bucket=_required_setting("ORQESTRA_AUDIT_WORM_BUCKET"),
+        prefix=_required_setting("ORQESTRA_AUDIT_WORM_PREFIX", default="orqestra-audit"),
+        endpoint_url=_read_setting("ORQESTRA_AUDIT_WORM_ENDPOINT") or None,
+        region_name=_required_setting("ORQESTRA_AUDIT_WORM_REGION", default="us-east-1"),
+        retention_days=int(
+            _required_setting("ORQESTRA_AUDIT_WORM_RETENTION_DAYS", default="2555")
+        ),
+    )
 
 
 def _embedding_provider():

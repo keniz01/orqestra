@@ -34,6 +34,7 @@ from .policy_service import (
     PolicyServiceAdapter,
     ReferencePolicyServiceAdapter,
 )
+from .opa_policy_service import OpaPolicyService
 from .sql import SqlValidationError, validate_read_query
 from .tenant import TenantBindingRegistry, TenantResolutionError
 
@@ -59,6 +60,7 @@ __all__ = [
     "PolicyService",
     "PolicyServiceAdapter",
     "ReferencePolicyServiceAdapter",
+    "OpaPolicyService",
     "Principal",
     "QueryPlan",
     "QueryResult",

@@ -22,11 +22,11 @@ from semantic_catalog import (
     Freshness,
     MetadataIngestionService,
     Provenance,
-    SQLiteEmbeddingIndex,
-    SQLiteSemanticCatalog,
     SourceKind,
     TableMetadata,
 )
+from semantic_catalog.repository import SQLiteSemanticCatalog
+from semantic_catalog.retrieval import SQLiteEmbeddingIndex
 
 
 NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)

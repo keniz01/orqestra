@@ -57,7 +57,8 @@ def test_opa_policy_service_posts_bounded_input_and_parses_decision():
 
     assert captured["url"] == "http://opa:8181/v1/data/gateway/evaluate"
     assert captured["timeout"] == 0.5
-    assert captured["body"]["input"]["tenant_id"] == "org-1"
+    assert captured["body"]["input"]["principal"]["org_id"] == "org-1"
+    assert captured["body"]["input"]["request_id"]
     assert result["allowed"] is True
     assert result["masked_columns"] == ("email",)
     assert result["provenance"]["policy_version"] == "bundle-v1"

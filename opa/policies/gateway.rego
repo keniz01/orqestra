@@ -1,0 +1,41 @@
+package gateway
+
+import future.keywords.if
+import future.keywords.in
+
+default evaluate := {
+	"allowed": false,
+	"reason": "No allow policy matched.",
+	"policy_version": "orqestra-gateway-v1",
+	"decision_id": "no-request",
+	"masked_columns": [],
+}
+
+allow if {
+	input.capability == "data.execute_read_query"
+	input.database_id == "analytics"
+	some role in input.principal.roles
+	lower(role) in {"viewer", "admin"}
+}
+
+evaluate := result if {
+	allow
+	result := {
+		"allowed": true,
+		"reason": "Allowed by OPA policy.",
+		"policy_version": "orqestra-gateway-v1",
+		"decision_id": input.request_id,
+		"masked_columns": [],
+	}
+}
+
+evaluate := result if {
+	not allow
+	result := {
+		"allowed": false,
+		"reason": "No allow policy matched.",
+		"policy_version": "orqestra-gateway-v1",
+		"decision_id": input.request_id,
+		"masked_columns": [],
+	}
+}

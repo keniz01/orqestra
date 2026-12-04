@@ -65,6 +65,7 @@ class OpaPolicyService:
                 "org_id": request_data.tenant_id,
                 "roles": sorted(request_data.roles),
             },
+            "tenant_id": request_data.tenant_id,
             "capability": request_data.capability,
             "database_id": request_data.database_id,
             "tables": list(request_data.tables),

@@ -106,6 +106,10 @@ class AuthlibOidcClient:
         self._session_factory = session_factory
         self._metadata: Mapping[str, Any] | None = None
 
+    @property
+    def redirect_uri(self) -> str:
+        return self._configuration.redirect_uri
+
     def begin(self, state_store: OidcStateStore) -> AuthorizationRequest:
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)

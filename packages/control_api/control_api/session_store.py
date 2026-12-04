@@ -143,6 +143,10 @@ class OpaqueSessionStore:
     def check_ready(self) -> bool:
         return self._backend.check_ready()
 
+    @property
+    def backend(self) -> SessionBackend:
+        return self._backend
+
     def _key(self, session_id: str) -> str:
         return f"{self._key_prefix}{session_id}"
 

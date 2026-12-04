@@ -52,6 +52,7 @@ CREATE POLICY governance_events_tenant_isolation ON governance_events
     WITH CHECK (org_id = current_setting('app.org_id', true));
 
 CREATE TABLE IF NOT EXISTS workflow_leases (
+    org_id TEXT NOT NULL,
     workflow_id TEXT PRIMARY KEY,
     lease_id TEXT NOT NULL,
     owner_id TEXT NOT NULL,
@@ -60,6 +61,7 @@ CREATE TABLE IF NOT EXISTS workflow_leases (
 );
 
 CREATE TABLE IF NOT EXISTS workflow_idempotency (
+    org_id TEXT NOT NULL,
     key TEXT PRIMARY KEY,
     request_hash TEXT NOT NULL,
     response_json JSONB NOT NULL,
@@ -67,6 +69,7 @@ CREATE TABLE IF NOT EXISTS workflow_idempotency (
 );
 
 CREATE TABLE IF NOT EXISTS workflow_cancellations (
+    org_id TEXT NOT NULL,
     workflow_id TEXT PRIMARY KEY,
     reason TEXT NOT NULL,
     requested_at TIMESTAMPTZ NOT NULL,
@@ -74,6 +77,7 @@ CREATE TABLE IF NOT EXISTS workflow_cancellations (
 );
 
 CREATE TABLE IF NOT EXISTS workflow_checkpoints (
+    org_id TEXT NOT NULL,
     workflow_id TEXT NOT NULL,
     version INTEGER NOT NULL,
     checkpoint_id TEXT NOT NULL,
@@ -81,6 +85,61 @@ CREATE TABLE IF NOT EXISTS workflow_checkpoints (
     created_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (workflow_id, version)
 );
+
+ALTER TABLE workflow_leases
+    ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE workflow_leases
+    ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE workflow_idempotency
+    ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE workflow_idempotency
+    ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE workflow_cancellations
+    ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE workflow_cancellations
+    ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE workflow_checkpoints
+    ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE workflow_checkpoints
+    ALTER COLUMN org_id DROP DEFAULT;
+
+CREATE INDEX IF NOT EXISTS workflow_leases_org_workflow_idx
+    ON workflow_leases (org_id, workflow_id);
+CREATE INDEX IF NOT EXISTS workflow_idempotency_org_key_idx
+    ON workflow_idempotency (org_id, key);
+CREATE INDEX IF NOT EXISTS workflow_cancellations_org_workflow_idx
+    ON workflow_cancellations (org_id, workflow_id);
+CREATE INDEX IF NOT EXISTS workflow_checkpoints_org_workflow_idx
+    ON workflow_checkpoints (org_id, workflow_id, version);
+
+ALTER TABLE workflow_leases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workflow_leases FORCE ROW LEVEL SECURITY;
+ALTER TABLE workflow_idempotency ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workflow_idempotency FORCE ROW LEVEL SECURITY;
+ALTER TABLE workflow_cancellations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workflow_cancellations FORCE ROW LEVEL SECURITY;
+ALTER TABLE workflow_checkpoints ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workflow_checkpoints FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS workflow_leases_tenant_isolation ON workflow_leases;
+CREATE POLICY workflow_leases_tenant_isolation ON workflow_leases
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
+DROP POLICY IF EXISTS workflow_idempotency_tenant_isolation ON workflow_idempotency;
+CREATE POLICY workflow_idempotency_tenant_isolation ON workflow_idempotency
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
+DROP POLICY IF EXISTS workflow_cancellations_tenant_isolation ON workflow_cancellations;
+CREATE POLICY workflow_cancellations_tenant_isolation ON workflow_cancellations
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
+DROP POLICY IF EXISTS workflow_checkpoints_tenant_isolation ON workflow_checkpoints;
+CREATE POLICY workflow_checkpoints_tenant_isolation ON workflow_checkpoints
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
 
 CREATE TABLE IF NOT EXISTS workflow_reports (
     org_id TEXT NOT NULL,

@@ -263,6 +263,93 @@ def test_control_plane_tables_require_matching_tenant_context():
             )
 
 
+def test_workflow_reliability_tables_require_matching_tenant_context():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            """
+            DO $$
+            BEGIN
+                CREATE ROLE orqestra_workflow_rls_test NOLOGIN;
+            EXCEPTION
+                WHEN duplicate_object THEN NULL;
+            END
+            $$;
+            """
+        )
+        connection.execute(
+            """
+            GRANT SELECT, INSERT, UPDATE, DELETE
+            ON workflow_leases, workflow_idempotency,
+               workflow_cancellations, workflow_checkpoints
+            TO orqestra_workflow_rls_test
+            """
+        )
+        connection.execute("SET ROLE orqestra_workflow_rls_test")
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-workflow-1",),
+        )
+        connection.execute(
+            """
+            INSERT INTO workflow_leases
+                (org_id, workflow_id, lease_id, owner_id, expires_at, version)
+            VALUES ('org-workflow-1', 'rls-workflow-1', 'lease-1', 'worker-1',
+                    now() + interval '1 minute', 0)
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO workflow_idempotency
+                (org_id, key, request_hash, response_json, created_at)
+            VALUES ('org-workflow-1', 'rls-key-1', 'hash-1', '{}'::jsonb, now())
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO workflow_cancellations
+                (org_id, workflow_id, reason, requested_at, version)
+            VALUES ('org-workflow-1', 'rls-workflow-1', 'test', now(), 0)
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO workflow_checkpoints
+                (org_id, workflow_id, version, checkpoint_id, state_json, created_at)
+            VALUES ('org-workflow-1', 'rls-workflow-1', 1, 'checkpoint-1', '{}', now())
+            """
+        )
+        connection.commit()
+
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-workflow-2",),
+        )
+        for table, key in (
+            ("workflow_leases", "rls-workflow-1"),
+            ("workflow_cancellations", "rls-workflow-1"),
+            ("workflow_checkpoints", "rls-workflow-1"),
+        ):
+            assert connection.execute(
+                f"SELECT count(*) FROM {table} WHERE workflow_id = %s",
+                (key,),
+            ).fetchone()[0] == 0
+        assert connection.execute(
+            "SELECT count(*) FROM workflow_idempotency WHERE key = %s",
+            ("rls-key-1",),
+        ).fetchone()[0] == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                """
+                INSERT INTO workflow_leases
+                    (org_id, workflow_id, lease_id, owner_id, expires_at, version)
+                VALUES ('org-workflow-1', 'rls-workflow-2', 'lease-2', 'worker-2',
+                        now() + interval '1 minute', 0)
+                """
+            )
+
+
 def test_postgres_memory_store_persists_and_retrieves_vectors():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)

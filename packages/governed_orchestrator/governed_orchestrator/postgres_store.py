@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -112,6 +113,26 @@ def _task_from_row(row: Mapping[str, Any]) -> Task:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
+
+
+def _audit_hash(event: GovernanceEvent, previous_hash: str) -> str:
+    payload = {
+        "event_id": event.event_id,
+        "org_id": event.org_id,
+        "event_type": event.event_type,
+        "actor_user_id": event.actor_user_id,
+        "decision": event.decision,
+        "reason": event.reason,
+        "task_id": event.task_id,
+        "approval_id": event.approval_id,
+        "capability": event.capability,
+        "payload": _jsonable(dict(event.payload)),
+        "occurred_at": _timestamp(event.occurred_at).isoformat(),
+        "prev_audit_hash": previous_hash,
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
 
 
 class PostgresControlPlaneStore:
@@ -586,11 +607,27 @@ class PostgresControlPlaneStore:
         try:
             with self._connect() as connection:
                 connection.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"orqestra:audit:{event.org_id}",),
+                )
+                previous = connection.execute(
+                    """
+                    SELECT audit_hash FROM governance_events
+                    WHERE org_id = %s
+                    ORDER BY sequence DESC
+                    LIMIT 1
+                    FOR UPDATE
+                    """,
+                    (event.org_id,),
+                ).fetchone()
+                previous_hash = str(previous["audit_hash"]) if previous else ""
+                connection.execute(
                     """
                     INSERT INTO governance_events
                         (event_id, org_id, event_type, actor_user_id, decision, reason,
-                         task_id, approval_id, capability, payload_json, occurred_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         task_id, approval_id, capability, payload_json, occurred_at,
+                         prev_audit_hash, audit_hash)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         event.event_id,
@@ -604,6 +641,8 @@ class PostgresControlPlaneStore:
                         event.capability,
                         Jsonb(_jsonable(dict(event.payload))),
                         _timestamp(event.occurred_at),
+                        previous_hash,
+                        _audit_hash(event, previous_hash),
                     ),
                 )
         except psycopg.errors.UniqueViolation:

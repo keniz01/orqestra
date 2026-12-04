@@ -276,11 +276,19 @@ class PostgresSemanticFacts:
             (org_id,),
         )
 
-    def _put(self, value: object, fact_type: str, fact_id: str) -> None:
+    def _put(
+        self,
+        principal: Principal,
+        value: object,
+        fact_type: str,
+        fact_id: str,
+    ) -> None:
         tenant_id = str(getattr(value, "tenant_id"))
+        if tenant_id != principal.org_id:
+            raise CatalogScopeError("semantic fact belongs to another tenant")
         now = datetime.now(timezone.utc)
         with self._connect() as connection:
-            self._set_tenant(connection, tenant_id)
+            self._set_tenant(connection, principal.org_id)
             connection.execute(
                 """
                 INSERT INTO semantic_facts (
@@ -303,17 +311,21 @@ class PostgresSemanticFacts:
                 ),
             )
 
-    def put_entity(self, value: SemanticEntity) -> None:
-        self._put(value, "entity", value.entity_id)
+    def put_entity(self, principal: Principal, value: SemanticEntity) -> None:
+        self._put(principal, value, "entity", value.entity_id)
 
-    def put_relationship(self, value: SemanticRelationship) -> None:
-        self._put(value, "relationship", value.relationship_id)
+    def put_relationship(
+        self,
+        principal: Principal,
+        value: SemanticRelationship,
+    ) -> None:
+        self._put(principal, value, "relationship", value.relationship_id)
 
-    def put_metric(self, value: BusinessMetric) -> None:
-        self._put(value, "metric", value.metric_id)
+    def put_metric(self, principal: Principal, value: BusinessMetric) -> None:
+        self._put(principal, value, "metric", value.metric_id)
 
-    def put_lineage(self, value: LineageEdge) -> None:
-        self._put(value, "lineage", value.lineage_id)
+    def put_lineage(self, principal: Principal, value: LineageEdge) -> None:
+        self._put(principal, value, "lineage", value.lineage_id)
 
     def _read(
         self,

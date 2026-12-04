@@ -20,16 +20,20 @@ from .semantic_models import (
 
 
 class SemanticFactRepository(Protocol):
-    def put_entity(self, value: SemanticEntity) -> None:
+    def put_entity(self, principal: Principal, value: SemanticEntity) -> None:
         ...
 
-    def put_relationship(self, value: SemanticRelationship) -> None:
+    def put_relationship(
+        self,
+        principal: Principal,
+        value: SemanticRelationship,
+    ) -> None:
         ...
 
-    def put_metric(self, value: BusinessMetric) -> None:
+    def put_metric(self, principal: Principal, value: BusinessMetric) -> None:
         ...
 
-    def put_lineage(self, value: LineageEdge) -> None:
+    def put_lineage(self, principal: Principal, value: LineageEdge) -> None:
         ...
 
     def read_entities(
@@ -130,8 +134,16 @@ class SQLiteSemanticFacts:
     def close(self) -> None:
         self._connection.close()
 
-    def _put(self, fact_type: str, fact_id: str, value: object) -> None:
+    def _put(
+        self,
+        principal: Principal,
+        fact_type: str,
+        fact_id: str,
+        value: object,
+    ) -> None:
         tenant_id = getattr(value, "tenant_id")
+        if tenant_id != principal.org_id:
+            raise ValueError("semantic fact belongs to another tenant")
         with self._connection:
             self._connection.execute(
                 """
@@ -151,17 +163,21 @@ class SQLiteSemanticFacts:
                 ),
             )
 
-    def put_entity(self, value: SemanticEntity) -> None:
-        self._put("entity", value.entity_id, value)
+    def put_entity(self, principal: Principal, value: SemanticEntity) -> None:
+        self._put(principal, "entity", value.entity_id, value)
 
-    def put_relationship(self, value: SemanticRelationship) -> None:
-        self._put("relationship", value.relationship_id, value)
+    def put_relationship(
+        self,
+        principal: Principal,
+        value: SemanticRelationship,
+    ) -> None:
+        self._put(principal, "relationship", value.relationship_id, value)
 
-    def put_metric(self, value: BusinessMetric) -> None:
-        self._put("metric", value.metric_id, value)
+    def put_metric(self, principal: Principal, value: BusinessMetric) -> None:
+        self._put(principal, "metric", value.metric_id, value)
 
-    def put_lineage(self, value: LineageEdge) -> None:
-        self._put("lineage", value.lineage_id, value)
+    def put_lineage(self, principal: Principal, value: LineageEdge) -> None:
+        self._put(principal, "lineage", value.lineage_id, value)
 
     def read_entities(
         self,

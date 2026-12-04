@@ -19,6 +19,11 @@ from .repository import (
     MetadataIngestionService,
     SQLiteSemanticCatalog,
 )
+from .postgres_repository import (
+    PostgresCatalogEmbeddingIndex,
+    PostgresSemanticCatalog,
+    PostgresSemanticFacts,
+)
 from .semantic_models import (
     BusinessMetric,
     LineageEdge,
@@ -51,6 +56,9 @@ __all__ = [
     "SemanticRelationship",
     "SQLiteSemanticFacts",
     "SQLiteSemanticCatalog",
+    "PostgresSemanticCatalog",
+    "PostgresSemanticFacts",
+    "PostgresCatalogEmbeddingIndex",
     "LineageEdge",
     "EmbeddingProvider",
     "HashEmbeddingProvider",

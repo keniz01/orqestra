@@ -21,6 +21,11 @@ type WorkflowResponse = {
 };
 
 const apiBase = import.meta.env.VITE_CONTROL_API_BASE_URL ?? "";
+const suggestedGoals = [
+  "Compare monthly revenue for the last six months",
+  "Which customer segments changed the most this quarter?",
+  "Show the strongest drivers of the latest revenue change",
+];
 
 export default function App() {
   const [goal, setGoal] = useState("");
@@ -66,7 +71,29 @@ export default function App() {
       </header>
 
       <section className="card" aria-labelledby="goal-heading">
-        <h2 id="goal-heading">What do you want to understand?</h2>
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Goal workspace</p>
+            <h2 id="goal-heading">What do you want to understand?</h2>
+          </div>
+          <span className="workspace-badge">Read-only</span>
+        </div>
+        <p className="section-intro">
+          Describe the outcome in plain language. The governed workflow chooses
+          the available read capabilities for you.
+        </p>
+        <div className="suggestions" aria-label="Suggested goals">
+          {suggestedGoals.map((suggestion) => (
+            <button
+              className="suggestion"
+              key={suggestion}
+              type="button"
+              onClick={() => setGoal(suggestion)}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
         <form onSubmit={submitGoal}>
           <label htmlFor="goal">Your goal</label>
           <textarea
@@ -74,13 +101,23 @@ export default function App() {
             value={goal}
             onChange={(event) => setGoal(event.target.value)}
             placeholder="Compare monthly revenue for the last six months"
+            aria-describedby="goal-help"
             required
             rows={4}
           />
+          <p className="field-help" id="goal-help">
+            No SQL, credentials, or connector details are sent from the
+            browser.
+          </p>
           <button type="submit" disabled={submitting || !goal.trim()}>
             {submitting ? "Running governed workflow…" : "Run workflow"}
           </button>
         </form>
+        {submitting && (
+          <p className="workflow-status" role="status">
+            Planning and executing a tenant-scoped read workflow…
+          </p>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}

@@ -250,7 +250,7 @@ def test_postgres_catalog_and_embedding_index_are_tenant_scoped():
         classification=Classification.PUBLIC,
     )
     catalog = PostgresSemanticCatalog(dsn)
-    catalog.upsert(source)
+    catalog.upsert(principal, source)
 
     assert catalog.read(principal) == (source,)
     assert catalog.read(other_principal) == ()

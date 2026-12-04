@@ -139,8 +139,11 @@ def test_assembler_excludes_expired_memory_and_bounds_context():
 
 def test_sqlite_catalog_reads_only_the_principal_tenant():
     catalog = SQLiteSemanticCatalog(":memory:")
-    catalog.upsert(source("org-1", "orders", Classification.PUBLIC))
-    catalog.upsert(source("org-2", "secret", Classification.PUBLIC))
+    catalog.upsert(principal(), source("org-1", "orders", Classification.PUBLIC))
+    catalog.upsert(
+        Principal("user-1", "org-2"),
+        source("org-2", "secret", Classification.PUBLIC),
+    )
 
     context = ContextAssembler(catalog, InMemoryMemoryStore()).assemble(principal())
 

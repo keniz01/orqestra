@@ -7,7 +7,8 @@ columns, classification, freshness expectations, and provenance.
 `InMemorySemanticCatalog` is the reference implementation for this phase.
 `PostgresSemanticCatalog` and `PostgresSemanticFacts` provide the production
 adapters in the control PostgreSQL database. Catalog embeddings use pgvector
-with the 1536-dimensional `text-embedding-3-small` contract, and metadata
+with the 1536-dimensional embedding contract (Ollama `qwen3-embedding:4b` by
+default), and metadata
 updates enqueue durable embedding jobs.
 `MetadataIngestionService` is the connector-neutral ingestion boundary. A read
 is always scoped from the trusted `Principal.org_id`; a

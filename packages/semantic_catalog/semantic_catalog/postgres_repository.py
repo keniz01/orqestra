@@ -16,7 +16,7 @@ from execution_kernel import Principal
 
 from .catalog import CatalogPolicy, CatalogScopeError
 from .models import Classification, DataSourceMetadata
-from .repository import _deserialize_source, _serialize_source
+from .repository import _deserialize_source, _require_write_scope, _serialize_source
 from .retrieval import EmbeddingProvider
 from .semantic_models import (
     BusinessMetric,
@@ -79,13 +79,14 @@ class PostgresSemanticCatalog:
             (org_id,),
         )
 
-    def upsert(self, source: DataSourceMetadata) -> None:
+    def upsert(self, principal: Principal, source: DataSourceMetadata) -> None:
+        _require_write_scope(principal, source)
         now = datetime.now(timezone.utc)
         embedding_text = f"{source.name}\n{source.description}\n{_serialize_source(source)}"
         provider = self._embedding_provider
         if provider is None:
             embedding = None
-            embedding_model = "text-embedding-3-small"
+            embedding_model = "qwen3-embedding:4b"
             embedding_dimensions = 1536
             embedding_status = "pending"
         else:
@@ -93,10 +94,10 @@ class PostgresSemanticCatalog:
             if embedding_dimensions != 1536:
                 raise ValueError("embedding provider must produce 1536-dimensional vectors")
             embedding = _vector_literal(provider.embed(embedding_text), embedding_dimensions)
-            embedding_model = getattr(provider, "model", "text-embedding-3-small")
+            embedding_model = getattr(provider, "model", "qwen3-embedding:4b")
             embedding_status = "ready"
         with self._connect() as connection:
-            self._set_tenant(connection, source.tenant_id)
+            self._set_tenant(connection, principal.org_id)
             connection.execute(
                 """
                 INSERT INTO catalog_sources (
@@ -109,7 +110,7 @@ class PostgresSemanticCatalog:
                     updated_at = EXCLUDED.updated_at
                 """,
                 (
-                    source.tenant_id,
+                    principal.org_id,
                     source.source_id,
                     Jsonb(json.loads(_serialize_source(source))),
                     int(source.classification),
@@ -134,7 +135,7 @@ class PostgresSemanticCatalog:
                     updated_at = EXCLUDED.updated_at
                 """,
                 (
-                    source.tenant_id,
+                    principal.org_id,
                     source.source_id,
                     embedding_text,
                     int(source.classification),
@@ -425,7 +426,7 @@ class PostgresCatalogEmbeddingIndex:
                     object_id,
                     text.strip(),
                     int(classification),
-                    getattr(self._provider, "model", "text-embedding-3-small"),
+                    getattr(self._provider, "model", "qwen3-embedding:4b"),
                     vector,
                     now,
                 ),

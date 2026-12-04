@@ -110,7 +110,7 @@ class PostgresMemoryStore:
     def _embedding_values(self, record: MemoryRecord) -> tuple[str | None, str, int, str]:
         provider = self._embedding_provider
         if provider is None:
-            return None, "text-embedding-3-small", 1536, "pending"
+            return None, "qwen3-embedding:4b", 1536, "pending"
         if provider.dimensions != 1536:
             raise ValueError("embedding provider must produce 1536-dimensional vectors")
         vector = _vector_literal(provider.embed(record.content), provider.dimensions)

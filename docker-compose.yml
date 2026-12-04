@@ -39,10 +39,11 @@ services:
       ORQESTRA_MODEL: ${ORQESTRA_MODEL:-reference-v1}
       ORQESTRA_MODEL_ENDPOINT: ${ORQESTRA_MODEL_ENDPOINT:-}
       ORQESTRA_MODEL_API_KEY_FILE: /run/secrets/model_api_key
-      ORQESTRA_EMBEDDING_PROVIDER: ${ORQESTRA_EMBEDDING_PROVIDER:-none}
+      ORQESTRA_EMBEDDING_PROVIDER: ${ORQESTRA_EMBEDDING_PROVIDER:-ollama}
       ORQESTRA_EMBEDDING_API_KEY_FILE: /run/secrets/embedding_api_key
-      ORQESTRA_EMBEDDING_ENDPOINT: ${ORQESTRA_EMBEDDING_ENDPOINT:-https://api.openai.com/v1/embeddings}
-      ORQESTRA_EMBEDDING_TIMEOUT: ${ORQESTRA_EMBEDDING_TIMEOUT:-10}
+      ORQESTRA_EMBEDDING_ENDPOINT: ${ORQESTRA_EMBEDDING_ENDPOINT:-http://localhost:11434/v1/embeddings}
+      ORQESTRA_EMBEDDING_MODEL: ${ORQESTRA_EMBEDDING_MODEL:-qwen3-embedding:4b}
+      ORQESTRA_EMBEDDING_TIMEOUT: ${ORQESTRA_EMBEDDING_TIMEOUT:-30}
       ORQESTRA_EMBEDDING_MAX_INPUT_CHARS: ${ORQESTRA_EMBEDDING_MAX_INPUT_CHARS:-12000}
       ORQESTRA_PROMPT_VERSION: ${ORQESTRA_PROMPT_VERSION:-goal-context-v1}
       ORQESTRA_MODEL_TIMEOUT: ${ORQESTRA_MODEL_TIMEOUT:-10}
@@ -80,6 +81,38 @@ services:
       timeout: 3s
       retries: 12
       start_period: 10s
+
+  embedding-worker:
+    profiles:
+      - embedding-worker
+    build:
+      context: .
+      dockerfile: Dockerfile.control
+    command: ["python", "-m", "memory_service.embedding_worker"]
+    environment:
+      ORQESTRA_CONTROL_DATABASE_DSN_FILE: /run/secrets/control_database_dsn
+      ORQESTRA_EMBEDDING_PROVIDER: ${ORQESTRA_EMBEDDING_PROVIDER:-ollama}
+      ORQESTRA_EMBEDDING_API_KEY_FILE: /run/secrets/embedding_api_key
+      ORQESTRA_EMBEDDING_ENDPOINT: ${ORQESTRA_EMBEDDING_ENDPOINT:-http://localhost:11434/v1/embeddings}
+      ORQESTRA_EMBEDDING_MODEL: ${ORQESTRA_EMBEDDING_MODEL:-qwen3-embedding:4b}
+      ORQESTRA_EMBEDDING_TIMEOUT: ${ORQESTRA_EMBEDDING_TIMEOUT:-30}
+      ORQESTRA_EMBEDDING_MAX_INPUT_CHARS: ${ORQESTRA_EMBEDDING_MAX_INPUT_CHARS:-12000}
+      ORQESTRA_EMBEDDING_ORG_IDS: ${ORQESTRA_EMBEDDING_ORG_IDS:-}
+    secrets:
+      - control_database_dsn
+      - embedding_api_key
+    networks:
+      - backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
   web:
     build:

@@ -35,7 +35,11 @@ from governed_orchestrator import (
     PostgresTaskRepository,
     PostgresWorkflowReportStore,
 )
-from memory_service import OpenAIEmbeddingProvider, PostgresMemoryStore
+from memory_service import (
+    OllamaEmbeddingProvider,
+    OpenAIEmbeddingProvider,
+    PostgresMemoryStore,
+)
 from read_workflows import (
     AllowlistedPlanProvider,
     ContextAssembler,
@@ -246,6 +250,23 @@ def _embedding_provider():
     provider = _required_setting("ORQESTRA_EMBEDDING_PROVIDER", default="none")
     if provider == "none":
         return None
+    if provider == "ollama":
+        return OllamaEmbeddingProvider(
+            endpoint=_required_setting(
+                "ORQESTRA_EMBEDDING_ENDPOINT",
+                default="http://localhost:11434/v1/embeddings",
+            ),
+            model=_required_setting(
+                "ORQESTRA_EMBEDDING_MODEL",
+                default="qwen3-embedding:4b",
+            ),
+            timeout_seconds=float(
+                _required_setting("ORQESTRA_EMBEDDING_TIMEOUT", default="30")
+            ),
+            max_input_chars=int(
+                _required_setting("ORQESTRA_EMBEDDING_MAX_INPUT_CHARS", default="12000")
+            ),
+        )
     if provider != "openai":
         raise ValueError("ORQESTRA_EMBEDDING_PROVIDER is not allowlisted.")
     return OpenAIEmbeddingProvider(

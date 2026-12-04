@@ -13,7 +13,8 @@ maximum and excludes expired records.
 
 `PostgresMemoryStore` is the production adapter. It stores records in the
 control PostgreSQL database, uses row-level security with transaction-scoped
-tenant context, and stores optional `text-embedding-3-small` vectors at 1536
+tenant context, and stores optional 1536-dimensional vectors from the
+configured embedding provider (Ollama `qwen3-embedding:4b` by default)
 dimensions through pgvector. Writes without an available embedding provider
 remain durable and enqueue a tenant-scoped embedding job; retrieval never
 returns expired or unauthorized records.

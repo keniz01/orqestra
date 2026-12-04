@@ -3,7 +3,8 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
-from semantic_catalog import Classification, DataSourceMetadata, SourceKind
+from execution_kernel import Principal
+from semantic_catalog import CatalogScopeError, Classification, DataSourceMetadata, SourceKind
 from semantic_catalog.postgres_repository import PostgresSemanticCatalog
 
 
@@ -49,7 +50,7 @@ def test_postgres_catalog_stores_ready_embedding_without_queueing_job():
         PostgresSemanticCatalog(
             "postgresql://test",
             embedding_provider=_Provider(),
-        ).upsert(_source())
+        ).upsert(Principal("user-1", "org-1"), _source())
 
     embedding_insert = connection.calls[2]
     assert "catalog_embeddings" in embedding_insert[0]
@@ -66,4 +67,14 @@ def test_postgres_catalog_rejects_non_contract_embedding_dimensions():
         PostgresSemanticCatalog(
             "postgresql://test",
             embedding_provider=WrongDimensions(),
-        ).upsert(_source())
+        ).upsert(Principal("user-1", "org-1"), _source())
+
+
+def test_postgres_catalog_rejects_cross_tenant_write_before_connecting():
+    with patch("semantic_catalog.postgres_repository.psycopg.connect") as connect:
+        with pytest.raises(CatalogScopeError, match="another tenant"):
+            PostgresSemanticCatalog("postgresql://test").upsert(
+                Principal("user-1", "org-2"),
+                _source(),
+            )
+    connect.assert_not_called()

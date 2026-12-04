@@ -89,6 +89,14 @@ CREATE TABLE IF NOT EXISTS workflow_reports (
     PRIMARY KEY (org_id, trace_id)
 );
 
+ALTER TABLE workflow_reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workflow_reports FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS workflow_reports_tenant_isolation ON workflow_reports;
+CREATE POLICY workflow_reports_tenant_isolation ON workflow_reports
+    USING (org_id = current_setting('app.org_id', true))
+    WITH CHECK (org_id = current_setting('app.org_id', true));
+
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS memory_records (

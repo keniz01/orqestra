@@ -43,19 +43,36 @@ The following are prohibited in production:
 - Custom workflow leases, retries, recovery, or cancellation after Temporal migration.
 - LLM authority over tenants, credentials, policy, or execution.
 
+## Latest verified status
+
+Commit `01639d4` (`security: enforce workflow report tenant RLS`) closed the
+`workflow_reports` tenant-isolation gap:
+
+- `workflow_reports` now has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL
+  SECURITY`.
+- The tenant policy uses transaction-local `app.org_id`.
+- PostgreSQL report reads and writes set `app.org_id` before accessing the
+  table.
+- Live integration coverage verifies report persistence and tenant scoping.
+
+The remaining workflow reliability tables are still not tenant-owned and have
+no RLS: `workflow_leases`, `workflow_idempotency`,
+`workflow_cancellations`, and `workflow_checkpoints`. They remain migration
+targets for Temporal rather than being treated as complete tenant isolation.
+
 ## Current removal inventory
 
 ### Delete after replacement is live
 
 | Current path | Removal target |
 |---|---|
-| `packages/control_api/control_api/auth.py` | Custom Auth0 JWT/JWKS validation and principal construction. Replace with Authlib OIDC/session integration. |
+| `packages/control_api/control_api/oidc.py` | Custom JWT/JWKS validation and principal construction. Replace with Authlib OIDC/session integration. |
 | `packages/execution_kernel/execution_kernel/policy.py` | `RulePolicyEvaluator` and duplicate in-process authorization rules. Replace with OPA adapter and Rego. |
 | `packages/governed_orchestrator/governed_orchestrator/orchestrator.py` | Custom leases, retries, recovery, checkpoints, and cancellation. Replace with Temporal workflows. |
 | `packages/governed_orchestrator/governed_orchestrator/postgres_store.py` | Workflow reliability tables and state-machine code that Temporal owns. Retain only tenant-scoped business/audit repositories. |
 | `workflow_leases`, `workflow_idempotency`, `workflow_cancellations`, `workflow_checkpoints` in `migrations/001_control_plane.sql` | Remove after Temporal migration and data export/retention verification. |
 | Any SQLite or in-memory production adapter | Delete; retain only explicitly marked unit-test fixtures. |
-| `audit_sink=lambda event: None` in `packages/control_api/control_api/server.py` | Delete immediately; replace with mandatory durable audit delivery. |
+| `packages/control_api/control_api/server.py:128` durable audit callback | Retain only as a mandatory fail-closed sink; add immutable external delivery and remove any future no-op or best-effort fallback. |
 | Auth0-specific Compose variables and services in `docker-compose*.yml` | Delete after Keycloak/Authentik cutover. |
 | Deprecated OPA-disabled or inline policy fallback | Delete from production configuration and startup paths. |
 
@@ -74,12 +91,16 @@ The following are prohibited in production:
 1. Freeze new custom security, authorization, masking, lease, and audit code.
 2. Record every runtime import and deployment reference to the removal inventory.
 3. Add CI checks that fail if production imports `RulePolicyEvaluator`, custom
-   Auth0 validation, in-memory sessions, SQLite authority stores, or the
-   no-op audit sink.
+   JWT validation from `packages/control_api/control_api/oidc.py`, in-memory
+   sessions, SQLite authority stores, or a no-op/best-effort audit sink.
 4. Make production startup fail closed when OPA, Redis, tenant configuration,
    read-only database enforcement, or audit storage is unavailable.
 5. Add a security exception register with owner, reason, expiry, and removal
    issue. Exceptions are not compatibility guarantees.
+
+The active register is maintained in
+`docs/security-exception-register.md`; every new exception requires a dated
+entry before the associated compatibility path is merged.
 
 ## Phase 1: replace authentication and sessions
 
@@ -105,7 +126,7 @@ Requirements:
 - No browser access token response.
 - No in-memory production session fallback.
 
-Delete `packages/control_api/control_api/auth.py` once all consumers use the
+Delete `packages/control_api/control_api/oidc.py` once all consumers use the
 new principal/session boundary. Do not retain both authentication systems in
 the production path.
 
@@ -139,9 +160,13 @@ Then delete:
 
 ## Phase 3: enforce tenant isolation below the application
 
-Update `migrations/001_control_plane.sql` so every security-sensitive row has
-tenant ownership. Add PostgreSQL RLS to tasks, approvals, governance events,
-memory, connector state, catalog records, and any retained workflow records.
+`workflow_reports` now satisfies the tenant-ownership and RLS requirement as
+of commit `01639d4`. Update `migrations/001_control_plane.sql` so every other
+retained security-sensitive row has tenant ownership. Add PostgreSQL RLS to
+tasks, approvals, governance events, memory, connector state, catalog
+records, and any retained workflow records. The current workflow reliability
+tables without `org_id` should be removed with the Temporal migration rather
+than accepted as application-only isolation.
 
 Adopt the server-owned resolver pattern from:
 
@@ -218,7 +243,11 @@ No long-term dual workflow engine is permitted.
 
 ## Phase 6: make audit evidence mandatory
 
-Delete the no-op audit sink immediately.
+The current production path sends kernel audit events to the PostgreSQL
+governance ledger through `packages/control_api/control_api/server.py:128`.
+Verify that this sink cannot be disabled, dropped, or replaced by a
+success-shaped fallback. A failed security-event write must fail closed.
+PostgreSQL storage is not sufficient as the final immutable evidence boundary.
 
 Audit:
 
@@ -347,7 +376,8 @@ CI must fail if any deleted or deprecated path is imported by production code.
 
 ### Release 1: close immediate bypasses
 
-- Delete the no-op audit sink.
+- Verify that no no-op or best-effort audit sink is reachable and make the
+  current durable audit callback fail closed on persistence errors.
 - Disable production inline policy fallback.
 - Fail closed on missing OPA, tenant configuration, Redis, and read-only role.
 - Add cross-tenant and missing-context negative tests.
@@ -363,7 +393,10 @@ CI must fail if any deleted or deprecated path is imported by production code.
 
 ### Release 3: database isolation
 
-- Add tenant columns and RLS.
+- Keep the completed `workflow_reports` RLS change.
+- Add tenant columns and RLS to approvals and any retained security-sensitive
+  records; remove the remaining unscoped workflow reliability tables during
+  the Temporal cutover.
 - Add server-owned tenant/database resolver.
 - Enforce dedicated read-only roles.
 - Consolidate the governed query pipeline.

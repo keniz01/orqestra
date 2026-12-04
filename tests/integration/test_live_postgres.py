@@ -263,6 +263,79 @@ def test_control_plane_tables_require_matching_tenant_context():
             )
 
 
+def test_governance_events_are_append_only_at_database_boundary():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            """
+            DO $$
+            BEGIN
+                CREATE ROLE orqestra_audit_append_test NOLOGIN;
+            EXCEPTION
+                WHEN duplicate_object THEN NULL;
+            END
+            $$;
+            """
+        )
+        connection.execute(
+            """
+            GRANT SELECT, INSERT, UPDATE, DELETE
+            ON governance_events TO orqestra_audit_append_test
+            """
+        )
+        connection.execute(
+            """
+            GRANT USAGE, SELECT
+            ON SEQUENCE governance_events_sequence_seq
+            TO orqestra_audit_append_test
+            """
+        )
+        connection.execute("SET ROLE orqestra_audit_append_test")
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-audit-append",),
+        )
+        connection.execute(
+            """
+            INSERT INTO governance_events (
+                event_id, org_id, event_type, actor_user_id, decision, reason,
+                payload_json, occurred_at, prev_audit_hash, audit_hash
+            ) VALUES (
+                'audit-append-only-1', 'org-audit-append', 'test.event',
+                'audit-user', 'allow', 'test', '{}'::jsonb, now(), '', 'hash-1'
+            )
+            ON CONFLICT (event_id) DO NOTHING
+            """
+        )
+        connection.commit()
+
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-audit-append",),
+        )
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="append-only"):
+            connection.execute(
+                """
+                UPDATE governance_events
+                SET reason = 'tampered'
+                WHERE event_id = 'audit-append-only-1'
+                """
+            )
+        connection.rollback()
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-audit-append",),
+        )
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="append-only"):
+            connection.execute(
+                """
+                DELETE FROM governance_events
+                WHERE event_id = 'audit-append-only-1'
+                """
+            )
+
+
 def test_workflow_reliability_tables_require_matching_tenant_context():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)

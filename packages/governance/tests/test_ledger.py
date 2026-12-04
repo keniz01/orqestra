@@ -11,8 +11,8 @@ from governance import (
     InMemoryGovernanceLedger,
     InMemoryGovernanceRepository,
     LedgerConflict,
-    SQLiteGovernanceLedger,
 )
+from governance.sqlite_ledger import SQLiteGovernanceLedger
 
 
 def principal(org_id: str = "org-1") -> Principal:

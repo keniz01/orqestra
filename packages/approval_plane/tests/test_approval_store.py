@@ -12,9 +12,9 @@ from approval_plane import (
     ApprovalStatus,
     ApprovalStore,
     InMemoryApprovalRepository,
-    SQLiteApprovalRepository,
 )
 from execution_kernel import Principal
+from approval_plane.sqlite_store import SQLiteApprovalRepository
 
 
 def principal(user_id: str, org_id: str = "org-1") -> Principal:

@@ -10,7 +10,6 @@ from .models import (
     RetentionClass,
 )
 from .store import InMemoryMemoryStore, MemoryAuthorizationError, MemoryNotFound
-from .sqlite_store import SQLiteMemoryStore
 from .postgres_store import EmbeddingProvider, PostgresMemoryStore
 from .openai_embedding import (
     OllamaEmbeddingProvider,
@@ -30,7 +29,6 @@ __all__ = [
     "MemoryRetention",
     "MemoryScope",
     "RetentionClass",
-    "SQLiteMemoryStore",
     "EmbeddingProvider",
     "PostgresMemoryStore",
     "OpenAIEmbeddingProvider",

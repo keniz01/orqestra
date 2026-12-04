@@ -9,9 +9,9 @@ from semantic_catalog import (
     DataSourceMetadata,
     MetadataIngestionService,
     Provenance,
-    SQLiteSemanticCatalog,
     SourceKind,
 )
+from semantic_catalog.repository import SQLiteSemanticCatalog
 
 
 NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)

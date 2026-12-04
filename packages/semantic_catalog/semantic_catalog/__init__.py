@@ -13,12 +13,7 @@ from .models import (
     Table,
     TableMetadata,
 )
-from .repository import (
-    CatalogRepository,
-    MetadataCollector,
-    MetadataIngestionService,
-    SQLiteSemanticCatalog,
-)
+from .repository import CatalogRepository, MetadataCollector, MetadataIngestionService
 from .postgres_repository import (
     PostgresCatalogEmbeddingIndex,
     PostgresSemanticCatalog,
@@ -30,9 +25,9 @@ from .semantic_models import (
     SemanticEntity,
     SemanticRelationship,
 )
-from .semantic_repository import SemanticFactRepository, SQLiteSemanticFacts
+from .semantic_repository import SemanticFactRepository
 from .quality import QualityMetadata, QualityStatus
-from .retrieval import EmbeddingProvider, HashEmbeddingProvider, SQLiteEmbeddingIndex
+from .retrieval import EmbeddingProvider, HashEmbeddingProvider
 
 __all__ = [
     "CatalogConflict",
@@ -54,8 +49,6 @@ __all__ = [
     "SemanticEntity",
     "SemanticFactRepository",
     "SemanticRelationship",
-    "SQLiteSemanticFacts",
-    "SQLiteSemanticCatalog",
     "PostgresSemanticCatalog",
     "PostgresSemanticFacts",
     "PostgresCatalogEmbeddingIndex",
@@ -64,7 +57,6 @@ __all__ = [
     "HashEmbeddingProvider",
     "QualityMetadata",
     "QualityStatus",
-    "SQLiteEmbeddingIndex",
     "Table",
     "TableMetadata",
 ]

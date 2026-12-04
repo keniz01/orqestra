@@ -8,7 +8,7 @@ from .ledger import (
     LedgerConflict,
 )
 from .models import GovernanceEvent
-from .sqlite_ledger import SQLiteGovernanceLedger
+
 from .event_bus import GovernanceEventBus
 
 __all__ = [
@@ -19,5 +19,4 @@ __all__ = [
     "InMemoryGovernanceLedger",
     "InMemoryGovernanceRepository",
     "LedgerConflict",
-    "SQLiteGovernanceLedger",
 ]

@@ -10,8 +10,8 @@ from semantic_catalog import (
     LineageEdge,
     SemanticEntity,
     SemanticRelationship,
-    SQLiteSemanticFacts,
 )
+from semantic_catalog.semantic_repository import SQLiteSemanticFacts
 
 
 def principal(org_id: str) -> Principal:

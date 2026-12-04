@@ -10,8 +10,6 @@ from .store import (
     TaskNotFound,
     TaskScopeError,
 )
-from .sqlite_store import SQLiteTaskRepository
-
 __all__ = [
     "InMemoryTaskStore",
     "InMemoryTaskRepository",
@@ -23,6 +21,5 @@ __all__ = [
     "TaskNotFound",
     "TaskRepository",
     "TaskScopeError",
-    "SQLiteTaskRepository",
     "TaskStatus",
 ]

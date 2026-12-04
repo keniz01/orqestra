@@ -720,6 +720,30 @@ class PostgresControlPlaneStore:
             if row is None or _event_from_row(row) != event:
                 raise LedgerConflict("Event ID is already bound to different data.")
 
+    def verify_audit_chain(self, principal: Principal) -> None:
+        """Raise when a tenant's persisted audit chain is broken or tampered with."""
+
+        with self._connect() as connection:
+            self._set_tenant(connection, principal.org_id)
+            rows = connection.execute(
+                """
+                SELECT * FROM governance_events
+                WHERE org_id = %s
+                ORDER BY sequence
+                """,
+                (principal.org_id,),
+            ).fetchall()
+
+        previous_hash = ""
+        for row in rows:
+            event = _event_from_row(row)
+            if (
+                row["prev_audit_hash"] != previous_hash
+                or row["audit_hash"] != _audit_hash(event, previous_hash)
+            ):
+                raise LedgerConflict("Audit hash chain verification failed.")
+            previous_hash = row["audit_hash"]
+
     def events_for(
         self,
         principal: Principal,

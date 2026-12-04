@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from execution_kernel import Principal
-from governance import GovernanceEvent
+from governance import GovernanceEvent, LedgerConflict
 from governed_orchestrator import (
     PostgresCheckpointStore,
     PostgresControlPlaneStore,
@@ -124,3 +124,41 @@ def test_postgres_governance_events_form_a_hash_chain():
     assert rows[0]["audit_hash"]
     assert rows[1]["prev_audit_hash"] == rows[0]["audit_hash"]
     assert rows[1]["audit_hash"]
+    store.verify_audit_chain(Principal("audit-user", "org-a", frozenset()))
+
+
+def test_postgres_governance_audit_chain_detects_tampering():
+    dsn = _dsn()
+    store = PostgresControlPlaneStore(dsn)
+    principal = Principal("audit-user", "org-tamper", frozenset())
+    store.append(
+        GovernanceEvent(
+            org_id=principal.org_id,
+            event_type="security.tamper",
+            actor_user_id=principal.user_id,
+            decision="deny",
+            reason="Original event.",
+        )
+    )
+
+    import psycopg
+
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            "ALTER TABLE governance_events DISABLE TRIGGER governance_events_append_only"
+        )
+        connection.execute(
+            """
+            UPDATE governance_events
+            SET reason = 'Tampered event.'
+            WHERE org_id = %s
+            """,
+            (principal.org_id,),
+        )
+        connection.execute(
+            "ALTER TABLE governance_events ENABLE TRIGGER governance_events_append_only"
+        )
+        connection.commit()
+
+    with pytest.raises(LedgerConflict, match="hash chain"):
+        store.verify_audit_chain(principal)

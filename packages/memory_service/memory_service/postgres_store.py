@@ -190,6 +190,28 @@ class PostgresMemoryStore:
                     else None,
                 },
             )
+            if status == "pending":
+                connection.execute(
+                    """
+                    INSERT INTO embedding_jobs (
+                        org_id, object_type, object_id, model, dimensions,
+                        status, created_at, updated_at
+                    ) VALUES (%s, 'memory', %s, %s, %s, 'pending', %s, %s)
+                    ON CONFLICT (org_id, object_type, object_id, model)
+                    DO UPDATE SET
+                        dimensions = EXCLUDED.dimensions,
+                        status = 'pending',
+                        updated_at = EXCLUDED.updated_at
+                    """,
+                    (
+                        record.org_id,
+                        record.memory_id,
+                        model,
+                        dimensions,
+                        datetime.now(timezone.utc),
+                        datetime.now(timezone.utc),
+                    ),
+                )
         return record
 
     def get(self, principal: Principal, memory_id: str) -> MemoryRecord:

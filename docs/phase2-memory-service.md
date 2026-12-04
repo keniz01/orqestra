@@ -11,7 +11,12 @@ records are then available within that organization, while user- and
 task-scoped records require the owning principal. Retrieval has an explicit
 maximum and excludes expired records.
 
-`InMemoryMemoryStore` is a contract-test and local-development implementation,
-not a durable persistence layer. A production adapter must preserve the same
-tenant isolation, authorization, metadata validation, retention, and bounded
-retrieval invariants.
+`PostgresMemoryStore` is the production adapter. It stores records in the
+control PostgreSQL database, uses row-level security with transaction-scoped
+tenant context, and stores optional `text-embedding-3-small` vectors at 1536
+dimensions through pgvector. Writes without an available embedding provider
+remain durable and enqueue a tenant-scoped embedding job; retrieval never
+returns expired or unauthorized records.
+
+`InMemoryMemoryStore` and `SQLiteMemoryStore` remain contract-test and
+local-development implementations only.

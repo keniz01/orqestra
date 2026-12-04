@@ -15,7 +15,6 @@ from control_api import (
     OidcPrincipalResolver,
 )
 from control_api.audit import persist_kernel_audit
-from control_api.runtime import require_durable_catalog, require_durable_memory_store
 from execution_kernel import (
     ExecutionKernel,
     OpaPolicyService,
@@ -36,7 +35,7 @@ from governed_orchestrator import (
     PostgresTaskRepository,
     PostgresWorkflowReportStore,
 )
-from memory_service import InMemoryMemoryStore
+from memory_service import PostgresMemoryStore
 from read_workflows import (
     AllowlistedPlanProvider,
     ContextAssembler,
@@ -47,7 +46,7 @@ from read_workflows import (
     ModelReadWorkflowPlanner,
     ReferenceTypedPlanGenerator,
 )
-from semantic_catalog import SQLiteSemanticCatalog
+from semantic_catalog import PostgresSemanticCatalog
 
 
 class _PostgresQueryExecutor:
@@ -86,12 +85,10 @@ class _ServerOwnedQueryBuilder:
 
 
 class _CatalogContextProvider:
-    def __init__(self, catalog_path: str) -> None:
-        require_durable_catalog(catalog_path)
-        require_durable_memory_store()
+    def __init__(self, database_dsn: str) -> None:
         self._assembler = ContextAssembler(
-            SQLiteSemanticCatalog(catalog_path),
-            InMemoryMemoryStore(),
+            PostgresSemanticCatalog(database_dsn),
+            PostgresMemoryStore(database_dsn),
         )
 
     def build(self, principal: Principal, goal: str):
@@ -105,9 +102,8 @@ def create_application() -> AsgiGovernedReadApplication:
     auth = OidcPrincipalResolver(OidcConfiguration.from_environment())
     tenant_bindings = _tenant_bindings()
     database_id = _required_setting("ORQESTRA_DATABASE_ID", default="analytics")
-    control_store = PostgresControlPlaneStore(
-        _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
-    )
+    control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
+    control_store = PostgresControlPlaneStore(control_database_dsn)
     control_store.set_event_sink(control_store.append)
     policy = PolicyServiceAdapter(
         OpaPolicyService.from_environment(),
@@ -179,7 +175,7 @@ def create_application() -> AsgiGovernedReadApplication:
     )
     control = GovernedReadControl(
         service,
-        _CatalogContextProvider(_required_setting("ORQESTRA_CATALOG_DB", default=":memory:")),
+        _CatalogContextProvider(control_database_dsn),
     )
     return AsgiGovernedReadApplication(
         control,

@@ -76,6 +76,10 @@ class AsyncPostgresConnector:
         )
         try:
             async with connection.cursor() as cursor:
+                await cursor.execute(
+                    "SELECT set_config('app.org_id', %(org_id)s, true)",
+                    {"org_id": request.binding.identity.org_id},
+                )
                 await cursor.execute("SET TRANSACTION READ ONLY")
                 await cursor.execute(
                     f"SET LOCAL statement_timeout = '{timeout_ms}ms'"

@@ -73,6 +73,10 @@ class _PostgresQueryExecutor:
             row_factory=dict_row,
         ) as connection:
             with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('app.org_id', %s, true)",
+                    (binding.org_id,),
+                )
                 cursor.execute("SET TRANSACTION READ ONLY")
                 timeout_ms = int(float(os.getenv("ORQESTRA_DB_TIMEOUT", "30")) * 1000)
                 cursor.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms'")
@@ -237,23 +241,50 @@ def _tenant_bindings() -> dict[tuple[str, str], TenantBinding]:
     raw = _read_setting("ORQESTRA_TENANT_DATABASES")
     if not raw:
         raise ValueError("ORQESTRA_TENANT_DATABASES or ORQESTRA_TENANT_DATABASES_FILE is required.")
-    data = json.loads(raw)
+    data = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
     if not isinstance(data, Mapping):
         raise ValueError("Tenant database configuration must be a JSON object.")
     bindings: dict[tuple[str, str], TenantBinding] = {}
     for org_id, databases in data.items():
+        if not isinstance(org_id, str) or not org_id.strip():
+            raise ValueError("Tenant organization IDs must be non-empty strings.")
         if not isinstance(databases, Mapping):
             raise ValueError("Each tenant database entry must be a JSON object.")
         for database_id, target in databases.items():
-            bindings[(str(org_id), str(database_id))] = TenantBinding(
-                str(org_id),
-                str(database_id),
-                f"{org_id}:{database_id}",
-                str(target),
+            if (
+                not isinstance(database_id, str)
+                or not database_id.strip()
+                or not isinstance(target, str)
+                or not target.strip()
+            ):
+                raise ValueError(
+                    "Tenant database IDs and targets must be non-empty strings."
+                )
+            normalized_key = (org_id.strip(), database_id.strip())
+            if normalized_key in bindings:
+                raise ValueError(
+                    "Tenant database configuration contains an ambiguous mapping."
+                )
+            bindings[normalized_key] = TenantBinding(
+                normalized_key[0],
+                normalized_key[1],
+                f"{normalized_key[0]}:{normalized_key[1]}",
+                target.strip(),
             )
     if not bindings:
         raise ValueError("Tenant database configuration must not be empty.")
     return bindings
+
+
+def _reject_duplicate_keys(
+    pairs: list[tuple[str, object]],
+) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate tenant database mapping: {key}.")
+        result[key] = value
+    return result
 
 
 def _required_setting(name: str, *, default: str | None = None) -> str:

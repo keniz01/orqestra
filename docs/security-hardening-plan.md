@@ -101,6 +101,8 @@ targets for Temporal rather than being treated as complete tenant isolation.
 The active register is maintained in
 `docs/security-exception-register.md`; every new exception requires a dated
 entry before the associated compatibility path is merged.
+The corresponding runtime and deployment inventory is maintained in
+`docs/security-baseline-inventory.md`.
 
 ## Phase 1: replace authentication and sessions
 

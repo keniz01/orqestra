@@ -7,6 +7,7 @@ import logging
 from time import monotonic
 from collections.abc import Callable, Iterable
 from typing import Protocol
+from urllib.parse import parse_qs
 
 from execution_kernel import Principal
 
@@ -74,6 +75,27 @@ class WsgiGovernedReadApplication:
                 principal,
                 start_response,
                 started=started,
+            )
+        if method == "GET" and path == "/api/workflows":
+            try:
+                limit = int(parse_qs(str(environ.get("QUERY_STRING", ""))).get(
+                    "limit", ["20"]
+                )[0])
+                reports = self._control.reports_for(principal, limit=limit)
+            except (TypeError, ValueError):
+                return self._response(
+                    start_response,
+                    "400 Bad Request",
+                    {"error": "Invalid request."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "200 OK",
+                {"reports": _reports_json(reports)},
+                current_request_id,
+                started,
             )
         if method == "GET" and path.startswith("/api/workflows/"):
             trace_id = path.removeprefix("/api/workflows/")
@@ -239,3 +261,7 @@ def _report_json(report: object) -> dict[str, object]:
             else None
         ),
     }
+
+
+def _reports_json(reports: Iterable[object]) -> list[dict[str, object]]:
+    return [_report_json(report) for report in reports]

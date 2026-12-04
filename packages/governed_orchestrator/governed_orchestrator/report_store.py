@@ -21,6 +21,11 @@ class WorkflowReportStore(Protocol):
     def get(self, org_id: str, trace_id: str) -> ReadWorkflowReport | None:
         ...
 
+    def list(
+        self, org_id: str, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        ...
+
 
 class InMemoryWorkflowReportStore:
     """Reference report store with explicit tenant isolation."""
@@ -33,6 +38,17 @@ class InMemoryWorkflowReportStore:
 
     def get(self, org_id: str, trace_id: str) -> ReadWorkflowReport | None:
         return self._reports.get((org_id, trace_id))
+
+    def list(
+        self, org_id: str, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        reports = [
+            report for (report_org, _), report in self._reports.items()
+            if report_org == org_id
+        ]
+        return tuple(reports[:limit])
 
 
 class SQLiteWorkflowReportStore:
@@ -121,6 +137,48 @@ class SQLiteWorkflowReportStore:
                 else None
             ),
         )
+
+    def list(
+        self, org_id: str, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        rows = self._connection.execute(
+            """
+            SELECT report_json
+            FROM workflow_reports
+            WHERE org_id = ?
+            ORDER BY trace_id DESC
+            LIMIT ?
+            """,
+            (org_id, limit),
+        ).fetchall()
+        return tuple(
+            _report_from_payload(json.loads(row["report_json"]))
+            for row in rows
+        )
+
+
+def _report_from_payload(payload: dict[str, Any]) -> ReadWorkflowReport:
+    critique = payload.get("critique")
+    return ReadWorkflowReport(
+        goal=payload["goal"],
+        state=WorkflowResultState(payload["state"]),
+        values=_from_jsonable(payload["values"]),
+        citations=tuple(payload["citations"]),
+        query_hashes=tuple(payload["query_hashes"]),
+        confidence=payload["confidence"],
+        trace_id=payload["trace_id"],
+        critique=(
+            WorkflowCritique(
+                state=CritiqueState(critique["state"]),
+                reason=critique["reason"],
+                confidence=critique["confidence"],
+            )
+            if critique is not None
+            else None
+        ),
+    )
 
 
 def _jsonable(value: Any) -> Any:

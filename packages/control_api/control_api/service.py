@@ -68,6 +68,13 @@ class GovernedReadControl:
         trace_id = _required_text(trace_id, "trace_id")
         return self._service.report_for(principal, trace_id)
 
+    def reports_for(
+        self, principal: Principal, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        if limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100")
+        return self._service.reports_for(principal, limit=limit)
+
     @staticmethod
     def _response(outcome: GovernedReadOutcome) -> GoalResponse:
         if outcome.report is None:

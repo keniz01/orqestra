@@ -30,5 +30,7 @@ def test_sqlite_report_store_is_tenant_scoped(tmp_path):
     store.save("org-1", report)
 
     assert store.get("org-1", "task-1") == report
+    assert store.list("org-1") == (report,)
+    assert store.list("org-2") == ()
     assert store.get("org-2", "task-1") is None
     store.close()

@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 type WorkflowReport = {
   goal: string;
@@ -32,6 +32,29 @@ export default function App() {
   const [report, setReport] = useState<WorkflowReport | null>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [history, setHistory] = useState<WorkflowReport[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${apiBase}/api/workflows?limit=5`, {
+      credentials: "include",
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          return null;
+        }
+        return (await response.json()) as { reports?: WorkflowReport[] };
+      })
+      .then((payload) => {
+        if (active && payload?.reports) {
+          setHistory(payload.reports);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function submitGoal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,6 +75,12 @@ export default function App() {
         throw new Error("error" in payload ? payload.error : "Workflow failed.");
       }
       setReport((payload as WorkflowResponse).report);
+      setHistory((current) => [
+        (payload as WorkflowResponse).report,
+        ...current.filter(
+          (item) => item.trace_id !== (payload as WorkflowResponse).report.trace_id,
+        ),
+      ].slice(0, 5));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Workflow failed.");
     } finally {
@@ -124,6 +153,34 @@ export default function App() {
           </p>
         )}
       </section>
+
+      {history.length > 0 && (
+        <section className="card history" aria-labelledby="history-heading">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Saved reports</p>
+              <h2 id="history-heading">Recent governed work</h2>
+            </div>
+            <span className="history-count">{history.length}</span>
+          </div>
+          <ul>
+            {history.map((item) => (
+              <li key={item.trace_id}>
+                <button
+                  className="history-item"
+                  type="button"
+                  onClick={() => setReport(item)}
+                >
+                  <span>{item.goal}</span>
+                  <small>
+                    {item.state} · {item.trace_id}
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {report && (
         <section className="card report" aria-labelledby="report-heading">

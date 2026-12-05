@@ -42,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./scripts/validate-compose.sh
+      - run: ./scripts/validate-wave2-compose.sh
       - run: docker build --file Dockerfile.control --tag orqestra-control:ci .
       - run: docker build --file Dockerfile.web --tag orqestra-web:ci .
 

@@ -1,0 +1,32 @@
+services:
+  presidio-analyzer:
+    image: mcr.microsoft.com/presidio-analyzer:2.2.360@sha256:fe81e4a3d9cae40255246c163ffaf1c12983ab6105ecac9e2c72492a5dc39bcf
+    networks:
+      - governance
+    ports:
+      - "127.0.0.1:${PRESIDIO_ANALYZER_PORT:-5001}:3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  presidio-anonymizer:
+    image: mcr.microsoft.com/presidio-anonymizer:2.2.360@sha256:83952e8fb4c361610e99650f2e51500b49ebc5817159cb565dc5c4160ae65009
+    networks:
+      - governance
+    ports:
+      - "127.0.0.1:${PRESIDIO_ANONYMIZER_PORT:-5002}:3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  governance:
+    driver: bridge

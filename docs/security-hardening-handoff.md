@@ -42,8 +42,12 @@ cross-tenant writes before opening a persistence connection.
 The application requires an operator-managed Keycloak or Authentik issuer.
 Authlib performs discovery and the authorization-code flow; Redis stores
 opaque browser sessions and server-side access tokens. Provider deployment,
-MFA, lifecycle integration, and production callback configuration remain
-outside this repository.
+MFA, and lifecycle integration remain outside this repository. For production,
+set `ORQESTRA_ENVIRONMENT=production`, use HTTPS for both
+`ORQESTRA_OIDC_ISSUER` and `ORQESTRA_OIDC_REDIRECT_URI`, register the exact
+HTTPS callback with the provider, and do not place credentials in either URL.
+The application now rejects insecure or credential-bearing production URLs at
+startup.
 
 ### 2. Validate and deploy the durable embedding worker
 

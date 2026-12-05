@@ -60,16 +60,28 @@ class Factory:
     def __init__(self, connection: Connection) -> None:
         self.connection = connection
         self.target = None
+        self.credentials = None
 
-    async def connect(self, target, *, connect_timeout):
+    async def connect(self, target, *, connect_timeout, credentials):
         self.target = (target, connect_timeout)
+        self.credentials = credentials
         return self.connection
+
+
+class Resolver:
+    async def resolve(self, reference):
+        assert reference.name == "connectors/org-1/analytics"
+        return {"user": "readonly", "password": "test-secret"}
 
 
 def test_postgres_connector_enforces_read_only_session_and_server_binding():
     connection = Connection()
     factory = Factory(connection)
-    connector = AsyncPostgresConnector(factory, statement_timeout_seconds=2)
+    connector = AsyncPostgresConnector(
+        factory,
+        statement_timeout_seconds=2,
+        secret_resolver=Resolver(),
+    )
     request = ExecutionRequest(
         Principal("user-1", "org-1", frozenset({"viewer"})),
         "analytics",
@@ -90,6 +102,7 @@ def test_postgres_connector_enforces_read_only_session_and_server_binding():
 
     assert result == ({"amount": 42},)
     assert factory.target == ("postgresql://server-owned", 2)
+    assert factory.credentials == {"user": "readonly", "password": "test-secret"}
     assert connection.rolled_back is True
     assert connection.closed is True
     assert connection.cursor_instance.statements == [
@@ -105,7 +118,7 @@ def test_postgres_connector_enforces_read_only_session_and_server_binding():
 
 def test_postgres_connector_rejects_non_read_query_before_connecting():
     factory = Factory(Connection())
-    connector = AsyncPostgresConnector(factory)
+    connector = AsyncPostgresConnector(factory, secret_resolver=Resolver())
     request = ExecutionRequest(
         Principal("user-1", "org-1", frozenset({"viewer"})),
         "analytics",

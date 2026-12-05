@@ -15,6 +15,7 @@ from connector_execution import (
     ConnectorIdentity,
     ConnectorResolutionError,
     ConnectorTimeoutError,
+    Boto3SecretsManagerResolver,
     EgressPolicy,
     ExecutionRequest,
     ExecutionTimeout,
@@ -32,6 +33,18 @@ def make_request(**kwargs) -> ExecutionRequest:
         statement="SELECT id FROM customers",
         **kwargs,
     )
+
+
+def test_connector_egress_can_allow_host_and_port_without_allowing_other_targets():
+    policy = EgressPolicy(
+        allowed_hosts=frozenset({"db.example.test"}),
+        allowed_ports=frozenset({5432}),
+    )
+
+    assert policy.allows("postgresql://db.example.test:5432/analytics")
+    assert not policy.allows("postgresql://db.example.test:5433/analytics")
+    assert not policy.allows("postgresql://other.example.test:5432/analytics")
+    assert not policy.allows("postgresql://user:password@db.example.test:5432/analytics")
 
 
 def make_runner() -> AsyncConnectorRunner:
@@ -171,8 +184,36 @@ def test_connector_inputs_and_timeouts_have_server_bounds():
         ExecutionTimeout(301)
     with pytest.raises(ValueError, match="secret name"):
         SecretReference("")
-    with pytest.raises(ValueError, match="at least one target"):
+    with pytest.raises(ValueError, match="at least one target or host"):
         EgressPolicy(frozenset())
+
+
+def test_secret_manager_resolver_returns_only_json_string_fields():
+    class Client:
+        def get_secret_value(self, **request):
+            assert request == {"SecretId": "connectors/org-1/analytics", "VersionId": "7"}
+            return {"SecretString": '{"user":"readonly","password":"secret"}'}
+
+    resolved = asyncio.run(
+        Boto3SecretsManagerResolver(client=Client()).resolve(
+            SecretReference("connectors/org-1/analytics", version="7")
+        )
+    )
+
+    assert resolved == {"user": "readonly", "password": "secret"}
+
+
+def test_secret_manager_resolver_rejects_malformed_secret_payload():
+    class Client:
+        def get_secret_value(self, **request):
+            return {"SecretString": '{"password": 42}'}
+
+    with pytest.raises(RuntimeError, match="JSON object of strings"):
+        asyncio.run(
+            Boto3SecretsManagerResolver(client=Client()).resolve(
+                SecretReference("connectors/org-1/analytics")
+            )
+        )
 
 
 @pytest.mark.parametrize(

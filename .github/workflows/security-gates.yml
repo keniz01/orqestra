@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build --file Dockerfile.control --tag orqestra-control:security .
-      - uses: aquasecurity/trivy-action@0.28.0
+      - uses: aquasecurity/trivy-action@v0.9.2
         with:
           image-ref: orqestra-control:security
           format: table

@@ -25,8 +25,8 @@ from control_api.session_auth import SessionPrincipalResolver, SessionSecurityCo
 from control_api.session_store import OpaqueSessionStore
 from execution_kernel import (
     ExecutionKernel,
+    OpaPolicyEvaluator,
     OpaPolicyService,
-    PolicyServiceAdapter,
     Principal,
     QueryPlan,
     TenantBinding,
@@ -148,10 +148,9 @@ def create_application() -> AsgiGovernedReadApplication:
     audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
     control_store.set_event_sink(audit_sink.append)
     opa = OpaPolicyService.from_environment()
-    policy = PolicyServiceAdapter(
+    policy = OpaPolicyEvaluator(
         opa,
         timeout_seconds=float(_required_setting("ORQESTRA_OPA_TIMEOUT", default="1.0")),
-        source="opa",
     )
     kernel = ExecutionKernel(
         tenants=TenantBindingRegistry(tenant_bindings),

@@ -7,7 +7,7 @@ from execution_kernel import (
     CapabilityRequest,
     DecisionProvenance,
     PolicyDecisionResponse,
-    PolicyServiceAdapter,
+    OpaPolicyEvaluator,
     Principal,
 )
 
@@ -38,7 +38,7 @@ def test_adapter_fails_closed_on_timeout():
             time.sleep(0.2)
             return PolicyDecisionResponse(True, "allowed", provenance())
 
-    adapter = PolicyServiceAdapter(SlowService(), timeout_seconds=0.01)
+    adapter = OpaPolicyEvaluator(SlowService(), timeout_seconds=0.01)
 
     decision = adapter.evaluate(make_request())
 
@@ -51,10 +51,10 @@ def test_adapter_fails_closed_when_service_is_unavailable():
         def decide(self, request):
             raise ConnectionError("service is down")
 
-    decision = PolicyServiceAdapter(UnavailableService()).evaluate(make_request())
+    decision = OpaPolicyEvaluator(UnavailableService()).evaluate(make_request())
 
     assert decision.allowed is False
-    assert decision.reason == "Policy service unavailable."
+    assert decision.reason == "OPA unavailable."
 
 
 def test_adapter_fails_closed_on_malformed_response():
@@ -62,7 +62,7 @@ def test_adapter_fails_closed_on_malformed_response():
         def decide(self, request):
             return {"allowed": True, "reason": "allowed"}
 
-    decision = PolicyServiceAdapter(MalformedService()).evaluate(make_request())
+    decision = OpaPolicyEvaluator(MalformedService()).evaluate(make_request())
 
     assert decision.allowed is False
     assert "malformed" in decision.reason
@@ -77,7 +77,7 @@ def test_adapter_fails_closed_on_tenant_mismatch():
                 provenance(tenant_id="org-other"),
             )
 
-    decision = PolicyServiceAdapter(WrongTenantService()).evaluate(make_request())
+    decision = OpaPolicyEvaluator(WrongTenantService()).evaluate(make_request())
 
     assert decision.allowed is False
     assert "tenant mismatch" in decision.reason

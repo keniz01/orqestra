@@ -127,3 +127,21 @@ def test_opa_policy_service_rejects_missing_result():
             "http://opa:8181",
             opener=lambda *_args, **_kwargs: _Response({}),
         ).decide(_request_data())
+
+
+def test_opa_policy_service_rejects_non_success_http_status():
+    with pytest.raises(ConnectionError, match="OPA request failed"):
+        OpaPolicyService(
+            "http://opa:8181",
+            opener=lambda *_args, **_kwargs: _Response(
+                {
+                    "result": {
+                        "allowed": True,
+                        "reason": "must not be accepted",
+                        "policy_version": "v1",
+                        "decision_id": "decision-1",
+                    }
+                },
+                status=500,
+            ),
+        ).decide(_request_data())

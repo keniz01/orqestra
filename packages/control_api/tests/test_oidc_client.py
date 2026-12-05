@@ -123,3 +123,55 @@ def test_oidc_client_rejects_replayed_or_unknown_state():
             state="unknown",
             state_store=state_store,
         )
+
+
+def _set_oidc_environment(monkeypatch, *, issuer: str, redirect_uri: str) -> None:
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "production")
+    monkeypatch.setenv("ORQESTRA_OIDC_ISSUER", issuer)
+    monkeypatch.setenv("ORQESTRA_OIDC_CLIENT_ID", "orqestra-api")
+    monkeypatch.setenv("ORQESTRA_OIDC_CLIENT_SECRET", "server-secret")
+    monkeypatch.setenv("ORQESTRA_OIDC_REDIRECT_URI", redirect_uri)
+
+
+@pytest.mark.parametrize(
+    ("issuer", "redirect_uri", "setting"),
+    [
+        (
+            "http://id.example.test/realms/orqestra",
+            "https://app.example.test/auth/callback",
+            "ORQESTRA_OIDC_ISSUER",
+        ),
+        (
+            "https://id.example.test/realms/orqestra",
+            "http://app.example.test/auth/callback",
+            "ORQESTRA_OIDC_REDIRECT_URI",
+        ),
+    ],
+)
+def test_production_oidc_configuration_rejects_insecure_urls(
+    monkeypatch,
+    issuer: str,
+    redirect_uri: str,
+    setting: str,
+):
+    _set_oidc_environment(
+        monkeypatch,
+        issuer=issuer,
+        redirect_uri=redirect_uri,
+    )
+
+    with pytest.raises(ValueError, match=f"{setting} must use an HTTPS URL"):
+        OidcClientConfiguration.from_environment()
+
+
+def test_production_oidc_configuration_accepts_https_urls(monkeypatch):
+    _set_oidc_environment(
+        monkeypatch,
+        issuer="https://id.example.test/realms/orqestra",
+        redirect_uri="https://app.example.test/auth/callback",
+    )
+
+    configuration = OidcClientConfiguration.from_environment()
+
+    assert configuration.issuer == "https://id.example.test/realms/orqestra"
+    assert configuration.redirect_uri == "https://app.example.test/auth/callback"

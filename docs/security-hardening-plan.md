@@ -31,7 +31,7 @@ Client
 The following are prohibited in production:
 
 - Custom JWT/JWKS validation in application request code.
-- Auth0-specific runtime code after OIDC migration.
+- Retired provider-specific runtime code after the OIDC migration.
 - In-process or allow-all policy evaluators.
 - OPA-disabled authorization fallbacks.
 - Browser-visible access tokens.
@@ -43,10 +43,32 @@ The following are prohibited in production:
 - Custom workflow leases, retries, recovery, or cancellation after Temporal migration.
 - LLM authority over tenants, credentials, policy, or execution.
 
+## Current status — 2026-12-05
+
+The repository is clean on `main` at commit `c52d37d`. The following
+application hardening milestones are merged:
+
+- Phase 0 baseline and fail-closed dependency gates.
+- Phase 1 Authlib OIDC and Redis-backed opaque sessions. The self-hosted OIDC
+  provider remains an operator-managed deployment prerequisite.
+- Phase 2 OPA-only production authorization; the in-process evaluator and
+  production policy fallback are removed.
+- The Phase 3 workflow/report tenant-isolation slice, including forced RLS,
+  server-owned tenant context, and fail-closed handling of legacy unowned
+  workflow rows.
+- Phase 6 PostgreSQL plus immutable external audit evidence, hash-chain
+  verification, and `pgaudit`.
+- The Phase 7 memory and semantic-catalog scope-boundary slice.
+- The Phase 8 bounded AI and connector-authority slice.
+
+Phases 3, 7, and 8 are not fully complete as roadmap phases. Their remaining
+deployment and integration work is listed below. Phase 4, Phase 5, and Phase 9
+remain open.
+
 ## Latest verified status
 
-Commit `01639d4` (`security: enforce workflow report tenant RLS`) closed the
-`workflow_reports` tenant-isolation gap:
+Commit `c52d37d` (merged PRs #99, #100, #101, and #102) is the current verified
+security baseline. The workflow report tenant-isolation change:
 
 - `workflow_reports` now has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL
   SECURITY`.
@@ -69,15 +91,12 @@ workflow persistence design.
 
 | Current path | Removal target |
 |---|---|
-| `packages/control_api/control_api/oidc.py` | Custom JWT/JWKS validation and principal construction. Replace with Authlib OIDC/session integration. |
-| `packages/execution_kernel/execution_kernel/policy.py` | `RulePolicyEvaluator` and duplicate in-process authorization rules. Replace with OPA adapter and Rego. |
 | `packages/governed_orchestrator/governed_orchestrator/orchestrator.py` | Custom leases, retries, recovery, checkpoints, and cancellation. Replace with Temporal workflows. |
 | `packages/governed_orchestrator/governed_orchestrator/postgres_store.py` | Workflow reliability tables and state-machine code that Temporal owns. Retain only tenant-scoped business/audit repositories. |
 | `workflow_leases`, `workflow_idempotency`, `workflow_cancellations`, `workflow_checkpoints` in `migrations/001_control_plane.sql` | Remove after Temporal migration and data export/retention verification. |
 | Any SQLite or in-memory production adapter | Delete; retain only explicitly marked unit-test fixtures. |
 | `packages/control_api/control_api/server.py:128` durable audit callback | Retain only as a mandatory fail-closed sink; add immutable external delivery and remove any future no-op or best-effort fallback. |
-| Auth0-specific Compose variables and services in `docker-compose*.yml` | Delete after Keycloak/Authentik cutover. |
-| Deprecated OPA-disabled or inline policy fallback | Delete from production configuration and startup paths. |
+| Operator-managed self-hosted OIDC provider | Deploy and operate Keycloak or Authentik; this repository wires the Authlib client and session boundary but does not provision the identity service. |
 
 ### Refactor, do not delete
 
@@ -89,7 +108,7 @@ workflow persistence design.
 | `packages/connector_execution/connector_execution/contracts.py` | Retain connector contracts; require secret-manager credentials and OPA authorization. |
 | `packages/semantic_catalog/` | Retain adapters only; move catalog/provenance ownership to OpenMetadata or DataHub. |
 
-## Phase 0: establish the deletion baseline
+## Phase 0: establish the deletion baseline — **COMPLETE**
 
 1. Freeze new custom security, authorization, masking, lease, and audit code.
 2. Record every runtime import and deployment reference to the removal inventory.
@@ -107,7 +126,7 @@ entry before the associated compatibility path is merged.
 The corresponding runtime and deployment inventory is maintained in
 `docs/security-baseline-inventory.md`.
 
-## Phase 1: replace authentication and sessions
+## Phase 1: replace authentication and sessions — **APPLICATION BOUNDARY COMPLETE**
 
 Deploy Keycloak or Authentik as the self-hosted OIDC provider. Use Authlib for
 the authorization-code flow and OIDC discovery.
@@ -131,11 +150,11 @@ Requirements:
 - No browser access token response.
 - No in-memory production session fallback.
 
-Delete `packages/control_api/control_api/oidc.py` once all consumers use the
-new principal/session boundary. Do not retain both authentication systems in
-the production path.
+`packages/control_api/control_api/oidc.py` and its production consumers have
+been removed. The remaining exception is operational: a self-hosted OIDC
+provider must be deployed and managed outside this repository.
 
-## Phase 2: make OPA the only authorization engine
+## Phase 2: make OPA the only authorization engine — **COMPLETE**
 
 Deploy a pinned and scanned OPA image using the reference topology:
 
@@ -156,22 +175,23 @@ Implement:
 - `opa fmt`, `opa check`, `opa test`, and bundle-build CI gates.
 - Signed or integrity-checked policy bundles.
 
-Then delete:
+The production cutover is complete. The following legacy paths are removed or
+blocked:
 
 - `RulePolicyEvaluator`.
 - Duplicate policy constants and role logic.
 - Production `OPA_ENABLED=false` behavior.
 - Any allow-all or success-shaped policy fallback.
 
-## Phase 3: enforce tenant isolation below the application
+## Phase 3: enforce tenant isolation below the application — **IN PROGRESS**
 
-`workflow_reports` now satisfies the tenant-ownership and RLS requirement as
-of commit `01639d4`. Update `migrations/001_control_plane.sql` so every other
-retained security-sensitive row has tenant ownership. Add PostgreSQL RLS to
-tasks, approvals, governance events, memory, connector state, catalog
-records, and any retained workflow records. The current workflow reliability
-tables without `org_id` should be removed with the Temporal migration rather
-than accepted as application-only isolation.
+`workflow_reports` and the retained workflow reliability tables now satisfy the
+tenant-ownership and forced-RLS requirement. The migration fails closed when
+legacy rows lack explicit ownership. Remaining work covers every other
+retained security-sensitive table, dedicated read-only roles, the complete
+server-owned resolver contract, and consolidation into one governed query
+pipeline. The workflow reliability tables remain removal targets for the
+Temporal migration.
 
 Adopt the server-owned resolver pattern from:
 
@@ -246,7 +266,7 @@ Before deleting the old workflow tables:
 
 No long-term dual workflow engine is permitted.
 
-## Phase 6: make audit evidence mandatory
+## Phase 6: make audit evidence mandatory — **APPLICATION BOUNDARY COMPLETE**
 
 The production path sends governance events to the PostgreSQL ledger and the
 configured S3 Object Lock evidence boundary. The application requires the
@@ -283,7 +303,7 @@ Ship high-value events to append-only WORM object storage with COMPLIANCE
 retention and immutable object keys. A failed audit write must fail closed for
 security-sensitive operations; it must not be silently logged and ignored.
 
-## Phase 7: remove unsafe data-governance assumptions
+## Phase 7: remove unsafe data-governance assumptions — **REPOSITORY SLICE COMPLETE**
 
 For `packages/memory_service/memory_service/models.py`:
 
@@ -303,7 +323,7 @@ Use:
 Delete exact-column-only masking as the primary control. It may remain only as
 defense in depth after policy and query rewriting.
 
-## Phase 8: constrain AI and connector authority
+## Phase 8: constrain AI and connector authority — **IMPLEMENTATION SLICE COMPLETE**
 
 Retain the typed contracts in:
 
@@ -343,12 +363,12 @@ invented here. OPA authorization currently covers the connector capability
 boundary; per-connector action policies and production secret-manager/network
 integration remain required before Phase 8 can be considered complete.
 
-## Phase 9: delete deployment and dependency dead weight
+## Phase 9: delete deployment and dependency dead weight — **OPEN**
 
 Update `docker-compose*.yml` and `pyproject.toml` to remove dependencies and
 services that exist only for retired paths:
 
-- Auth0 runtime packages and settings.
+- Retired identity runtime packages and settings.
 - Deprecated inline policy dependencies.
 - In-memory/session compatibility packages.
 - SQLite production adapters.
@@ -406,15 +426,15 @@ CI must fail if any deleted or deprecated path is imported by production code.
 
 ### Release 2: identity and policy cutover
 
-- Deploy Keycloak or Authentik.
-- Add Authlib and Redis sessions.
-- Add CSRF protections.
-- Deploy OPA and Rego bundle.
-- Remove custom Auth0 JWT validation and `RulePolicyEvaluator`.
+- Authlib and Redis sessions are wired.
+- OPA and the Rego bundle are deployed.
+- Custom JWT validation and `RulePolicyEvaluator` are removed.
+- Deploy and operate Keycloak or Authentik before treating the release as
+  operationally complete.
 
 ### Release 3: database isolation
 
-- Keep the completed `workflow_reports` RLS change.
+- Keep the completed `workflow_reports` and workflow-reliability RLS changes.
 - Any approval rows introduced into PostgreSQL must have tenant ownership and
   forced RLS; remove the workflow reliability tables during the Temporal
   cutover only after historical ownership is verified.

@@ -5,7 +5,7 @@
 
 | Existing capability | Target role | Migration direction |
 |---|---|---|
-| Auth0 JWT validation | Identity plane | Extract into a reusable trusted-principal service |
+| OIDC claims validation | Identity plane | Preserve the Authlib-backed trusted-principal service |
 | HttpOnly sessions and CSRF | Browser/session boundary | Preserve; connect sessions to tasks and approvals |
 | Immutable `Principal` | Human, service, and agent identity contract | Extend with delegation and task context |
 | OPA policy evaluation | Capability-wide policy/risk plane | Generalize beyond SQL operations |

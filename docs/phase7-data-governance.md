@@ -1,7 +1,7 @@
 # Phase 7 data-governance hardening
 
-This increment closes the memory scope boundary without inventing external
-governance deployments:
+This increment closes the repository-owned memory and catalog scope boundary
+without inventing external governance deployments:
 
 - Memory reads and vector retrieval require an explicit `scope_id`.
 - PostgreSQL binds both `org_id` and `scope_id` to transaction-local context.
@@ -9,6 +9,9 @@ governance deployments:
   unknown classifications or retention policies.
 - Catalog classification columns are constrained to the declared enum range.
 - Expired memory remains unreadable through every store adapter.
+
+The repository slice is merged and covered by the PostgreSQL and contract test
+suite. It is not a claim that the external governance services are deployed.
 
 ## Remaining blockers
 

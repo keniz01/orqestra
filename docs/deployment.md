@@ -11,10 +11,10 @@ identifier is `macbook-staging`, and the initial endpoint is
 - macOS on Apple Silicon with Docker Desktop installed and running.
 - Docker Compose v2, provided by Docker Desktop.
 - A checkout at `~/orqestra`.
-- Staging-only Auth0 settings, tenant database bindings, and control-plane
-  database credentials.
-- Network access from Docker Desktop to Auth0, the configured model provider,
-  tenant databases, and GHCR when pulling release images.
+- Staging-only Keycloak or Authentik settings, tenant database bindings, and
+  control-plane database credentials.
+- Network access from Docker Desktop to the configured OIDC issuer, model
+  provider, tenant databases, and GHCR when pulling release images.
 
 The pinned PostgreSQL image and the pinned Python, Node, and Nginx image
 indexes provide ARM variants. Docker Desktop may run an image's Linux
@@ -35,11 +35,11 @@ Create these local, untracked files with staging-only values:
 
 ```text
 secrets/postgres_password.txt
-secrets/auth0_domain.txt
-secrets/auth0_audience.txt
+secrets/oidc_issuer.txt
+secrets/oidc_client_id.txt
+secrets/oidc_client_secret.txt
 secrets/tenant_databases.json
 secrets/control_database_dsn.txt
-secrets/model_api_key.txt
 ```
 
 The local Compose PostgreSQL service is addressed as `postgres` by containers,
@@ -124,7 +124,7 @@ docker compose logs --tail=100 control web postgres
 
 `/healthz` confirms the HTTP process; `/readyz` is also checked inside the
 control container because the control port is intentionally not exposed on the
-MacBook. Authenticated workflow checks must use a real staging Auth0 token and
+MacBook. Authenticated workflow checks must use the configured OIDC issuer and
 staging tenant data. Verify that two tenants cannot read each other's data.
 
 ```bash
@@ -145,7 +145,7 @@ the web port to loopback only. Containers make outbound HTTPS connections
 directly through Docker Desktop. No database or internal service is exposed
 publicly, and TLS verification must remain enabled.
 
-Localhost is sufficient for initial staging. If Auth0 callbacks, webhooks, or
+Localhost is sufficient for initial staging. If OIDC callbacks, webhooks, or
 other external redirects require HTTPS, use an approved HTTPS tunnel to the
 loopback web port and register only that temporary callback URL. The tunnel is
 optional, must be access-controlled, and is not part of the baseline staging
@@ -158,7 +158,7 @@ deployment.
 - **Compose validation fails:** check every `*_FILE` path in `.env`; files must
   exist and contain staging-only values.
 - **Control is not ready:** inspect `docker compose logs control postgres`.
-  Check the control DSN, Auth0 settings, tenant JSON, and external database
+  Check the control DSN, OIDC settings, tenant JSON, and external database
   reachability.
 - **External database is unreachable:** use a resolvable hostname or
   `host.docker.internal` for a service on the MacBook host; do not expose the

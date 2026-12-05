@@ -3,13 +3,13 @@ services:
     image: openmetadata/server:2.1.1@sha256:ea4869d6f36129ede1d33f2090c011bd436181718d70e8bbc061c075dd61d0bc
     environment:
       SERVER_PORT: 8585
-      DB_DRIVER_CLASS: com.mysql.cj.jdbc.Driver
-      DB_SCHEME: mysql
-      DB_PARAMS: allowPublicKeyRetrieval=true&useSSL=true&serverTimezone=UTC
+      DB_DRIVER_CLASS: org.postgresql.Driver
+      DB_SCHEME: postgresql
+      DB_PARAMS: ${OPENMETADATA_DB_PARAMS:-sslmode=require}
       DB_USER: ${OPENMETADATA_DB_USER:?Set OPENMETADATA_DB_USER}
       DB_USER_PASSWORD: ${OPENMETADATA_DB_PASSWORD:?Set OPENMETADATA_DB_PASSWORD outside version control}
       DB_HOST: ${OPENMETADATA_DB_HOST:?Set OPENMETADATA_DB_HOST}
-      DB_PORT: ${OPENMETADATA_DB_PORT:-3306}
+      DB_PORT: ${OPENMETADATA_DB_PORT:-5432}
       OM_DATABASE: ${OPENMETADATA_DB_NAME:-openmetadata_db}
       SEARCH_TYPE: ${OPENMETADATA_SEARCH_TYPE:-opensearch}
       ELASTICSEARCH_HOST: ${OPENMETADATA_SEARCH_HOST:?Set OPENMETADATA_SEARCH_HOST}

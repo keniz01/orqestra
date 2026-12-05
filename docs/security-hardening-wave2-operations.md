@@ -114,8 +114,9 @@ docker compose -f docker-compose.wave2-presidio.yml up -d
 docker compose -f docker-compose.wave2-openmetadata.yml up -d
 ```
 
-OpenMetadata's official Docker guidance recommends external MySQL and search
-for production. The checked-in profile intentionally does not create an
+OpenMetadata's official Docker guidance supports PostgreSQL and recommends
+external database and search services for production. This deployment uses
+PostgreSQL 15 or newer to match the Orqestra data-plane standard. The checked-in profile intentionally does not create an
 unhardened bundled database/search quickstart.
 
 ## Evidence required before deletion

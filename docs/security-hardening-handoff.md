@@ -6,14 +6,17 @@
 
 ## Current state
 
-`main` is clean and synchronized with `origin/main` at commit `aa8d947`.
+`main` is clean and synchronized with `origin/main` at commit `19cb78e`.
 Security hardening through the Phase 1 application boundary, Phase 2 OPA
 cutover, the Phase 3 workflow-isolation slice, the Phase 6 audit boundary, the
 Phase 7 data-governance slice, and the Phase 8 AI/connector slice is merged
-through PRs #99 through #109. Wave 1 additionally includes production OIDC
+through PRs #99 through #110. Wave 1 additionally includes production OIDC
 HTTPS validation, explicit audit WORM configuration coverage, and connector
 secret-reference/egress-policy contracts, plus a passing pip-audit dependency
 gate.
+
+The dependency-ordered Wave 2 implementation plan is in
+[`docs/security-hardening-wave2-handoff.md`](security-hardening-wave2-handoff.md).
 
 The production path uses PostgreSQL for memory and semantic catalog
 persistence, with tenant RLS, explicit tenant predicates, 1536-dimensional

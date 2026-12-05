@@ -17,6 +17,10 @@ class FakeBackend:
         value = self.values.get(key)
         return value[1] if value else None
 
+    def getdel(self, key: str) -> str | None:
+        value = self.values.pop(key, None)
+        return value[1] if value else None
+
     def delete(self, key: str) -> None:
         self.values.pop(key, None)
 

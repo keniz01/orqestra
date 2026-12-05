@@ -20,6 +20,9 @@ class FakeBackend:
     def get(self, key: str) -> str | None:
         return self.values.get(key)
 
+    def getdel(self, key: str) -> str | None:
+        return self.values.pop(key, None)
+
     def delete(self, key: str) -> None:
         self.values.pop(key, None)
 
@@ -89,6 +92,37 @@ def test_session_principal_rejects_cross_site_or_invalid_csrf(changes):
 
     with pytest.raises(PermissionError, match="CSRF"):
         resolver.resolve(environ)
+
+
+def test_session_principal_accepts_same_origin_referer_with_path():
+    store, configuration, cookies = setup_session()
+    resolver = SessionPrincipalResolver(store, configuration)
+    environ = {
+        "REQUEST_METHOD": "POST",
+        "HTTP_COOKIE": cookies,
+        "HTTP_REFERER": "https://app.example.test/workspaces/current",
+        "HTTP_X_REQUESTED_WITH": "XMLHttpRequest",
+        "HTTP_X_CSRF_TOKEN": "csrf-1",
+    }
+
+    assert resolver.resolve(environ).user_id == "user-1"
+
+
+def test_production_cannot_disable_secure_session_cookies(monkeypatch):
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "production")
+    monkeypatch.setenv("ORQESTRA_SESSION_COOKIE_SECURE", "false")
+    monkeypatch.setenv("ORQESTRA_ALLOWED_ORIGINS", "https://app.example.test")
+
+    with pytest.raises(RuntimeError, match="Secure cookies"):
+        SessionSecurityConfiguration.from_environment()
+
+
+def test_production_rejects_insecure_allowed_origins(monkeypatch):
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "production")
+    monkeypatch.setenv("ORQESTRA_ALLOWED_ORIGINS", "http://app.example.test")
+
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        SessionSecurityConfiguration.from_environment()
 
 
 def test_session_cookie_headers_are_host_only_and_secure():

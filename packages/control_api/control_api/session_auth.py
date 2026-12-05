@@ -25,10 +25,13 @@ class SessionSecurityConfiguration:
 
     @classmethod
     def from_environment(cls) -> SessionSecurityConfiguration:
-        secure = _read_setting("ORQESTRA_ENVIRONMENT").lower() in {"prod", "production"}
+        production = _read_setting("ORQESTRA_ENVIRONMENT").lower() in {"prod", "production"}
+        secure = production
         configured_secure = _read_setting("ORQESTRA_SESSION_COOKIE_SECURE")
         if configured_secure:
             secure = _parse_bool(configured_secure)
+        if production and not secure:
+            raise RuntimeError("Production sessions require Secure cookies.")
         origins = tuple(
             normalized
             for value in _read_setting("ORQESTRA_ALLOWED_ORIGINS").split(",")
@@ -38,6 +41,8 @@ class SessionSecurityConfiguration:
             raise RuntimeError(
                 "ORQESTRA_ALLOWED_ORIGINS is required for production sessions."
             )
+        if production and any(not origin.startswith("https://") for origin in origins):
+            raise RuntimeError("Production sessions require HTTPS allowed origins.")
         prefix = "__Host-" if secure else ""
         return cls(
             secure_cookies=secure,
@@ -169,7 +174,7 @@ def _request_origin(environ: Mapping[str, object]) -> str | None:
     if origin:
         return _normalize_origin(origin)
     referer = str(environ.get("HTTP_REFERER", "")).strip()
-    return _normalize_origin(referer)
+    return _normalize_origin(referer, allow_path=True)
 
 
 def _cookie(environ: Mapping[str, object], name: str) -> str | None:
@@ -196,11 +201,13 @@ def session_id_from_environ(
     return _cookie(environ, configuration.session_cookie_name)
 
 
-def _normalize_origin(value: str) -> str | None:
+def _normalize_origin(value: str, *, allow_path: bool = False) -> str | None:
     parsed = urlsplit(value.strip())
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None
-    if parsed.username or parsed.password or parsed.path not in {"", "/"}:
+    if parsed.username or parsed.password or (
+        not allow_path and parsed.path not in {"", "/"}
+    ):
         return None
     return f"{parsed.scheme}://{parsed.netloc.lower()}"
 

@@ -121,25 +121,13 @@ class _CatalogContextProvider:
 def create_application() -> AsgiGovernedReadApplication:
     """Build the service from server-owned environment and secret-file settings."""
 
-    auth_mode = _required_setting("ORQESTRA_AUTH_MODE", default="bearer").lower()
-    if auth_mode not in {"bearer", "session"}:
-        raise ValueError("ORQESTRA_AUTH_MODE must be bearer or session.")
-    if (
-        _read_setting("ORQESTRA_ENVIRONMENT").lower() in {"prod", "production"}
-        and auth_mode != "session"
-    ):
-        raise ValueError("Production requires ORQESTRA_AUTH_MODE=session.")
-    session_auth: OidcSessionAuth | None = None
-    if auth_mode == "session":
-        sessions = OpaqueSessionStore.from_environment()
-        session_auth = OidcSessionAuth(
-            AuthlibOidcClient(OidcClientConfiguration.from_environment()),
-            sessions,
-            SessionSecurityConfiguration.from_environment(),
-        )
-        auth = session_auth.session_resolver
-    else:
-        auth = OidcPrincipalResolver(OidcConfiguration.from_environment())
+    sessions = OpaqueSessionStore.from_environment()
+    session_auth = OidcSessionAuth(
+        AuthlibOidcClient(OidcClientConfiguration.from_environment()),
+        sessions,
+        SessionSecurityConfiguration.from_environment(),
+    )
+    auth = session_auth.session_resolver
     tenant_bindings = _tenant_bindings()
     database_id = _required_setting("ORQESTRA_DATABASE_ID", default="analytics")
     control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")

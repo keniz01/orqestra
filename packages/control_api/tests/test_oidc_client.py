@@ -23,6 +23,9 @@ class FakeBackend:
     def get(self, key: str) -> str | None:
         return self.values.get(key)
 
+    def getdel(self, key: str) -> str | None:
+        return self.values.pop(key, None)
+
     def delete(self, key: str) -> None:
         self.values.pop(key, None)
 

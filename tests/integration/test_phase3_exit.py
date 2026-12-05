@@ -86,7 +86,7 @@ def memory(org_id: str) -> MemoryRecord:
     return MemoryRecord(
         org_id=org_id,
         scope=MemoryScope.TENANT,
-        scope_id="tenant",
+        scope_id=org_id,
         content="orders are refreshed hourly",
         classification=MemoryClassification.INTERNAL,
         retention=MemoryRetention(RetentionClass.STANDARD),

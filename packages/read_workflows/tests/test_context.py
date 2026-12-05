@@ -56,7 +56,7 @@ def memory(
     return MemoryRecord(
         org_id=org_id,
         scope=MemoryScope.TENANT,
-        scope_id="tenant",
+        scope_id=org_id,
         content="verified context",
         classification=classification,
         retention=retention or MemoryRetention(RetentionClass.STANDARD),

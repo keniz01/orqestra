@@ -101,10 +101,14 @@ class PostgresMemoryStore:
         return psycopg.connect(self._dsn, row_factory=dict_row)
 
     @staticmethod
-    def _set_tenant(connection, org_id: str) -> None:
+    def _set_context(connection, org_id: str, scope_id: str) -> None:
         connection.execute(
             "SELECT set_config('app.org_id', %s, true)",
             (org_id,),
+        )
+        connection.execute(
+            "SELECT set_config('app.memory_scope_id', %s, true)",
+            (scope_id,),
         )
 
     def _embedding_values(self, record: MemoryRecord) -> tuple[str | None, str, int, str]:
@@ -121,7 +125,7 @@ class PostgresMemoryStore:
             raise MemoryAuthorizationError("Memory write is not authorized.")
         embedding, model, dimensions, status = self._embedding_values(record)
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            self._set_context(connection, principal.org_id, record.scope_id)
             connection.execute(
                 """
                 INSERT INTO memory_records (
@@ -214,17 +218,20 @@ class PostgresMemoryStore:
                 )
         return record
 
-    def get(self, principal: Principal, memory_id: str) -> MemoryRecord:
+    def get(self, principal: Principal, memory_id: str, *, scope_id: str) -> MemoryRecord:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            self._set_context(connection, principal.org_id, scope_id)
             row = connection.execute(
                 """
                 SELECT * FROM memory_records
                 WHERE memory_id = %s
                   AND org_id = %s
+                  AND scope_id = %s
                   AND (expires_at IS NULL OR expires_at > now())
                 """,
-                (memory_id, principal.org_id),
+                (memory_id, principal.org_id, scope_id),
             ).fetchone()
         if row is None:
             raise MemoryNotFound("Memory record was not found.")
@@ -237,17 +244,21 @@ class PostgresMemoryStore:
         self,
         principal: Principal,
         *,
+        scope_id: str,
         scope: MemoryScope | None = None,
         classification: MemoryClassification | None = None,
         limit: int = 10,
     ) -> tuple[MemoryRecord, ...]:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
         if limit < 1 or limit > self._max_results:
             raise ValueError(f"limit must be between 1 and {self._max_results}")
         clauses = [
             "(expires_at IS NULL OR expires_at > now())",
             "org_id = %s",
+            "scope_id = %s",
         ]
-        values: list[object] = [principal.org_id]
+        values: list[object] = [principal.org_id, scope_id]
         if scope is not None:
             clauses.append("scope = %s")
             values.append(scope.value)
@@ -256,7 +267,7 @@ class PostgresMemoryStore:
             values.append(classification.value)
         values.append(limit)
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            self._set_context(connection, principal.org_id, scope_id)
             rows = connection.execute(
                 f"""
                 SELECT * FROM memory_records
@@ -277,10 +288,13 @@ class PostgresMemoryStore:
         principal: Principal,
         query_embedding: Sequence[float],
         *,
+        scope_id: str,
         scope: MemoryScope | None = None,
         classification: MemoryClassification | None = None,
         limit: int = 10,
     ) -> tuple[MemoryRecord, ...]:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
         if limit < 1 or limit > self._max_results:
             raise ValueError(f"limit must be between 1 and {self._max_results}")
         vector = _vector_literal(query_embedding)
@@ -289,8 +303,9 @@ class PostgresMemoryStore:
             "embedding IS NOT NULL",
             "(expires_at IS NULL OR expires_at > now())",
             "org_id = %s",
+            "scope_id = %s",
         ]
-        values: list[object] = [principal.org_id]
+        values: list[object] = [principal.org_id, scope_id]
         if scope is not None:
             clauses.append("scope = %s")
             values.append(scope.value)
@@ -299,7 +314,7 @@ class PostgresMemoryStore:
             values.append(classification.value)
         values.extend((vector, limit))
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            self._set_context(connection, principal.org_id, scope_id)
             rows = connection.execute(
                 f"""
                 SELECT * FROM memory_records

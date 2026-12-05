@@ -340,6 +340,45 @@ CREATE TABLE IF NOT EXISTS memory_records (
         OR (embedding_status <> 'ready')
     )
 );
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'memory_records'::regclass
+          AND conname = 'memory_records_scope_valid'
+    ) THEN
+        ALTER TABLE memory_records
+            ADD CONSTRAINT memory_records_scope_valid CHECK (
+                (scope = 'tenant' AND scope_id = org_id)
+                OR (scope = 'user' AND owner_user_id IS NOT NULL AND scope_id = owner_user_id)
+                OR (scope = 'task' AND owner_user_id IS NOT NULL AND scope_id <> '')
+            );
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'memory_records'::regclass
+          AND conname = 'memory_records_classification_valid'
+    ) THEN
+        ALTER TABLE memory_records
+            ADD CONSTRAINT memory_records_classification_valid
+            CHECK (classification IN ('public', 'internal', 'confidential', 'restricted'));
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'memory_records'::regclass
+          AND conname = 'memory_records_retention_valid'
+    ) THEN
+        ALTER TABLE memory_records
+            ADD CONSTRAINT memory_records_retention_valid CHECK (
+                retention_policy IN ('ephemeral', 'task', 'standard', 'long_term')
+                AND (
+                    retention_policy IN ('standard', 'long_term')
+                    OR expires_at IS NOT NULL
+                )
+            );
+    END IF;
+END
+$$;
 CREATE INDEX IF NOT EXISTS memory_records_org_scope_idx
     ON memory_records (org_id, scope, scope_id);
 CREATE INDEX IF NOT EXISTS memory_records_org_expiry_idx
@@ -357,6 +396,19 @@ CREATE TABLE IF NOT EXISTS catalog_sources (
     updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (org_id, source_id)
 );
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'catalog_sources'::regclass
+          AND conname = 'catalog_sources_classification_valid'
+    ) THEN
+        ALTER TABLE catalog_sources
+            ADD CONSTRAINT catalog_sources_classification_valid
+            CHECK (classification BETWEEN 0 AND 3);
+    END IF;
+END
+$$;
 CREATE INDEX IF NOT EXISTS catalog_sources_org_classification_idx
     ON catalog_sources (org_id, classification);
 
@@ -370,6 +422,19 @@ CREATE TABLE IF NOT EXISTS semantic_facts (
     updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (org_id, fact_type, fact_id)
 );
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'semantic_facts'::regclass
+          AND conname = 'semantic_facts_classification_valid'
+    ) THEN
+        ALTER TABLE semantic_facts
+            ADD CONSTRAINT semantic_facts_classification_valid
+            CHECK (classification BETWEEN 0 AND 3);
+    END IF;
+END
+$$;
 CREATE INDEX IF NOT EXISTS semantic_facts_org_type_idx
     ON semantic_facts (org_id, fact_type, classification);
 
@@ -392,6 +457,19 @@ CREATE TABLE IF NOT EXISTS catalog_embeddings (
     ),
     PRIMARY KEY (org_id, object_type, object_id)
 );
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'catalog_embeddings'::regclass
+          AND conname = 'catalog_embeddings_classification_valid'
+    ) THEN
+        ALTER TABLE catalog_embeddings
+            ADD CONSTRAINT catalog_embeddings_classification_valid
+            CHECK (classification BETWEEN 0 AND 3);
+    END IF;
+END
+$$;
 CREATE INDEX IF NOT EXISTS catalog_embeddings_org_classification_idx
     ON catalog_embeddings (org_id, classification);
 CREATE INDEX IF NOT EXISTS catalog_embeddings_vector_idx
@@ -430,8 +508,14 @@ ALTER TABLE embedding_jobs FORCE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS memory_records_tenant_isolation ON memory_records;
 CREATE POLICY memory_records_tenant_isolation ON memory_records
-    USING (org_id = current_setting('app.org_id', true))
-    WITH CHECK (org_id = current_setting('app.org_id', true));
+    USING (
+        org_id = current_setting('app.org_id', true)
+        AND scope_id = current_setting('app.memory_scope_id', true)
+    )
+    WITH CHECK (
+        org_id = current_setting('app.org_id', true)
+        AND scope_id = current_setting('app.memory_scope_id', true)
+    );
 
 DROP POLICY IF EXISTS catalog_sources_tenant_isolation ON catalog_sources;
 CREATE POLICY catalog_sources_tenant_isolation ON catalog_sources

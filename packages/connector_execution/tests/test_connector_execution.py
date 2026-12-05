@@ -46,6 +46,8 @@ def make_runner() -> AsyncConnectorRunner:
 
 
 class RowsConnector:
+    connector_id = "postgres-1"
+
     async def execute(self, request: BoundExecutionRequest, cancellation: CancellationToken):
         return [{"id": 1}, {"id": 2}, {"id": 3}]
 
@@ -81,6 +83,8 @@ def test_cancellation_stops_connector():
         token = CancellationToken()
 
         class SlowConnector:
+            connector_id = "postgres-1"
+
             async def execute(self, request, cancellation):
                 await asyncio.sleep(10)
                 return []
@@ -101,6 +105,8 @@ def test_cancellation_stops_connector():
 def test_timeout_stops_connector():
     async def scenario():
         class SlowConnector:
+            connector_id = "postgres-1"
+
             async def execute(self, request, cancellation):
                 await asyncio.sleep(10)
                 return []
@@ -111,6 +117,34 @@ def test_timeout_stops_connector():
             )
 
     asyncio.run(scenario())
+
+
+def test_connector_implementation_must_match_server_owned_binding():
+    class WrongConnector:
+        connector_id = "untrusted"
+
+        async def execute(self, request, cancellation):
+            return []
+
+    with pytest.raises(PermissionError, match="allowlisted"):
+        asyncio.run(
+            make_runner().run(
+                make_request(), WrongConnector(), timeout=ExecutionTimeout(1)
+            )
+        )
+
+
+def test_connector_inputs_and_timeouts_have_server_bounds():
+    with pytest.raises(ValueError, match="maximum"):
+        ExecutionRequest(
+            principal=Principal(user_id="user-1", org_id="org-1"),
+            database_id="analytics",
+            statement="SELECT " + ("x" * 100_000),
+        )
+    with pytest.raises(ValueError, match="maximum"):
+        make_request(max_rows=100_001)
+    with pytest.raises(ValueError, match="at most"):
+        ExecutionTimeout(301)
 
 
 @pytest.mark.parametrize(
@@ -142,6 +176,8 @@ def make_governed_runner(policy, events):
 
 
 class AllowConnector:
+    connector_id = "postgres-1"
+
     async def execute(self, request, cancellation):
         assert request.binding.identity.connector_id == "postgres-1"
         return [{"id": 1}, {"id": 2}, {"id": 3}]
@@ -235,6 +271,8 @@ def test_governed_runner_propagates_cancellation_and_timeout():
     events = []
 
     class SlowConnector:
+        connector_id = "postgres-1"
+
         async def execute(self, request, cancellation):
             await asyncio.sleep(10)
             return []

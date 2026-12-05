@@ -23,6 +23,9 @@ from .contracts import (
     WorkflowBudget,
 )
 
+MAX_GOAL_LENGTH = 4_096
+MAX_PROVIDER_RESPONSE_BYTES = 1_000_000
+
 
 @dataclass(frozen=True, slots=True)
 class PlannedGoal:
@@ -157,6 +160,8 @@ class HttpTypedPlanGenerator:
             raise PermissionError("planning context crossed the tenant boundary")
         if not isinstance(goal, str) or not goal.strip():
             raise ValueError("goal must be a non-empty string")
+        if len(goal.strip()) > MAX_GOAL_LENGTH:
+            raise ValueError("goal exceeds the maximum length")
         self._ensure_circuit_available()
         payload = {
             "model": self._model,
@@ -176,6 +181,10 @@ class HttpTypedPlanGenerator:
             headers["Authorization"] = f"Bearer {self._api_key}"
         try:
             response_body = self._request(headers, body)
+            if len(response_body) > MAX_PROVIDER_RESPONSE_BYTES:
+                raise ModelProviderResponseError(
+                    "Model provider response exceeds the maximum size."
+                )
             plan = _parse_provider_plan(
                 response_body,
                 requested_goal=goal.strip(),

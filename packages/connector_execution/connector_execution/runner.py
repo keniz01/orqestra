@@ -20,6 +20,8 @@ from .registry import ConnectorBindingRegistry
 
 
 class AsyncConnector(Protocol):
+    connector_id: str
+
     async def execute(
         self, request: BoundExecutionRequest, cancellation: CancellationToken
     ) -> Sequence[Mapping[str, Any]]:
@@ -43,6 +45,8 @@ class AsyncConnectorRunner:
         token = cancellation or CancellationToken()
         token.raise_if_cancelled()
         binding = self._bindings.resolve(request.principal, request.database_id)
+        if getattr(connector, "connector_id", None) != binding.identity.connector_id:
+            raise PermissionError("Connector implementation is not allowlisted for this binding.")
         bound_request = BoundExecutionRequest(request=request, binding=binding)
         work = asyncio.create_task(connector.execute(bound_request, token))
         cancelled = asyncio.create_task(token.wait())

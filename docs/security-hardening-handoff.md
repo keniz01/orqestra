@@ -87,8 +87,8 @@ The canonical roadmap remains
 `docs/security-hardening-plan.md`. These areas are not established as
 complete by PR #66:
 
-- replace custom authentication/session handling with OIDC plus durable opaque
-  sessions;
+- provision and operate the selected self-hosted OIDC provider for the
+  Authlib-backed durable opaque-session boundary;
 - make OPA the only authorization engine and remove fallback policy paths;
 - complete database-level tenant isolation and dedicated read-only roles;
 - replace the custom workflow engine with Temporal;

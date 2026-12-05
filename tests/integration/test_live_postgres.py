@@ -442,6 +442,44 @@ def test_workflow_reliability_tables_require_matching_tenant_context():
             )
 
 
+def test_workflow_reliability_tables_fail_closed_without_tenant_context():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            """
+            DO $$
+            BEGIN
+                CREATE ROLE orqestra_workflow_missing_context_test NOLOGIN;
+            EXCEPTION
+                WHEN duplicate_object THEN NULL;
+            END
+            $$;
+            """
+        )
+        connection.execute(
+            """
+            GRANT SELECT, INSERT
+            ON workflow_leases, workflow_idempotency,
+               workflow_cancellations, workflow_checkpoints
+            TO orqestra_workflow_missing_context_test
+            """
+        )
+        connection.execute("SET ROLE orqestra_workflow_missing_context_test")
+        connection.execute("RESET app.org_id")
+
+        assert connection.execute("SELECT count(*) FROM workflow_leases").fetchone()[0] == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                """
+                INSERT INTO workflow_leases
+                    (org_id, workflow_id, lease_id, owner_id, expires_at, version)
+                VALUES ('org-missing-context', 'workflow-1', 'lease-1', 'worker-1',
+                        now() + interval '1 minute', 0)
+                """
+            )
+
+
 def test_workflow_reliability_keys_are_tenant_scoped():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)

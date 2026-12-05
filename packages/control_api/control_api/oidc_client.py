@@ -8,6 +8,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlparse
 
 from execution_kernel import Principal
 
@@ -28,7 +29,7 @@ class OidcClientConfiguration:
 
     @classmethod
     def from_environment(cls) -> OidcClientConfiguration:
-        return cls(
+        configuration = cls(
             issuer=_required_setting("ORQESTRA_OIDC_ISSUER"),
             client_id=_required_setting("ORQESTRA_OIDC_CLIENT_ID"),
             client_secret=_required_setting("ORQESTRA_OIDC_CLIENT_SECRET"),
@@ -43,6 +44,9 @@ class OidcClientConfiguration:
                 or cls.roles_claim
             ),
         )
+        if _read_setting("ORQESTRA_ENVIRONMENT").lower() in {"prod", "production"}:
+            _validate_production_urls(configuration)
+        return configuration
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,3 +254,18 @@ def _read_setting(name: str) -> str:
         with open(file_name, encoding="utf-8") as secret_file:
             return secret_file.read().strip()
     return ""
+
+
+def _validate_production_urls(configuration: OidcClientConfiguration) -> None:
+    for name, value in (
+        ("ORQESTRA_OIDC_ISSUER", configuration.issuer),
+        ("ORQESTRA_OIDC_REDIRECT_URI", configuration.redirect_uri),
+    ):
+        parsed = urlparse(value)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise ValueError(f"{name} must use an HTTPS URL in production.")

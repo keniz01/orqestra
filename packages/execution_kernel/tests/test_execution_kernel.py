@@ -57,6 +57,36 @@ def make_principal() -> Principal:
     )
 
 
+def test_tenant_binding_rejects_inline_credentials_and_enforces_egress():
+    with pytest.raises(ValueError, match="must not contain credentials"):
+        TenantBinding("org-1", "analytics", "postgres", "postgresql://user:pass@db")
+
+    binding = TenantBinding(
+        "org-1",
+        "analytics",
+        "postgres",
+        "postgresql://db.example.test:5432/analytics",
+        secret_ref="connectors/org-1/analytics",
+        allowed_hosts=frozenset({"db.example.test"}),
+        allowed_ports=frozenset({5432}),
+    )
+
+    assert binding.allows_target()
+
+
+def test_tenant_binding_rejects_target_outside_egress_policy():
+    with pytest.raises(ValueError, match="egress policy"):
+        TenantBinding(
+            "org-1",
+            "analytics",
+            "postgres",
+            "postgresql://other.example.test:5432/analytics",
+            secret_ref="connectors/org-1/analytics",
+            allowed_hosts=frozenset({"db.example.test"}),
+            allowed_ports=frozenset({5432}),
+        )
+
+
 def make_kernel(audit_events, executor=None):
     executor = executor or FakeExecutor()
     tenants = TenantBindingRegistry(

@@ -11,8 +11,6 @@ from typing import Any
 from control_api import (
     AsgiGovernedReadApplication,
     GovernedReadControl,
-    OidcConfiguration,
-    OidcPrincipalResolver,
 )
 from control_api.audit import (
     GovernanceAuditSink,
@@ -214,7 +212,7 @@ def create_application() -> AsgiGovernedReadApplication:
             bool(tenant_bindings)
             and control_store.check_ready()
             and opa.check_ready()
-            and (session_auth is None or session_auth.sessions.check_ready())
+            and session_auth.sessions.check_ready()
         ),
         auth_service=session_auth,
         max_concurrent_requests=int(

@@ -396,6 +396,8 @@ CREATE TABLE IF NOT EXISTS catalog_sources (
     updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (org_id, source_id)
 );
+ALTER TABLE catalog_sources
+    DROP CONSTRAINT IF EXISTS catalog_sources_classification_valid;
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -422,6 +424,8 @@ CREATE TABLE IF NOT EXISTS semantic_facts (
     updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (org_id, fact_type, fact_id)
 );
+ALTER TABLE semantic_facts
+    DROP CONSTRAINT IF EXISTS semantic_facts_classification_valid;
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -457,6 +461,8 @@ CREATE TABLE IF NOT EXISTS catalog_embeddings (
     ),
     PRIMARY KEY (org_id, object_type, object_id)
 );
+ALTER TABLE catalog_embeddings
+    DROP CONSTRAINT IF EXISTS catalog_embeddings_classification_valid;
 DO $$
 BEGIN
     IF NOT EXISTS (

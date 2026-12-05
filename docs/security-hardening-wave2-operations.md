@@ -66,11 +66,12 @@ values in GitHub:
    policy, persistence/backup policy, and a test workflow. Record retry,
    timeout, cancellation, replay, idempotency, rollback, and historical
    ownership results before removing legacy workflow tables.
-7. **Presidio/OpenMetadata:** provision OpenMetadata's external MySQL,
-   search, and ingestion endpoints, then verify that Presidio redacts
-   tenant-scoped sensitive fields before metadata submission. Record
-   classification, lineage, retention, deletion, and failed-integration
-   evidence.
+7. **Presidio/OpenMetadata:** provision OpenMetadata's external PostgreSQL and
+   ingestion endpoints. Local Compose provides OpenSearch; production should
+   use an authenticated, TLS-protected OpenSearch/Elasticsearch service.
+   Verify that Presidio redacts tenant-scoped sensitive fields before metadata
+   submission. Record classification, lineage, retention, deletion, and
+   failed-integration evidence.
 
 ## Local Compose acceptance
 
@@ -106,18 +107,20 @@ secret file. Production deployments must replace this with the platform's
 native secret injection or a managed Temporal deployment.
 
 Start Presidio and the OpenMetadata application only after setting the
-external OpenMetadata variables documented in
-`docker-compose.wave2.yml`:
+external PostgreSQL and ingestion variables documented in
+`docker-compose.wave2-openmetadata.yml`:
 
 ```bash
 docker compose -f docker-compose.wave2-presidio.yml up -d
-docker compose -f docker-compose.wave2-openmetadata.yml up -d
+docker compose -f docker-compose.wave2-openmetadata.yml \
+  --profile local-search up -d
 ```
 
 OpenMetadata's official Docker guidance supports PostgreSQL and recommends
 external database and search services for production. This deployment uses
-PostgreSQL 15 or newer to match the Orqestra data-plane standard. The checked-in profile intentionally does not create an
-unhardened bundled database/search quickstart.
+PostgreSQL 15 or newer to match the Orqestra data-plane standard. The local
+profile provides OpenSearch 2.19.1 with demo security disabled; do not use
+that setting for production.
 
 ## Evidence required before deletion
 

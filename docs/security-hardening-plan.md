@@ -45,7 +45,7 @@ The following are prohibited in production:
 
 ## Current status — 2026-12-05
 
-The repository is clean on `main` at commit `c52d37d`. The following
+The repository is clean on `main` at commit `7c77b51`. The following
 application hardening milestones are merged:
 
 - Phase 0 baseline and fail-closed dependency gates.
@@ -59,7 +59,8 @@ application hardening milestones are merged:
 - Phase 6 PostgreSQL plus immutable external audit evidence, hash-chain
   verification, and `pgaudit`.
 - The Phase 7 memory and semantic-catalog scope-boundary slice.
-- The Phase 8 bounded AI and connector-authority slice.
+- The Phase 8 bounded AI and connector-authority slice, including explicit
+  server-owned secret references and connector egress target allowlists.
 
 Phases 3, 7, and 8 are not fully complete as roadmap phases. Their remaining
 deployment and integration work is listed below. Phase 4, Phase 5, and Phase 9
@@ -67,8 +68,8 @@ remain open.
 
 ## Latest verified status
 
-Commit `c52d37d` (merged PRs #99, #100, #101, and #102) is the current verified
-security baseline. The workflow report tenant-isolation change:
+Commit `7c77b51` (merged PRs #99 through #106) is the current verified security
+baseline. The workflow report tenant-isolation change:
 
 - `workflow_reports` now has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL
   SECURITY`.

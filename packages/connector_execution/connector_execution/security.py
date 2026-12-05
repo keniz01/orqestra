@@ -42,7 +42,7 @@ class Boto3SecretsManagerResolver:
     """Resolve JSON connector credentials from AWS Secrets Manager."""
 
     def __init__(self, *, client: object | None = None) -> None:
-        self._client = client or self._build_client()
+        self._client = client
 
     async def resolve(self, reference: SecretReference) -> Mapping[str, str]:
         try:
@@ -85,6 +85,8 @@ class Boto3SecretsManagerResolver:
         return dict(decoded)
 
     def _get_secret(self, reference: SecretReference) -> Mapping[str, object]:
+        if self._client is None:
+            self._client = self._build_client()
         request: dict[str, str] = {"SecretId": reference.name}
         if reference.version is not None:
             request["VersionId"] = reference.version

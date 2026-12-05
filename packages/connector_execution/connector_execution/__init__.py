@@ -15,12 +15,19 @@ from .registry import ConnectorBindingRegistry, ConnectorResolutionError
 from .runner import AsyncConnector, AsyncConnectorRunner
 from .integration import GovernedConnectorRunner
 from .postgres import AsyncPostgresConnector
-from .security import EgressPolicy, SecretReference, SecretResolver
+from .security import (
+    Boto3SecretsManagerResolver,
+    EgressPolicy,
+    SecretReference,
+    SecretResolver,
+    SecretsManagerUnavailableError,
+)
 
 __all__ = [
     "AsyncConnector",
     "AsyncConnectorRunner",
     "AsyncPostgresConnector",
+    "Boto3SecretsManagerResolver",
     "BoundExecutionRequest",
     "CancellationToken",
     "ConnectorBinding",
@@ -36,4 +43,5 @@ __all__ = [
     "GovernedConnectorRunner",
     "SecretReference",
     "SecretResolver",
+    "SecretsManagerUnavailableError",
 ]

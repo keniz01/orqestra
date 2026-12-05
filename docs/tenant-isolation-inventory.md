@@ -34,6 +34,9 @@ bypass row-level security.
 - Unknown tenant/database mappings fail closed in the server-owned resolver.
 - Production connectors use read-only database roles; credentials and
   physical targets are not request inputs.
+- Deployment-managed roles and grants are defined in
+  `scripts/provision-postgres-roles.sql`; application startup does not create
+  or alter roles.
 
 ## Remaining Wave 1 work
 

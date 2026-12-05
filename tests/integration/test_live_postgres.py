@@ -41,6 +41,12 @@ from semantic_catalog import (
 pytestmark = pytest.mark.live
 
 
+class _TestSecretResolver:
+    async def resolve(self, reference):
+        assert reference.name == "connectors/org-1/analytics"
+        return {"user": "orqestra_test", "password": "orqestra_test_password"}
+
+
 def _dsn() -> str:
     value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
     if not value:
@@ -69,6 +75,7 @@ def test_pgaudit_is_loaded_and_configured():
 
 def test_real_postgres_connector_executes_read_only_query():
     dsn = _dsn()
+    target = "postgresql://127.0.0.1:55433/orqestra_test"
     with psycopg.connect(dsn) as connection:
         connection.execute(
             "CREATE TABLE IF NOT EXISTS orqestra_live_revenue "
@@ -91,14 +98,17 @@ def test_real_postgres_connector_executes_read_only_query():
         request,
         ConnectorBinding(
             ConnectorIdentity("org-1", "analytics", "postgres"),
-            dsn,
+            target,
             SecretReference("connectors/org-1/analytics"),
-            EgressPolicy(frozenset({dsn})),
+            EgressPolicy(frozenset({target})),
         ),
     )
 
     result = asyncio.run(
-        AsyncPostgresConnector(statement_timeout_seconds=5).execute(
+        AsyncPostgresConnector(
+            statement_timeout_seconds=5,
+            secret_resolver=_TestSecretResolver(),
+        ).execute(
             bound, CancellationToken()
         )
     )
@@ -108,6 +118,7 @@ def test_real_postgres_connector_executes_read_only_query():
 
 def test_real_postgres_connector_rejects_mutation():
     dsn = _dsn()
+    target = "postgresql://127.0.0.1:55433/orqestra_test"
     principal = Principal("live-user", "org-1", frozenset({"viewer"}))
     request = ExecutionRequest(
         principal,
@@ -118,9 +129,9 @@ def test_real_postgres_connector_rejects_mutation():
         request,
         ConnectorBinding(
             ConnectorIdentity("org-1", "analytics", "postgres"),
-            dsn,
+            target,
             SecretReference("connectors/org-1/analytics"),
-            EgressPolicy(frozenset({dsn})),
+            EgressPolicy(frozenset({target})),
         ),
     )
 

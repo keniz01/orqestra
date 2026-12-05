@@ -94,6 +94,21 @@ migration container or command. A migration failure makes the control
 container unhealthy and the deployment command fails; do not bypass that
 failure.
 
+Provision database roles separately from application startup after the schema
+is initialized:
+
+```bash
+psql "$ORQESTRA_CONTROL_DATABASE_DSN" \
+  --file scripts/provision-postgres-roles.sql
+```
+
+The script creates `orqestra_control_runtime` for control-plane and governed
+catalog writes, and `orqestra_tenant_readonly` for connector queries. The
+connector secret should reference credentials for the latter role. Do not
+grant the tenant role write privileges, do not give it `BYPASSRLS`, and do not
+run the provisioning script with application credentials. Re-run it only as a
+deployment administrator when schema objects or default privileges change.
+
 When using the local mock provider, set the three mock settings above before
 starting the profile:
 

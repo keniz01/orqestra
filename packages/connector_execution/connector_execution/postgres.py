@@ -8,6 +8,7 @@ from typing import Any, Protocol
 from execution_kernel import validate_read_query
 
 from .contracts import BoundExecutionRequest, CancellationToken
+from .security import Boto3SecretsManagerResolver, SecretResolver
 
 
 class AsyncPostgresCursor(Protocol):
@@ -43,7 +44,11 @@ class AsyncPostgresConnection(Protocol):
 
 class AsyncPostgresConnectionFactory(Protocol):
     async def connect(
-        self, target: str, *, connect_timeout: float
+        self,
+        target: str,
+        *,
+        connect_timeout: float,
+        credentials: Mapping[str, str],
     ) -> AsyncPostgresConnection:
         ...
 
@@ -57,6 +62,7 @@ class AsyncPostgresConnector:
         *,
         connector_id: str = "postgres",
         statement_timeout_seconds: float = 30,
+        secret_resolver: SecretResolver | None = None,
     ) -> None:
         if statement_timeout_seconds <= 0:
             raise ValueError("statement_timeout_seconds must be positive")
@@ -65,6 +71,7 @@ class AsyncPostgresConnector:
             raise ValueError("connector_id must not be empty")
         self.connector_id = connector_id.strip()
         self._statement_timeout_seconds = statement_timeout_seconds
+        self._secret_resolver = secret_resolver
 
     async def execute(
         self,
@@ -74,9 +81,12 @@ class AsyncPostgresConnector:
         cancellation.raise_if_cancelled()
         validated = validate_read_query(request.request.statement)
         timeout_ms = int(self._statement_timeout_seconds * 1000)
+        resolver = self._secret_resolver or Boto3SecretsManagerResolver()
+        credentials = await resolver.resolve(request.binding.secret_ref)
         connection = await self._factory.connect(
             request.binding.target,
             connect_timeout=self._statement_timeout_seconds,
+            credentials=credentials,
         )
         try:
             async with connection.cursor() as cursor:
@@ -102,7 +112,11 @@ class AsyncPostgresConnector:
 
 class _PsycopgConnectionFactory:
     async def connect(
-        self, target: str, *, connect_timeout: float
+        self,
+        target: str,
+        *,
+        connect_timeout: float,
+        credentials: Mapping[str, str],
     ) -> AsyncPostgresConnection:
         try:
             from psycopg import AsyncConnection
@@ -110,10 +124,26 @@ class _PsycopgConnectionFactory:
             raise RuntimeError(
                 "psycopg is required to use AsyncPostgresConnector."
             ) from exc
+        allowed = {
+            "dbname",
+            "host",
+            "port",
+            "user",
+            "password",
+            "sslmode",
+            "sslrootcert",
+            "sslcert",
+            "sslkey",
+        }
+        if any(key not in allowed for key in credentials):
+            raise ValueError("Connector secret contains an unsupported field.")
+        if any(not isinstance(value, str) or not value for value in credentials.values()):
+            raise ValueError("Connector secret values must be non-empty strings.")
         return await AsyncConnection.connect(
             target,
             connect_timeout=connect_timeout,
             row_factory=_dict_row_factory(),
+            **dict(credentials),
         )
 
 

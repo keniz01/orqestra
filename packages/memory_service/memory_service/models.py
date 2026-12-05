@@ -102,6 +102,10 @@ class MemoryRecord:
             raise ValueError("scope must be a MemoryScope")
         if not isinstance(self.classification, MemoryClassification):
             raise ValueError("classification must be a MemoryClassification")
+        if self.scope is MemoryScope.TENANT and self.scope_id != self.org_id:
+            raise ValueError("tenant-scoped memory scope_id must equal org_id")
+        if self.scope is MemoryScope.USER and self.scope_id != self.owner_user_id:
+            raise ValueError("user-scoped memory scope_id must equal owner_user_id")
         if self.created_at.tzinfo is None:
             raise ValueError("created_at must include timezone information")
         if self.scope in (MemoryScope.USER, MemoryScope.TASK) and not self.owner_user_id:

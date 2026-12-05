@@ -135,9 +135,12 @@ class SQLiteMemoryStore:
             )
         return record
 
-    def get(self, principal: Principal, memory_id: str) -> MemoryRecord:
+    def get(self, principal: Principal, memory_id: str, *, scope_id: str) -> MemoryRecord:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
         row = self._connection.execute(
-            "SELECT * FROM memories WHERE memory_id = ?", (memory_id,)
+            "SELECT * FROM memories WHERE memory_id = ? AND scope_id = ?",
+            (memory_id, scope_id),
         ).fetchone()
         if row is None:
             raise MemoryNotFound("Memory record was not found.")
@@ -152,15 +155,22 @@ class SQLiteMemoryStore:
         self,
         principal: Principal,
         *,
+        scope_id: str,
         scope: MemoryScope | None = None,
         classification: MemoryClassification | None = None,
         limit: int = 10,
     ) -> tuple[MemoryRecord, ...]:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
         if limit < 1 or limit > self._max_results:
             raise ValueError(f"limit must be between 1 and {self._max_results}")
         now = datetime.now(timezone.utc)
-        clauses = ["(expires_at IS NULL OR expires_at > ?)", "org_id = ?"]
-        values: list[str] = [_timestamp(now), principal.org_id]
+        clauses = [
+            "(expires_at IS NULL OR expires_at > ?)",
+            "org_id = ?",
+            "scope_id = ?",
+        ]
+        values: list[str] = [_timestamp(now), principal.org_id, scope_id]
         if scope is not None:
             clauses.append("scope = ?")
             values.append(scope.value)

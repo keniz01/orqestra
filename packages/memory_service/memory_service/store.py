@@ -43,10 +43,14 @@ class InMemoryMemoryStore:
         self._records[record.memory_id] = record
         return record
 
-    def get(self, principal: Principal, memory_id: str) -> MemoryRecord:
+    def get(self, principal: Principal, memory_id: str, *, scope_id: str) -> MemoryRecord:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
         record = self._records.get(memory_id)
         if record is None:
             raise MemoryNotFound("Memory record was not found.")
+        if record.scope_id != scope_id:
+            raise MemoryAuthorizationError("Memory record is not available in this scope.")
         if not self._authorizer.can_read(principal, record):
             raise MemoryAuthorizationError("Memory record is not available to this principal.")
         if not record.retention.is_active():
@@ -57,10 +61,13 @@ class InMemoryMemoryStore:
         self,
         principal: Principal,
         *,
+        scope_id: str,
         scope: MemoryScope | None = None,
         classification: MemoryClassification | None = None,
         limit: int = 10,
     ) -> tuple[MemoryRecord, ...]:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
         if limit < 1 or limit > self._max_results:
             raise ValueError(f"limit must be between 1 and {self._max_results}")
         now = datetime.now(timezone.utc)
@@ -69,6 +76,7 @@ class InMemoryMemoryStore:
             for record in self._records.values()
             if record.retention.is_active(now)
             and (scope is None or record.scope is scope)
+            and record.scope_id == scope_id
             and (classification is None or record.classification is classification)
             and self._authorizer.can_read(principal, record)
         ]

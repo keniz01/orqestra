@@ -286,7 +286,7 @@ def test_catalog_and_memory_reads_are_tenant_and_policy_filtered(
     memory = MemoryRecord(
         org_id="org-1",
         scope=MemoryScope.TENANT,
-        scope_id="tenant",
+        scope_id="org-1",
         content="Verified governed observation.",
         classification=MemoryClassification.INTERNAL,
         retention=MemoryRetention(RetentionClass.STANDARD),
@@ -296,8 +296,12 @@ def test_catalog_and_memory_reads_are_tenant_and_policy_filtered(
         created_at=NOW,
     )
     governance_harness.memory.write(governance_harness.actor, memory)
-    assert governance_harness.memory.retrieve(governance_harness.actor) == (memory,)
-    assert governance_harness.memory.retrieve(governance_harness.other_tenant) == ()
+    assert governance_harness.memory.retrieve(
+        governance_harness.actor, scope_id="org-1"
+    ) == (memory,)
+    assert governance_harness.memory.retrieve(
+        governance_harness.other_tenant, scope_id="org-2"
+    ) == ()
 
 
 def test_governed_read_results_carry_execution_evidence(

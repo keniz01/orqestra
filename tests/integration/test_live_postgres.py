@@ -150,6 +150,10 @@ def test_pgvector_tables_require_matching_tenant_context():
             ("org-1",),
         )
         connection.execute(
+            "SELECT set_config('app.memory_scope_id', %s, true)",
+            ("org-1",),
+        )
+        connection.execute(
             """
             INSERT INTO memory_records (
                 memory_id, org_id, scope, scope_id, content, classification,
@@ -168,6 +172,10 @@ def test_pgvector_tables_require_matching_tenant_context():
 
         connection.execute(
             "SELECT set_config('app.org_id', %s, true)",
+            ("org-2",),
+        )
+        connection.execute(
+            "SELECT set_config('app.memory_scope_id', %s, true)",
             ("org-2",),
         )
         assert connection.execute(
@@ -537,7 +545,7 @@ def test_postgres_memory_store_persists_and_retrieves_vectors():
 
     store.write(principal, record)
 
-    assert store.get(principal, record.memory_id) == record
+    assert store.get(principal, record.memory_id, scope_id="org-memory") == record
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             """
@@ -562,10 +570,11 @@ def test_postgres_memory_store_persists_and_retrieves_vectors():
             (principal.org_id, pending_record.memory_id),
         ).fetchone()[0] == "pending"
     with pytest.raises(MemoryNotFound):
-        store.get(other_principal, record.memory_id)
+        store.get(other_principal, record.memory_id, scope_id="org-memory")
     similar = store.retrieve_similar(
         principal,
         [1.0] + [0.0] * 1535,
+        scope_id="org-memory",
     )
     assert similar == (record,)
 

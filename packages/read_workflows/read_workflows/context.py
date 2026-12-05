@@ -35,6 +35,7 @@ class MemoryReader(Protocol):
         self,
         principal: Principal,
         *,
+        scope_id: str,
         classification: MemoryClassification | None = None,
         limit: int = 10,
     ) -> tuple[MemoryRecord, ...]:
@@ -122,6 +123,7 @@ class ContextAssembler:
         memories = (
             self._memory.retrieve(
                 principal,
+                scope_id=principal.org_id,
                 limit=min(active_policy.memory_limit, remaining),
             )
             if remaining

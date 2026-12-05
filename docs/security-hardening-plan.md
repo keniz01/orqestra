@@ -55,10 +55,13 @@ Commit `01639d4` (`security: enforce workflow report tenant RLS`) closed the
   table.
 - Live integration coverage verifies report persistence and tenant scoping.
 
-The remaining workflow reliability tables are still not tenant-owned and have
-no RLS: `workflow_leases`, `workflow_idempotency`,
-`workflow_cancellations`, and `workflow_checkpoints`. They remain migration
-targets for Temporal rather than being treated as complete tenant isolation.
+The retained workflow reliability tables are now tenant-owned and protected by
+forced RLS: `workflow_leases`, `workflow_idempotency`,
+`workflow_cancellations`, and `workflow_checkpoints`. Their migration is
+fail-closed: an upgrade with legacy rows that lack explicit tenant ownership
+stops rather than assigning those rows to a synthetic tenant. These tables
+remain migration targets for Temporal and must not be treated as a permanent
+workflow persistence design.
 
 ## Current removal inventory
 
@@ -412,9 +415,9 @@ CI must fail if any deleted or deprecated path is imported by production code.
 ### Release 3: database isolation
 
 - Keep the completed `workflow_reports` RLS change.
-- Add tenant columns and RLS to approvals and any retained security-sensitive
-  records; remove the remaining unscoped workflow reliability tables during
-  the Temporal cutover.
+- Any approval rows introduced into PostgreSQL must have tenant ownership and
+  forced RLS; remove the workflow reliability tables during the Temporal
+  cutover only after historical ownership is verified.
 - Add server-owned tenant/database resolver.
 - Enforce dedicated read-only roles.
 - Consolidate the governed query pipeline.

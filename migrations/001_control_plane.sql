@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS workflow_leases (
     owner_id TEXT NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
     version INTEGER NOT NULL,
-    PRIMARY KEY (org_id, workflow_id)
+    PRIMARY KEY (org_id, workflow_id),
+    CONSTRAINT workflow_leases_org_id_nonempty CHECK (btrim(org_id) <> '')
 );
 
 CREATE TABLE IF NOT EXISTS workflow_idempotency (
@@ -85,7 +86,8 @@ CREATE TABLE IF NOT EXISTS workflow_idempotency (
     request_hash TEXT NOT NULL,
     response_json JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (org_id, key)
+    PRIMARY KEY (org_id, key),
+    CONSTRAINT workflow_idempotency_org_id_nonempty CHECK (btrim(org_id) <> '')
 );
 
 CREATE TABLE IF NOT EXISTS workflow_cancellations (
@@ -94,7 +96,8 @@ CREATE TABLE IF NOT EXISTS workflow_cancellations (
     reason TEXT NOT NULL,
     requested_at TIMESTAMPTZ NOT NULL,
     version INTEGER NOT NULL,
-    PRIMARY KEY (org_id, workflow_id)
+    PRIMARY KEY (org_id, workflow_id),
+    CONSTRAINT workflow_cancellations_org_id_nonempty CHECK (btrim(org_id) <> '')
 );
 
 CREATE TABLE IF NOT EXISTS workflow_checkpoints (
@@ -104,25 +107,82 @@ CREATE TABLE IF NOT EXISTS workflow_checkpoints (
     checkpoint_id TEXT NOT NULL,
     state_json JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (org_id, workflow_id, version)
+    PRIMARY KEY (org_id, workflow_id, version),
+    CONSTRAINT workflow_checkpoints_org_id_nonempty CHECK (btrim(org_id) <> '')
 );
 
 ALTER TABLE workflow_leases
-    ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
-ALTER TABLE workflow_leases
-    ALTER COLUMN org_id DROP DEFAULT;
+    ADD COLUMN IF NOT EXISTS org_id TEXT;
 ALTER TABLE workflow_idempotency
-    ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
-ALTER TABLE workflow_idempotency
-    ALTER COLUMN org_id DROP DEFAULT;
+    ADD COLUMN IF NOT EXISTS org_id TEXT;
 ALTER TABLE workflow_cancellations
-    ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
-ALTER TABLE workflow_cancellations
-    ALTER COLUMN org_id DROP DEFAULT;
+    ADD COLUMN IF NOT EXISTS org_id TEXT;
 ALTER TABLE workflow_checkpoints
-    ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
-ALTER TABLE workflow_checkpoints
-    ALTER COLUMN org_id DROP DEFAULT;
+    ADD COLUMN IF NOT EXISTS org_id TEXT;
+
+DO $$
+DECLARE
+    table_name TEXT;
+    has_unowned_rows BOOLEAN;
+BEGIN
+    FOREACH table_name IN ARRAY ARRAY[
+        'workflow_leases',
+        'workflow_idempotency',
+        'workflow_cancellations',
+        'workflow_checkpoints'
+    ] LOOP
+        EXECUTE format(
+            'SELECT EXISTS (
+                 SELECT 1 FROM %I.%I
+                 WHERE org_id IS NULL OR btrim(org_id) = ''''
+             )',
+            current_schema(),
+            table_name
+        ) INTO has_unowned_rows;
+        IF has_unowned_rows THEN
+            RAISE EXCEPTION
+                'Cannot enable tenant isolation for %. Existing rows need explicit org_id ownership.',
+                table_name
+                USING ERRCODE = 'check_violation';
+        END IF;
+        EXECUTE format(
+            'ALTER TABLE %I.%I ALTER COLUMN org_id SET NOT NULL',
+            current_schema(),
+            table_name
+        );
+    END LOOP;
+END
+$$;
+
+DO $$
+DECLARE
+    table_name TEXT;
+    constraint_name TEXT;
+BEGIN
+    FOREACH table_name IN ARRAY ARRAY[
+        'workflow_leases',
+        'workflow_idempotency',
+        'workflow_cancellations',
+        'workflow_checkpoints'
+    ] LOOP
+        constraint_name := table_name || '_org_id_nonempty';
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_catalog.pg_constraint AS constraint_row
+            WHERE constraint_row.conrelid =
+                format('%I.%I', current_schema(), table_name)::regclass
+              AND constraint_row.conname = constraint_name
+        ) THEN
+            EXECUTE format(
+                'ALTER TABLE %I.%I ADD CONSTRAINT %I CHECK (btrim(org_id) <> '''')',
+                current_schema(),
+                table_name,
+                constraint_name
+            );
+        END IF;
+    END LOOP;
+END
+$$;
 
 DO $$
 BEGIN

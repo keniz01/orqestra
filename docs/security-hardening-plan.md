@@ -45,7 +45,7 @@ The following are prohibited in production:
 
 ## Current status — 2026-12-05
 
-The repository is clean on `main` at commit `7c77b51`. The following
+The repository is clean on `main` at commit `aa8d947`. The following
 application hardening milestones are merged:
 
 - Phase 0 baseline and fail-closed dependency gates.
@@ -68,7 +68,7 @@ remain open.
 
 ## Latest verified status
 
-Commit `7c77b51` (merged PRs #99 through #106) is the current verified security
+Commit `aa8d947` (merged PRs #99 through #109) is the current verified security
 baseline. The workflow report tenant-isolation change:
 
 - `workflow_reports` now has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL

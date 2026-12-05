@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from threading import Event
 from time import monotonic
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 
 
 def _required_text(value: str, field_name: str) -> str:
@@ -42,6 +43,9 @@ class TenantBinding:
     database_id: str
     connector_id: str
     target: str
+    secret_ref: str | None = None
+    allowed_hosts: frozenset[str] = frozenset()
+    allowed_ports: frozenset[int] = frozenset()
 
     def __post_init__(self) -> None:
         for field_name in ("org_id", "database_id", "connector_id", "target"):
@@ -50,6 +54,47 @@ class TenantBinding:
                 field_name,
                 _required_text(getattr(self, field_name), field_name),
             )
+        parsed = urlsplit(self.target)
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("Tenant binding targets must not contain credentials.")
+        if self.secret_ref is not None:
+            object.__setattr__(
+                self, "secret_ref", _required_text(self.secret_ref, "secret_ref")
+            )
+        hosts = frozenset(
+            _required_text(host, "allowed_host").lower()
+            for host in self.allowed_hosts
+        )
+        ports = frozenset(self.allowed_ports)
+        if any(not isinstance(port, int) or not 1 <= port <= 65535 for port in ports):
+            raise ValueError("allowed ports must be between 1 and 65535")
+        object.__setattr__(self, "allowed_hosts", hosts)
+        object.__setattr__(self, "allowed_ports", ports)
+        if hosts:
+            if parsed.hostname is None or parsed.hostname.lower() not in hosts:
+                raise ValueError("Tenant binding target is outside its egress policy.")
+            try:
+                port = parsed.port
+            except ValueError as exc:
+                raise ValueError("Tenant binding target has an invalid port.") from exc
+            if ports and port not in ports:
+                raise ValueError("Tenant binding target port is outside its egress policy.")
+
+    def allows_target(self) -> bool:
+        """Return whether this server-owned target remains within its egress policy."""
+
+        parsed = urlsplit(self.target)
+        if parsed.username is not None or parsed.password is not None:
+            return False
+        if not self.allowed_hosts:
+            return True
+        if parsed.hostname is None or parsed.hostname.lower() not in self.allowed_hosts:
+            return False
+        try:
+            port = parsed.port
+        except ValueError:
+            return False
+        return not self.allowed_ports or port in self.allowed_ports
 
 
 @dataclass(frozen=True, slots=True)

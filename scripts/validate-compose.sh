@@ -12,7 +12,7 @@ printf 'https://id.example.test/realms/orqestra/protocol/openid-connect/certs\n'
   >"$tmp_dir/oidc-jwks-url"
 printf 'orqestra-client\n' >"$tmp_dir/oidc-client-id"
 printf 'ci-client-secret\n' >"$tmp_dir/oidc-client-secret"
-printf '{"org-1":{"analytics":"postgresql://orqestra:ci-password@postgres:5432/orqestra"}}\n' \
+printf '{"org-1":{"analytics":"postgresql://postgres:5432/orqestra"}}\n' \
   >"$tmp_dir/tenant-databases.json"
 printf 'postgresql://orqestra:ci-password@postgres:5432/orqestra\n' \
   >"$tmp_dir/control-database-dsn"

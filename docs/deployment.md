@@ -44,10 +44,13 @@ secrets/control_database_dsn.txt
 
 The local Compose PostgreSQL service is addressed as `postgres` by containers,
 so the control DSN normally uses
-`postgresql://orqestra:<password>@postgres:5432/orqestra`. Tenant DSNs may use
-external hostnames. If a tenant database runs on the MacBook host, use
-`host.docker.internal` in that DSN; do not use Linux-only host-gateway
-assumptions. Do not publish database ports.
+`postgresql://orqestra:<password>@postgres:5432/orqestra`. Tenant mappings must
+contain target-only URLs such as `postgresql://postgres:5432/orqestra`; put
+tenant usernames and passwords in the server-owned secret manager reference
+`connectors/<org>/<database>`. Tenant targets may use external hostnames. If a
+tenant database runs on the MacBook host, use `host.docker.internal` in that
+target; do not use Linux-only host-gateway assumptions. Do not publish database
+ports.
 
 Set `ORQESTRA_MODEL_PROVIDER=reference` for the built-in provider. For an HTTP
 model provider, set the existing `ORQESTRA_MODEL_PROVIDER`, `ORQESTRA_MODEL`,

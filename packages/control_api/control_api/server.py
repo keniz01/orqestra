@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from collections.abc import Mapping
@@ -21,6 +22,7 @@ from control_api.auth_flow import OidcSessionAuth
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
 from control_api.session_auth import SessionPrincipalResolver, SessionSecurityConfiguration
 from control_api.session_store import OpaqueSessionStore
+from connector_execution import Boto3SecretsManagerResolver, SecretReference, SecretResolver
 from execution_kernel import (
     ExecutionKernel,
     OpaPolicyEvaluator,
@@ -62,6 +64,9 @@ from semantic_catalog import PostgresSemanticCatalog
 class _PostgresQueryExecutor:
     """Synchronous read-only PostgreSQL executor used behind ASGI worker threads."""
 
+    def __init__(self, secret_resolver: SecretResolver) -> None:
+        self._secret_resolver = secret_resolver
+
     def execute(self, binding, query, params):
         try:
             import psycopg
@@ -69,10 +74,33 @@ class _PostgresQueryExecutor:
         except ImportError as exc:
             raise RuntimeError("psycopg is required for PostgreSQL execution.") from exc
 
+        if binding.secret_ref is None:
+            raise RuntimeError("Tenant database binding has no secret reference.")
+        if not binding.allows_target():
+            raise PermissionError("Tenant database target is not allowlisted for egress.")
+        credentials = asyncio.run(
+            self._secret_resolver.resolve(SecretReference(binding.secret_ref))
+        )
+        allowed_credentials = {
+            "dbname",
+            "host",
+            "port",
+            "user",
+            "password",
+            "sslmode",
+            "sslrootcert",
+            "sslcert",
+            "sslkey",
+        }
+        if any(key not in allowed_credentials for key in credentials):
+            raise ValueError("Connector secret contains an unsupported field.")
+        if any(not isinstance(value, str) or not value for value in credentials.values()):
+            raise ValueError("Connector secret values must be non-empty strings.")
         with psycopg.connect(
             binding.target,
             connect_timeout=float(os.getenv("ORQESTRA_DB_CONNECT_TIMEOUT", "5")),
             row_factory=dict_row,
+            **dict(credentials),
         ) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -138,10 +166,11 @@ def create_application() -> AsgiGovernedReadApplication:
         opa,
         timeout_seconds=float(_required_setting("ORQESTRA_OPA_TIMEOUT", default="1.0")),
     )
+    secret_resolver = Boto3SecretsManagerResolver()
     kernel = ExecutionKernel(
         tenants=TenantBindingRegistry(tenant_bindings),
         policy=policy,
-        executor=_PostgresQueryExecutor(),
+        executor=_PostgresQueryExecutor(secret_resolver),
         audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
     )
     capability_executor = KernelCapabilityExecutor(
@@ -260,6 +289,7 @@ def _tenant_bindings() -> dict[tuple[str, str], TenantBinding]:
                 normalized_key[1],
                 f"{normalized_key[0]}:{normalized_key[1]}",
                 target.strip(),
+                secret_ref=f"connectors/{normalized_key[0]}/{normalized_key[1]}",
             )
     if not bindings:
         raise ValueError("Tenant database configuration must not be empty.")

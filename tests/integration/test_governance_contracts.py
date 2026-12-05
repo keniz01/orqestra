@@ -158,6 +158,8 @@ def test_policy_is_fail_closed_and_connector_credentials_are_rejected(
         )
 
     class Connector:
+        connector_id = "warehouse-1"
+
         async def execute(self, request: BoundExecutionRequest, cancellation):
             return [{"ok": True}]
 

@@ -250,6 +250,23 @@ def test_http_plan_generator_retries_and_rejects_malformed_output():
     assert len(transport.requests) == 2
 
 
+def test_http_plan_generator_rejects_oversized_goals_and_provider_responses():
+    with pytest.raises(ValueError, match="maximum length"):
+        _http_generator(_Transport([])).generate(
+            Principal(user_id="user-1", org_id="org-1"),
+            "x" * 4_097,
+            GovernedContext("org-1"),
+        )
+
+    transport = _Transport([(200, b"x" * 1_000_001)])
+    with pytest.raises(ModelProviderResponseError, match="maximum size"):
+        _http_generator(transport).generate(
+            Principal(user_id="user-1", org_id="org-1"),
+            "read revenue",
+            GovernedContext("org-1"),
+        )
+
+
 def test_http_plan_generator_opens_circuit_after_provider_failures():
     transport = _Transport([OSError("offline"), OSError("offline")])
     generator = _http_generator(

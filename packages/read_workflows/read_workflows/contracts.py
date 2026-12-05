@@ -29,20 +29,46 @@ _FORBIDDEN_INPUT_KEYS = frozenset(
         "query",
     }
 )
+MAX_GOAL_LENGTH = 4_096
+MAX_ARGUMENT_DEPTH = 8
+MAX_ARGUMENT_ITEMS = 256
+MAX_ARGUMENT_TEXT_LENGTH = 16_384
 
 
-def _reject_ungoverned_input(value: Any, path: str = "input") -> None:
+def _reject_ungoverned_input(
+    value: Any,
+    path: str = "input",
+    *,
+    depth: int = 0,
+    items: list[int] | None = None,
+) -> None:
+    if items is None:
+        items = [0]
+    if depth > MAX_ARGUMENT_DEPTH:
+        raise ValueError(f"{path} exceeds the maximum nesting depth")
     if isinstance(value, Mapping):
         for key, nested in value.items():
+            items[0] += 1
+            if items[0] > MAX_ARGUMENT_ITEMS:
+                raise ValueError("arguments exceed the maximum item count")
             if not isinstance(key, str):
                 raise ValueError(f"{path} keys must be strings")
             normalized = key.strip().lower().replace("-", "_")
             if normalized in _FORBIDDEN_INPUT_KEYS:
                 raise ValueError(f"{path} must not contain direct {normalized} input")
-            _reject_ungoverned_input(nested, f"{path}.{key}")
+            _reject_ungoverned_input(
+                nested, f"{path}.{key}", depth=depth + 1, items=items
+            )
     elif isinstance(value, (list, tuple, frozenset)):
         for index, nested in enumerate(value):
-            _reject_ungoverned_input(nested, f"{path}[{index}]")
+            items[0] += 1
+            if items[0] > MAX_ARGUMENT_ITEMS:
+                raise ValueError("arguments exceed the maximum item count")
+            _reject_ungoverned_input(
+                nested, f"{path}[{index}]", depth=depth + 1, items=items
+            )
+    elif isinstance(value, str) and len(value) > MAX_ARGUMENT_TEXT_LENGTH:
+        raise ValueError(f"{path} exceeds the maximum text length")
 
 
 class WorkflowResultState(StrEnum):
@@ -155,6 +181,8 @@ class ReadWorkflowPlan:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "goal", _required_text(self.goal, "goal"))
+        if len(self.goal) > MAX_GOAL_LENGTH:
+            raise ValueError("goal exceeds the maximum length")
         if not self.steps:
             raise ValueError("steps must not be empty")
         if not isinstance(self.budget, WorkflowBudget):

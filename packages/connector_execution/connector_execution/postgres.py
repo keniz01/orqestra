@@ -55,11 +55,15 @@ class AsyncPostgresConnector:
         self,
         connection_factory: AsyncPostgresConnectionFactory | None = None,
         *,
+        connector_id: str = "postgres",
         statement_timeout_seconds: float = 30,
     ) -> None:
         if statement_timeout_seconds <= 0:
             raise ValueError("statement_timeout_seconds must be positive")
         self._factory = connection_factory or _PsycopgConnectionFactory()
+        if not connector_id.strip():
+            raise ValueError("connector_id must not be empty")
+        self.connector_id = connector_id.strip()
         self._statement_timeout_seconds = statement_timeout_seconds
 
     async def execute(

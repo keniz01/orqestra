@@ -15,9 +15,11 @@ from connector_execution import (
     ConnectorIdentity,
     ConnectorResolutionError,
     ConnectorTimeoutError,
+    EgressPolicy,
     ExecutionRequest,
     ExecutionTimeout,
     GovernedConnectorRunner,
+    SecretReference,
 )
 from execution_kernel import PolicyDecision, DecisionProvenance
 from execution_kernel import Principal
@@ -39,6 +41,8 @@ def make_runner() -> AsyncConnectorRunner:
                 ("org-1", "analytics"): ConnectorBinding(
                     identity=ConnectorIdentity("org-1", "analytics", "postgres-1"),
                     target="server-owned-target",
+                    secret_ref=SecretReference("connectors/org-1/analytics"),
+                    egress_policy=EgressPolicy(frozenset({"server-owned-target"})),
                 )
             }
         )
@@ -134,6 +138,26 @@ def test_connector_implementation_must_match_server_owned_binding():
         )
 
 
+def test_connector_target_must_be_explicitly_allowlisted_for_egress():
+    bindings = ConnectorBindingRegistry(
+        {
+            ("org-1", "analytics"): ConnectorBinding(
+                identity=ConnectorIdentity("org-1", "analytics", "postgres-1"),
+                target="server-owned-target",
+                secret_ref=SecretReference("connectors/org-1/analytics"),
+                egress_policy=EgressPolicy(frozenset({"different-target"})),
+            )
+        }
+    )
+
+    with pytest.raises(PermissionError, match="egress"):
+        asyncio.run(
+            AsyncConnectorRunner(bindings).run(
+                make_request(), RowsConnector(), timeout=ExecutionTimeout(1)
+            )
+        )
+
+
 def test_connector_inputs_and_timeouts_have_server_bounds():
     with pytest.raises(ValueError, match="maximum"):
         ExecutionRequest(
@@ -145,6 +169,10 @@ def test_connector_inputs_and_timeouts_have_server_bounds():
         make_request(max_rows=100_001)
     with pytest.raises(ValueError, match="at most"):
         ExecutionTimeout(301)
+    with pytest.raises(ValueError, match="secret name"):
+        SecretReference("")
+    with pytest.raises(ValueError, match="at least one target"):
+        EgressPolicy(frozenset())
 
 
 @pytest.mark.parametrize(
@@ -168,6 +196,8 @@ def make_governed_runner(policy, events):
                 ("org-1", "analytics"): ConnectorBinding(
                     identity=ConnectorIdentity("org-1", "analytics", "postgres-1"),
                     target="server-owned-target",
+                    secret_ref=SecretReference("connectors/org-1/analytics"),
+                    egress_policy=EgressPolicy(frozenset({"server-owned-target"})),
                 )
             }
         ),

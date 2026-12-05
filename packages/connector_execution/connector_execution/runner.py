@@ -47,6 +47,8 @@ class AsyncConnectorRunner:
         binding = self._bindings.resolve(request.principal, request.database_id)
         if getattr(connector, "connector_id", None) != binding.identity.connector_id:
             raise PermissionError("Connector implementation is not allowlisted for this binding.")
+        if not binding.egress_policy.allows(binding.target):
+            raise PermissionError("Connector target is not allowlisted for egress.")
         bound_request = BoundExecutionRequest(request=request, binding=binding)
         work = asyncio.create_task(connector.execute(bound_request, token))
         cancelled = asyncio.create_task(token.wait())

@@ -102,7 +102,8 @@ work is:
 - replace the custom workflow engine with Temporal;
 - complete Presidio/OpenMetadata or DataHub integration and memory lifecycle
   enforcement;
-- add secret-manager and network-egress policy integrations for connectors;
+- wire the connector secret-reference and explicit egress-policy contracts to
+  production secret-manager and adapter-specific network enforcement;
 - delete obsolete deployment and dependency paths.
 
 Do not delete compatibility code or workflow tables until the corresponding

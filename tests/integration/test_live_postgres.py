@@ -13,6 +13,8 @@ from connector_execution import (
     CancellationToken,
     ConnectorBinding,
     ConnectorIdentity,
+    EgressPolicy,
+    SecretReference,
 )
 from connector_execution.contracts import BoundExecutionRequest, ExecutionRequest
 from execution_kernel import Principal
@@ -90,6 +92,8 @@ def test_real_postgres_connector_executes_read_only_query():
         ConnectorBinding(
             ConnectorIdentity("org-1", "analytics", "postgres"),
             dsn,
+            SecretReference("connectors/org-1/analytics"),
+            EgressPolicy(frozenset({dsn})),
         ),
     )
 
@@ -115,6 +119,8 @@ def test_real_postgres_connector_rejects_mutation():
         ConnectorBinding(
             ConnectorIdentity("org-1", "analytics", "postgres"),
             dsn,
+            SecretReference("connectors/org-1/analytics"),
+            EgressPolicy(frozenset({dsn})),
         ),
     )
 

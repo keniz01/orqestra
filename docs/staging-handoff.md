@@ -24,8 +24,9 @@ The baseline stack is intentionally small:
 The web endpoint is bound to `127.0.0.1:${ORQESTRA_WEB_PORT:-8080}`. The
 control port and PostgreSQL port are not published to the host. Compose's
 `frontend` and internal `backend` networks provide service-to-service access.
-Outbound traffic from containers goes through Docker Desktop to Auth0, the
-configured model provider, tenant databases, and GHCR when needed.
+Outbound traffic from containers goes through Docker Desktop to the
+operator-managed OIDC issuer, configured model provider, tenant databases, and
+GHCR when needed.
 
 The optional `mock-llm` service has no host port and is enabled only with the
 `mock-llm` Compose profile. It is a contract test double, not a real language
@@ -55,7 +56,7 @@ unneeded development or database containers alongside it.
 
 From `~/orqestra`, copy `.env.example` to `.env`, create the `secrets/`
 directory, and create the six referenced files with mode `0600` as described
-in [`docs/deployment.md`](deployment.md). Use staging-only Auth0, tenant, model
+in [`docs/deployment.md`](deployment.md). Use staging-only OIDC, tenant, model
 provider, and control-plane values.
 
 The control service initializes its control-plane schema from
@@ -109,8 +110,9 @@ docker compose logs --tail=100 control web postgres
 ```
 
 The deployment script also checks control `/healthz` and `/readyz` from inside
-the private Compose network. Complete an authenticated staging request with a real Auth0 token, verify
-tenant isolation, and verify that the configured tenant database is reachable.
+the private Compose network. Complete an authenticated staging request through
+the configured OIDC issuer, verify tenant isolation, and verify that the
+configured tenant database is reachable.
 The mock provider is suitable only for local contract smoke tests; real model
 provider connectivity must still be tested separately for staging acceptance.
 
@@ -151,7 +153,7 @@ must be started when needed.
 
 ## External HTTPS
 
-HTTPS is optional for baseline local staging. If Auth0 redirects, public
+HTTPS is optional for baseline local staging. If OIDC redirects, public
 callbacks, or webhooks require HTTPS, use an approved access-controlled HTTPS
 tunnel to the loopback web port and register its temporary callback URL. Keep
 the tunnel outside the Compose stack, do not expose databases or internal

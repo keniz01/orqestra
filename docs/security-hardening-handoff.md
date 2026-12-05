@@ -1,18 +1,21 @@
 # Security Hardening Handoff
 
 **Status:** In progress
-**As of:** 2026-12-04
+**As of:** 2026-12-05
 **Repository:** `keniz01/orqestra`
 
 ## Current state
 
-The PostgreSQL/pgvector persistence foundation is complete and merged through
-PR [#66](https://github.com/keniz01/orqestra/pull/66). The production path now
-uses PostgreSQL for memory and semantic catalog persistence, with tenant RLS,
-explicit tenant predicates, 1536-dimensional pgvector storage, and a server-side OpenAI-compatible
-embedding provider.
-The local development and default Compose path now uses the OpenAI-compatible
-Ollama endpoint with `qwen3-embedding:4b` at 1536 dimensions.
+`main` is clean and synchronized with `origin/main` at commit `c52d37d`.
+Security hardening through the Phase 1 application boundary, Phase 2 OPA
+cutover, the Phase 3 workflow-isolation slice, the Phase 6 audit boundary, the
+Phase 7 data-governance slice, and the Phase 8 AI/connector slice is merged
+through PRs #99, #100, #101, and #102.
+
+The production path uses PostgreSQL for memory and semantic catalog
+persistence, with tenant RLS, explicit tenant predicates, 1536-dimensional
+pgvector storage, and a server-side embedding provider. The local Compose path
+uses the OpenAI-compatible Ollama endpoint with `qwen3-embedding:4b`.
 
 Local validation and CI passed:
 
@@ -32,7 +35,15 @@ cross-tenant writes before opening a persistence connection.
 
 ## Remaining work
 
-### 1. Validate and deploy the durable embedding worker
+### 1. Operate the self-hosted OIDC provider
+
+The application requires an operator-managed Keycloak or Authentik issuer.
+Authlib performs discovery and the authorization-code flow; Redis stores
+opaque browser sessions and server-side access tokens. Provider deployment,
+MFA, lifecycle integration, and production callback configuration remain
+outside this repository.
+
+### 2. Validate and deploy the durable embedding worker
 
 The worker should be validated in the target deployment with:
 
@@ -47,7 +58,7 @@ malformed provider output, transient retry, terminal failure, stale-job
 recovery, duplicate-claim prevention, and tenant scoping. The live PostgreSQL
 suite remains required before deployment.
 
-### 2. Validate the catalog write boundary
+### 3. Validate the catalog write boundary
 
 The catalog write contract now receives a trusted `Principal` and enforces:
 
@@ -62,7 +73,7 @@ Relevant files:
 - `packages/semantic_catalog/semantic_catalog/repository.py`
 - `packages/semantic_catalog/semantic_catalog/semantic_repository.py`
 
-### 3. Enable provider-backed embeddings deliberately
+### 4. Enable provider-backed embeddings deliberately
 
 The default configuration is now local Ollama. If
 `ORQESTRA_EMBEDDING_PROVIDER=none` is selected, writes remain durable and
@@ -81,20 +92,17 @@ Ollama does not require an API key. Do not expose provider credentials to
 browser or model-planning clients. The worker uses the same allowlisted
 provider boundary.
 
-## Broader hardening still outside the vector milestone
+## Broader hardening still remaining
 
-The canonical roadmap remains
-`docs/security-hardening-plan.md`. These areas are not established as
-complete by PR #66:
+The canonical roadmap remains `docs/security-hardening-plan.md`. Remaining
+work is:
 
-- provision and operate the selected self-hosted OIDC provider for the
-  Authlib-backed durable opaque-session boundary;
-- make OPA the only authorization engine and remove fallback policy paths;
 - complete database-level tenant isolation and dedicated read-only roles;
+- consolidate the custom query security boundary;
 - replace the custom workflow engine with Temporal;
-- make audit delivery mandatory and durable;
-- remove unsafe data-governance assumptions;
-- constrain AI and connector authority;
+- complete Presidio/OpenMetadata or DataHub integration and memory lifecycle
+  enforcement;
+- add secret-manager and network-egress policy integrations for connectors;
 - delete obsolete deployment and dependency paths.
 
 Do not delete compatibility code or workflow tables until the corresponding
@@ -103,15 +111,10 @@ retry, cancellation, recovery, and replay behavior.
 
 ## Delivery sequence
 
-Use one branch and small commits per unit of work:
-
-1. `security/embedding-worker`
-2. `security/catalog-write-principal`
-3. `security/embedding-audit-and-alerting` if audit changes are separated
-4. Open a pull request for every pushed branch.
-5. Run focused tests, the full Python suite, Compose validation, and live
-   PostgreSQL tests before merge.
-6. Merge only after required CI checks pass.
+For remaining hardening work, use one branch and a small, reviewable commit
+per coherent unit. Open a pull request for every pushed branch, run focused
+tests plus the full Python, Compose, OPA, frontend, and live PostgreSQL checks,
+and merge only after required CI checks pass.
 
 ## Useful commands
 

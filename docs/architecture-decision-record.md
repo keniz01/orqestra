@@ -10,7 +10,8 @@ initial operating rules for Orqestra.
 
 ### Identity and authority
 
-- Auth0/OIDC remains the human identity boundary.
+- An operator-managed OIDC provider, preferably Keycloak or Authentik, is the
+  human identity boundary.
 - Tokens are validated server-side; tenant identity comes only from trusted
   claims, never client-supplied headers.
 - Roles remain tenant-scoped and deny-by-default, with RBAC and separation of
@@ -25,9 +26,9 @@ initial operating rules for Orqestra.
 
 ### Initial data sources
 
-- PostgreSQL and SQLite are the first supported governed sources because the
-  gateway already proves tenant resolution, read-only execution, SQL safety,
-  masking, budgets, and audit for them.
+- PostgreSQL is the production governed source. SQLite remains a local/test
+  adapter; every governed source must preserve tenant resolution, read-only
+  execution, SQL safety, masking, budgets, and audit.
 - Additional warehouses, APIs, and file sources must use registered connector
   adapters and the same policy and audit boundaries.
 

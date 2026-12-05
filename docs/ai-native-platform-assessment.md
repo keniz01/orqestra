@@ -22,10 +22,10 @@ around it.
 | Area | Current implementation | Assessment |
 |---|---|---|
 | Experience | React 19/Vite/TypeScript workspace, schema browser, SQL editor, results | Useful foundation, but SQL is the primary interaction model |
-| Authentication | Auth0/OIDC, PKCE, validated JWTs, HttpOnly sessions, Redis | Preserve as the human identity boundary |
+| Authentication | OIDC authorization-code flow, Authlib, HttpOnly opaque sessions, Redis | Preserve as the human identity boundary; operate the provider separately |
 | BFF | FastAPI auth service forwards authenticated GraphQL calls | Evolve into the public control/API boundary |
 | Query API | FastAPI, Strawberry GraphQL, SQLAlchemy, async database access | Extract deterministic capabilities from the transport layer |
-| Authorization | OPA plus a deprecated in-process evaluator | Expand from SQL decisions to all capabilities |
+| Authorization | OPA-only production evaluator with deny-by-default Rego | Expand from SQL decisions to all capabilities |
 | Tenant routing | Opaque logical database IDs resolved server-side | Preserve as a hard isolation boundary |
 | SQL safety | `sqlparse`, `sqlglot`, forbidden constructs, AST analysis | Preserve and place inside a typed query compiler |
 | Execution | Read-only role, read-only transaction, limits, timeout, masking | Preserve as the execution kernel |
@@ -38,8 +38,8 @@ around it.
 
 ### Identity and trust
 
-- Validated Auth0 JWTs with issuer, audience, expiry, signature, and scope
-  checks.
+- Authlib OIDC discovery and claims validation with issuer, audience, expiry,
+  signature, and scope checks.
 - Immutable `Principal` objects derived only from trusted claims.
 - Required tenant claim and rejection of incomplete identity.
 - Removal of spoofable `X-User-*`, `X-Org-*`, and `X-Tenant-*` headers.
@@ -85,7 +85,8 @@ around it.
 ## Current limitations
 
 - AI output is still SQL text instead of a typed, inspectable plan.
-- There is no durable task/workflow state machine.
+- The repository still has a custom durable workflow state machine; replacing
+  its reliability concerns with Temporal remains open.
 - There is no distinct agent identity or delegated capability token.
 - There is no registry describing tools, risk, budgets, or approvals.
 - There is no human approval or just-in-time access workflow.

@@ -8,8 +8,9 @@ workflow execution:
 - `ORQESTRA_MAX_GOAL_CHARS` defaults to `2000`.
 - `X-Request-ID` is accepted only when it contains bounded, log-safe characters;
   otherwise the service generates a new correlation ID.
-- `/readyz` checks tenant configuration and the control-plane PostgreSQL
-  dependency. It returns `503` without exposing dependency details.
+- `/readyz` checks tenant configuration, control-plane PostgreSQL, OPA, and
+  Redis session readiness. It returns `503` without exposing dependency
+  details.
 
 The WSGI boundary records status counters and cumulative route durations through
 `RequestMetrics`, and emits structured log fields for request rejection and

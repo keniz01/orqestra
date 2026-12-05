@@ -20,6 +20,9 @@ class SessionBackend(Protocol):
     def get(self, key: str) -> str | bytes | None:
         """Return a value or ``None`` when it is absent."""
 
+    def getdel(self, key: str) -> str | bytes | None:
+        """Return and delete a value atomically."""
+
     def delete(self, key: str) -> object:
         """Delete a value."""
 
@@ -60,6 +63,9 @@ class RedisSessionBackend:
 
     def get(self, key: str) -> str | bytes | None:
         return self._client.get(key)
+
+    def getdel(self, key: str) -> str | bytes | None:
+        return self._client.getdel(key)
 
     def delete(self, key: str) -> object:
         return self._client.delete(key)

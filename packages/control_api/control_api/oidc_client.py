@@ -81,8 +81,7 @@ class OidcStateStore:
         if not state or len(state) > 256:
             return None
         key = f"{self._key_prefix}{state}"
-        raw = self._backend.get(key)
-        self._backend.delete(key)
+        raw = self._backend.getdel(key)
         if raw is None:
             return None
         try:

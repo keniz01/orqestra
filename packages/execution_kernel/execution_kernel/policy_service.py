@@ -2,19 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Callable, Protocol
+from typing import Protocol
 
 from .contracts import CapabilityRequest
-from .policy import (
-    DecisionProvenance,
-    PolicyDecision,
-    PolicyEvaluator,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +87,6 @@ class PolicyService(Protocol):
     def decide(self, request: PolicyDecisionRequest) -> object:
         ...
 
-
 def _normalized_strings(values: object, field_name: str) -> frozenset[str]:
     if isinstance(values, (str, bytes)) or not isinstance(values, (tuple, list, set, frozenset)):
         raise ValueError(f"{field_name} must be a collection of strings")
@@ -106,99 +96,3 @@ def _normalized_strings(values: object, field_name: str) -> frozenset[str]:
             raise ValueError(f"{field_name} must contain non-empty strings")
         normalized.add(value.strip().lower())
     return frozenset(normalized)
-
-
-class PolicyServiceAdapter(PolicyEvaluator):
-    """Translate a policy-service boundary into a fail-closed kernel evaluator."""
-
-    def __init__(
-        self,
-        service: PolicyService,
-        *,
-        timeout_seconds: float = 1.0,
-        source: str = "policy_service",
-        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-    ) -> None:
-        if timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be positive")
-        if not source.strip():
-            raise ValueError("source must not be empty")
-        self._service = service
-        self._timeout_seconds = timeout_seconds
-        self._source = source.strip()
-        self._clock = clock
-
-    def evaluate(self, request: CapabilityRequest) -> PolicyDecision:
-        decision_request = PolicyDecisionRequest.from_capability_request(request)
-        executor = ThreadPoolExecutor(max_workers=1)
-        try:
-            future = executor.submit(self._service.decide, decision_request)
-            raw_response = future.result(timeout=self._timeout_seconds)
-        except (FutureTimeoutError, TimeoutError):
-            executor.shutdown(wait=False, cancel_futures=True)
-            return self._failure(decision_request, "Policy service unavailable: timeout.")
-        except (ConnectionError, OSError):
-            executor.shutdown(wait=False, cancel_futures=True)
-            return self._failure(decision_request, "Policy service unavailable.")
-        except Exception:
-            executor.shutdown(wait=False, cancel_futures=True)
-            return self._failure(decision_request, "Policy service unavailable.")
-        else:
-            executor.shutdown(wait=True)
-
-        response = self._parse_response(raw_response)
-        if response is None:
-            return self._failure(decision_request, "Policy service response was malformed.")
-        if response.provenance.tenant_id != decision_request.tenant_id:
-            return self._failure(decision_request, "Policy service tenant mismatch.")
-        return PolicyDecision(
-            allowed=response.allowed,
-            reason=response.reason,
-            masked_columns=response.masked_columns,
-            provenance=response.provenance,
-        )
-
-    def _parse_response(self, raw_response: object) -> PolicyDecisionResponse | None:
-        if isinstance(raw_response, PolicyDecisionResponse):
-            return raw_response
-        if not isinstance(raw_response, Mapping):
-            return None
-        try:
-            provenance_value = raw_response["provenance"]
-            if isinstance(provenance_value, DecisionProvenance):
-                provenance = provenance_value
-            elif isinstance(provenance_value, Mapping):
-                provenance = DecisionProvenance(
-                    source=provenance_value["source"],
-                    policy_version=provenance_value["policy_version"],
-                    decision_id=provenance_value["decision_id"],
-                    evaluated_at=provenance_value["evaluated_at"],
-                    tenant_id=provenance_value["tenant_id"],
-                )
-            else:
-                return None
-            return PolicyDecisionResponse(
-                allowed=raw_response["allowed"],
-                reason=raw_response["reason"],
-                masked_columns=raw_response.get("masked_columns", ()),
-                provenance=provenance,
-            )
-        except (AttributeError, KeyError, TypeError, ValueError):
-            return None
-
-    def _failure(self, request: PolicyDecisionRequest, reason: str) -> PolicyDecision:
-        decision_id = hashlib.sha256(
-            f"{request.tenant_id}:{request.user_id}:{request.capability}:"
-            f"{request.database_id}".encode("utf-8")
-        ).hexdigest()
-        return PolicyDecision(
-            allowed=False,
-            reason=reason,
-            provenance=DecisionProvenance(
-                source=self._source,
-                policy_version="unavailable",
-                decision_id=decision_id,
-                evaluated_at=self._clock(),
-                tenant_id=request.tenant_id,
-            ),
-        )

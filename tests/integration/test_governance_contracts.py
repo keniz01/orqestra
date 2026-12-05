@@ -16,7 +16,7 @@ from connector_execution import (
 from execution_kernel import (
     CapabilityRequest,
     PolicyDecisionResponse,
-    PolicyServiceAdapter,
+    OpaPolicyEvaluator,
     Principal,
     QueryPlan,
 )
@@ -146,7 +146,7 @@ def test_policy_is_fail_closed_and_connector_credentials_are_rejected(
         def decide(self, request: CapabilityRequest) -> PolicyDecisionResponse:
             raise ConnectionError("unavailable")
 
-    decision = PolicyServiceAdapter(UnavailablePolicy()).evaluate(request)
+    decision = OpaPolicyEvaluator(UnavailablePolicy()).evaluate(request)
     assert decision.allowed is False
 
     with pytest.raises(ValueError, match="credential-bearing"):

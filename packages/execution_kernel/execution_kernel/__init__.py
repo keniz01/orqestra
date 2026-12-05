@@ -26,13 +26,8 @@ from .policy import (
     PolicyDecision,
     PolicyEvaluator,
 )
-from .policy_service import (
-    PolicyDecisionRequest,
-    PolicyDecisionResponse,
-    PolicyService,
-    PolicyServiceAdapter,
-)
-from .opa_policy_service import OpaPolicyService
+from .policy_service import PolicyDecisionRequest, PolicyDecisionResponse, PolicyService
+from .opa_policy_service import OpaPolicyEvaluator, OpaPolicyService
 from .sql import SqlValidationError, validate_read_query
 from .tenant import TenantBindingRegistry, TenantResolutionError
 
@@ -56,7 +51,7 @@ __all__ = [
     "PolicyDecisionResponse",
     "PolicyEvaluator",
     "PolicyService",
-    "PolicyServiceAdapter",
+    "OpaPolicyEvaluator",
     "OpaPolicyService",
     "Principal",
     "QueryPlan",

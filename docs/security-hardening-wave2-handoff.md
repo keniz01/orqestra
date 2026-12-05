@@ -1,9 +1,9 @@
 # Security Hardening Wave 2 Handoff
 
-**Status:** Ready for implementation
+**Status:** Active; infrastructure integration in progress
 **As of:** 2026-12-05
 **Repository:** `keniz01/orqestra`
-**Baseline:** `main` at `19cb78e`
+**Baseline:** `main` at `722a6fa`
 
 ## Wave 1 baseline
 
@@ -40,6 +40,12 @@ Wave 2 must preserve these invariants:
 - immutable audit delivery remains fail-closed;
 - compatibility code is retained until replacement, backfill, replay, and
   rollback evidence is complete.
+
+The merged Wave 2A application boundaries are documented in
+`docs/security-hardening-wave2-operations.md`. LocalStack is used only as an
+AWS Secrets Manager-compatible emulator; production remains AWS Secrets
+Manager. Temporal and governance Compose profiles are deployment harnesses,
+not proof that the corresponding production systems are provisioned.
 
 ## Dependency-ordered workstreams
 

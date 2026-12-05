@@ -1,0 +1,37 @@
+services:
+  openmetadata:
+    image: openmetadata/server:2.1.1@sha256:ea4869d6f36129ede1d33f2090c011bd436181718d70e8bbc061c075dd61d0bc
+    environment:
+      SERVER_PORT: 8585
+      DB_DRIVER_CLASS: com.mysql.cj.jdbc.Driver
+      DB_SCHEME: mysql
+      DB_PARAMS: allowPublicKeyRetrieval=true&useSSL=true&serverTimezone=UTC
+      DB_USER: ${OPENMETADATA_DB_USER:?Set OPENMETADATA_DB_USER}
+      DB_USER_PASSWORD: ${OPENMETADATA_DB_PASSWORD:?Set OPENMETADATA_DB_PASSWORD outside version control}
+      DB_HOST: ${OPENMETADATA_DB_HOST:?Set OPENMETADATA_DB_HOST}
+      DB_PORT: ${OPENMETADATA_DB_PORT:-3306}
+      OM_DATABASE: ${OPENMETADATA_DB_NAME:-openmetadata_db}
+      SEARCH_TYPE: ${OPENMETADATA_SEARCH_TYPE:-opensearch}
+      ELASTICSEARCH_HOST: ${OPENMETADATA_SEARCH_HOST:?Set OPENMETADATA_SEARCH_HOST}
+      ELASTICSEARCH_PORT: ${OPENMETADATA_SEARCH_PORT:-443}
+      ELASTICSEARCH_SCHEME: ${OPENMETADATA_SEARCH_SCHEME:-https}
+      ELASTICSEARCH_USER: ${OPENMETADATA_SEARCH_USER:?Set OPENMETADATA_SEARCH_USER}
+      ELASTICSEARCH_PASSWORD: ${OPENMETADATA_SEARCH_PASSWORD:?Set OPENMETADATA_SEARCH_PASSWORD outside version control}
+      ELASTICSEARCH_CLUSTER_ALIAS: ${OPENMETADATA_SEARCH_CLUSTER_ALIAS:-orqestra}
+      PIPELINE_SERVICE_CLIENT_ENDPOINT: ${OPENMETADATA_PIPELINE_ENDPOINT:?Set OPENMETADATA_PIPELINE_ENDPOINT}
+      PIPELINE_SERVICE_CLIENT_VERIFY_SSL: ${OPENMETADATA_PIPELINE_VERIFY_SSL:-verify-ssl}
+    networks:
+      - governance
+    ports:
+      - "127.0.0.1:${OPENMETADATA_PORT:-8585}:8585"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  governance:
+    internal: true

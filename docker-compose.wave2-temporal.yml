@@ -1,0 +1,78 @@
+services:
+  temporal-postgres:
+    image: postgres:16.6@sha256:557fea37a744d5f4c8faab304b0a90858b53ab119735a88c131fd19dab802f36
+    environment:
+      POSTGRES_USER: ${TEMPORAL_DB_USER:-temporal}
+      POSTGRES_DB: ${TEMPORAL_DB_NAME:-temporal}
+      POSTGRES_PASSWORD_FILE: /run/secrets/temporal_db_password
+    secrets:
+      - temporal_db_password
+    volumes:
+      - temporal_postgres_data:/var/lib/postgresql/data
+    networks:
+      - temporal
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  temporal:
+    image: temporalio/auto-setup:1.29.7@sha256:f14912b699cf73015ad5c4fc18d522d4b014db90e794039214dfb7c022c2644f
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: ${TEMPORAL_DB_USER:-temporal}
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD outside version control}
+      POSTGRES_SEEDS: temporal-postgres
+      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
+      TEMPORAL_ADDRESS: 0.0.0.0:7233
+      TEMPORAL_CLI_ADDRESS: temporal:7233
+    volumes:
+      - ./deploy/temporal/dynamicconfig:/etc/temporal/config/dynamicconfig:ro
+    networks:
+      - temporal
+      - temporal_api
+    depends_on:
+      temporal-postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TEMPORAL_PORT:-7233}:7233"
+    restart: unless-stopped
+
+  temporal-ui:
+    image: temporalio/ui:2.59.0@sha256:ab8e1e9a4e7b06a297dc25f6eff131a5a1b83338d7e88341bd25f5e9ef10db89
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_UI_PORT: 8080
+    networks:
+      - temporal
+      - temporal_api
+    depends_on:
+      temporal:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${TEMPORAL_UI_PORT:-8088}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  temporal:
+    internal: true
+  temporal_api:
+    driver: bridge
+
+volumes:
+  temporal_postgres_data:
+
+secrets:
+  temporal_db_password:
+    file: ${TEMPORAL_DB_PASSWORD_FILE:?Set TEMPORAL_DB_PASSWORD_FILE to a provisioned secret file}

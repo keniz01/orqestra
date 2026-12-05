@@ -118,3 +118,44 @@ def test_kernel_audit_is_persisted_as_tenant_scoped_governance_event():
         "agent_id": "agent-1",
         "occurred_at": occurred_at.isoformat(),
     }
+
+
+def test_production_audit_sink_requires_and_wires_worm_configuration(
+    monkeypatch,
+):
+    client = object()
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "production")
+    monkeypatch.setenv("ORQESTRA_AUDIT_WORM_BUCKET", "audit-bucket")
+    monkeypatch.setenv("ORQESTRA_AUDIT_WORM_PREFIX", "evidence")
+    monkeypatch.setenv("ORQESTRA_AUDIT_WORM_REGION", "eu-west-1")
+    monkeypatch.setenv("ORQESTRA_AUDIT_WORM_RETENTION_DAYS", "365")
+    monkeypatch.setattr(
+        "boto3.client",
+        lambda service, *, endpoint_url, region_name: (
+            client
+            if (
+                service == "s3"
+                and endpoint_url is None
+                and region_name == "eu-west-1"
+            )
+            else None
+        ),
+    )
+
+    sink = S3ObjectLockAuditSink.from_environment(
+        bucket="audit-bucket",
+        prefix="evidence",
+        region_name="eu-west-1",
+        retention_days=365,
+    )
+
+    assert isinstance(sink, S3ObjectLockAuditSink)
+    assert sink.client is client
+    assert sink.bucket == "audit-bucket"
+    assert sink.prefix == "evidence"
+    assert sink.retention_days == 365
+
+
+def test_production_audit_sink_fails_without_worm_bucket():
+    with pytest.raises(ValueError, match="Audit WORM bucket must not be empty"):
+        S3ObjectLockAuditSink.from_environment(bucket="")

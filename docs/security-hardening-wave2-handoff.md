@@ -3,7 +3,7 @@
 **Status:** Active; infrastructure integration in progress
 **As of:** 2026-12-05
 **Repository:** `keniz01/orqestra`
-**Baseline:** `main` at `722a6fa`
+**Baseline:** `main` at `d17baf7`
 
 ## Wave 1 baseline
 
@@ -42,8 +42,8 @@ Wave 2 must preserve these invariants:
   rollback evidence is complete.
 
 The merged Wave 2A application boundaries are documented in
-`docs/security-hardening-wave2-operations.md`. LocalStack is used only as an
-AWS Secrets Manager-compatible emulator; production remains AWS Secrets
+`docs/security-hardening-wave2-operations.md`. MiniStack is used only as an
+AWS Secrets Manager-compatible local emulator; production remains AWS Secrets
 Manager. Temporal and governance Compose profiles are deployment harnesses,
 not proof that the corresponding production systems are provisioned.
 

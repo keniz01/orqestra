@@ -71,7 +71,7 @@ class AsyncPostgresConnector:
             raise ValueError("connector_id must not be empty")
         self.connector_id = connector_id.strip()
         self._statement_timeout_seconds = statement_timeout_seconds
-        self._secret_resolver = secret_resolver or Boto3SecretsManagerResolver()
+        self._secret_resolver = secret_resolver
 
     async def execute(
         self,
@@ -81,7 +81,8 @@ class AsyncPostgresConnector:
         cancellation.raise_if_cancelled()
         validated = validate_read_query(request.request.statement)
         timeout_ms = int(self._statement_timeout_seconds * 1000)
-        credentials = await self._secret_resolver.resolve(request.binding.secret_ref)
+        resolver = self._secret_resolver or Boto3SecretsManagerResolver()
+        credentials = await resolver.resolve(request.binding.secret_ref)
         connection = await self._factory.connect(
             request.binding.target,
             connect_timeout=self._statement_timeout_seconds,

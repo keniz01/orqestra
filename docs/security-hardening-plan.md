@@ -353,15 +353,18 @@ The current connector and planning boundaries now enforce server-side bounds on
 statements, parameters, plan goals, plan arguments, result rows/bytes, provider
 responses, and execution timeouts. Connector implementations must identify as
 the server-owned connector selected by the logical database binding; mismatches
-fail closed before connector work starts. Model plans remain typed and
+fail closed before connector work starts. Bindings now also require a
+server-owned secret reference and an explicit egress target allowlist, with
+runner enforcement before connector work begins. Model plans remain typed and
 capability-allowlisted, and provider responses remain size-bounded.
 
-Remaining blockers are deliberate: this repository does not yet contain a
-secret-manager client or a network-egress policy layer, so credentials and
-physical destinations remain server-owned configuration rather than being
-invented here. OPA authorization currently covers the connector capability
-boundary; per-connector action policies and production secret-manager/network
-integration remain required before Phase 8 can be considered complete.
+Remaining blockers are deliberate: the repository defines the secret-manager
+resolution and egress-policy contracts, but does not yet provide a production
+secret-manager client or adapter-specific network enforcement. Physical
+destinations remain server-owned configuration rather than being invented here.
+OPA authorization currently covers the connector capability boundary;
+per-connector action policies and production secret-manager/network integration
+remain required before Phase 8 can be considered complete.
 
 ## Phase 9: delete deployment and dependency dead weight — **OPEN**
 

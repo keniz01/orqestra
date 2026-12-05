@@ -15,6 +15,7 @@ from .registry import ConnectorBindingRegistry, ConnectorResolutionError
 from .runner import AsyncConnector, AsyncConnectorRunner
 from .integration import GovernedConnectorRunner
 from .postgres import AsyncPostgresConnector
+from .security import EgressPolicy, SecretReference, SecretResolver
 
 __all__ = [
     "AsyncConnector",
@@ -31,5 +32,8 @@ __all__ = [
     "ExecutionRequest",
     "ExecutionResult",
     "ExecutionTimeout",
+    "EgressPolicy",
     "GovernedConnectorRunner",
+    "SecretReference",
+    "SecretResolver",
 ]

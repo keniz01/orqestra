@@ -11,6 +11,8 @@ from typing import Any
 
 from execution_kernel import Principal
 
+from .security import EgressPolicy, SecretReference
+
 
 _CREDENTIAL_KEY = re.compile(
     r"(?:credential|password|passwd|secret|token|api[_-]?key|private[_-]?key)",
@@ -80,6 +82,8 @@ class ConnectorBinding:
 
     identity: ConnectorIdentity
     target: str
+    secret_ref: SecretReference
+    egress_policy: EgressPolicy
 
     def __post_init__(self) -> None:
         target = _text(self.target, "target")

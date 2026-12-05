@@ -12,6 +12,8 @@ from connector_execution import (
     ConnectorBinding,
     ConnectorBindingRegistry,
     ConnectorIdentity,
+    EgressPolicy,
+    SecretReference,
 )
 from execution_kernel import (
     AuditEvent,
@@ -119,6 +121,8 @@ def governance_harness() -> GovernanceHarness:
                 ("org-1", "analytics"): ConnectorBinding(
                     ConnectorIdentity("org-1", "analytics", "warehouse-1"),
                     "server-owned-target",
+                    SecretReference("connectors/org-1/analytics"),
+                    EgressPolicy(frozenset({"server-owned-target"})),
                 )
             }
         )

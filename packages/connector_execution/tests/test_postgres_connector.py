@@ -9,6 +9,8 @@ from connector_execution import (
     CancellationToken,
     ConnectorBinding,
     ConnectorIdentity,
+    EgressPolicy,
+    SecretReference,
 )
 from connector_execution.contracts import BoundExecutionRequest, ExecutionRequest
 from execution_kernel import Principal
@@ -79,6 +81,8 @@ def test_postgres_connector_enforces_read_only_session_and_server_binding():
         ConnectorBinding(
             ConnectorIdentity("org-1", "analytics", "postgres"),
             "postgresql://server-owned",
+            SecretReference("connectors/org-1/analytics"),
+            EgressPolicy(frozenset({"postgresql://server-owned"})),
         ),
     )
 
@@ -112,6 +116,8 @@ def test_postgres_connector_rejects_non_read_query_before_connecting():
         ConnectorBinding(
             ConnectorIdentity("org-1", "analytics", "postgres"),
             "postgresql://server-owned",
+            SecretReference("connectors/org-1/analytics"),
+            EgressPolicy(frozenset({"postgresql://server-owned"})),
         ),
     )
 

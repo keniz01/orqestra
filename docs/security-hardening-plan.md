@@ -399,7 +399,8 @@ Required checks before production deployment:
 - OPA format, check, test, and bundle verification.
 - Python tests, lint, and type checking.
 - Bandit.
-- pip-audit.
+- pip-audit (enabled in the Python CI job; the supported cryptography range is
+  pinned to a vulnerability-free release line).
 - Semgrep.
 - CodeQL.
 - Secret scanning.

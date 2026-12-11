@@ -175,6 +175,7 @@ services.
 | Secret scanning | `gitleaks/gitleaks-action@v2` with full history (security-gates job `secrets`) | entire Git history |
 | Code scanning | `github/codeql-action` for Python and JavaScript/TypeScript (security-gates job `codeql`) | repository source |
 | Container scanning | Trivy against the `Dockerfile.control` image, `CRITICAL,HIGH`, unfixed ignored, `exit-code: 1` (security-gates job `container`) | control image OS and library packages |
+| OWASP ZAP baseline | `./scripts/run-zap-baseline.sh` (workflow `zap-baseline`, weekly + manual) | unauthenticated public surface of an isolated loopback deployment with generated test credentials; never staging/production |
 
 Findings policy: every enabled gate currently passes with zero recorded
 findings. Any new finding must be fixed before merge or recorded in
@@ -195,11 +196,12 @@ Negative-test inventory required by the Wave 2 handoff:
 | Immutable audit delivery | `control_api/tests/test_server.py` (delivery failure propagation, production WORM configuration required) |
 | Read-only database execution | live connector mutation rejection, shared-session parity tests, forced-RLS role acceptance |
 
-Deferred: OWASP ZAP may only run against an isolated test deployment with
-non-production credentials (Wave 2 handoff). No such deployment exists yet;
-do not enable it against staging or production. Python type checking became
-a required gate in Wave 3 (workstream C): clean on all production packages
-with tests excluded by config; enabling it for test code is future work.
+Deferred: authenticated ZAP scanning (an authenticated context against the
+isolated deployment) remains future work; the weekly baseline covers the
+unauthenticated surface only. ZAP must never target staging or production.
+Python type checking became a required gate in Wave 3 (workstream C): clean
+on all production packages with tests excluded by config; enabling it for
+test code is future work.
 
 ## Evidence required before deletion
 

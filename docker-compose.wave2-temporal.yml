@@ -29,7 +29,9 @@ services:
       POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD outside version control}
       POSTGRES_SEEDS: temporal-postgres
       DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
-      TEMPORAL_ADDRESS: 0.0.0.0:7233
+      # Use the service hostname for internal CLI/bootstrap calls. Binding to
+      # 0.0.0.0 makes the bundled CLI dial an unroutable address.
+      TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_CLI_ADDRESS: temporal:7233
     volumes:
       - ./deploy/temporal/dynamicconfig:/etc/temporal/config/dynamicconfig:ro

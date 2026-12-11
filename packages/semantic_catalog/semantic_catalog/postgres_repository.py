@@ -6,7 +6,6 @@ import json
 import math
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Protocol
 
 import psycopg
 from psycopg.rows import dict_row

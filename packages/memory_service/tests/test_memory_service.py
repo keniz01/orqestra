@@ -7,7 +7,6 @@ from memory_service import (
     InMemoryMemoryStore,
     MemoryAuthorizationError,
     MemoryClassification,
-    MemoryNotFound,
     MemoryProvenance,
     MemoryRecord,
     MemoryRetention,

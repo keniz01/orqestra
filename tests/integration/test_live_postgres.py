@@ -117,7 +117,7 @@ def test_real_postgres_connector_executes_read_only_query():
 
 
 def test_real_postgres_connector_rejects_mutation():
-    dsn = _dsn()
+    _dsn()
     target = "postgresql://127.0.0.1:55433/orqestra_test"
     principal = Principal("live-user", "org-1", frozenset({"viewer"}))
     request = ExecutionRequest(

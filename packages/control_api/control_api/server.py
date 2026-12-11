@@ -6,7 +6,6 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 from control_api import (
     AsgiGovernedReadApplication,
@@ -19,7 +18,7 @@ from control_api.audit import (
 )
 from control_api.auth_flow import OidcSessionAuth
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
-from control_api.session_auth import SessionPrincipalResolver, SessionSecurityConfiguration
+from control_api.session_auth import SessionSecurityConfiguration
 from control_api.session_store import OpaqueSessionStore
 from control_api.query_executor import PostgresQueryExecutor
 from connector_execution import Boto3SecretsManagerResolver

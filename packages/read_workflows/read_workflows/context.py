@@ -13,7 +13,6 @@ from memory_service import (
 )
 from semantic_catalog import (
     CatalogPolicy,
-    Classification,
     DataSourceMetadata,
     InMemorySemanticCatalog,
 )

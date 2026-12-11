@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Mapping
-from pathlib import Path
 
 from control_api import (
     AsgiGovernedReadApplication,
@@ -21,6 +19,14 @@ from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
 from control_api.session_auth import SessionSecurityConfiguration
 from control_api.session_store import OpaqueSessionStore
 from control_api.query_executor import PostgresQueryExecutor
+from control_api.settings import (
+    embedding_provider_from_environment,
+    is_production_environment,
+)
+from control_api.settings import (
+    read_setting as _read_setting,
+    required_setting as _required_setting,
+)
 from connector_execution import Boto3SecretsManagerResolver
 from execution_kernel import (
     ExecutionKernel,
@@ -42,11 +48,7 @@ from governed_orchestrator import (
     PostgresTaskRepository,
     PostgresWorkflowReportStore,
 )
-from memory_service import (
-    OllamaEmbeddingProvider,
-    OpenAIEmbeddingProvider,
-    PostgresMemoryStore,
-)
+from memory_service import PostgresMemoryStore
 from read_workflows import (
     AllowlistedPlanProvider,
     ContextAssembler,
@@ -103,7 +105,7 @@ def create_application() -> AsgiGovernedReadApplication:
     tenant_bindings = _tenant_bindings()
     database_id = _required_setting("ORQESTRA_DATABASE_ID", default="analytics")
     control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
-    embedding_provider = _embedding_provider()
+    embedding_provider = embedding_provider_from_environment()
     control_store = PostgresControlPlaneStore(control_database_dsn)
     audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
     control_store.set_event_sink(audit_sink.append)
@@ -253,27 +255,8 @@ def _reject_duplicate_keys(
     return result
 
 
-def _required_setting(name: str, *, default: str | None = None) -> str:
-    value = _read_setting(name)
-    if value:
-        return value
-    if default is not None:
-        return default
-    raise ValueError(f"{name} is required.")
-
-
-def _read_setting(name: str) -> str:
-    value = os.getenv(name)
-    if value is not None and value.strip():
-        return value.strip()
-    file_name = os.getenv(f"{name}_FILE")
-    if file_name:
-        return Path(file_name).read_text(encoding="utf-8").strip()
-    return ""
-
-
 def _immutable_audit_sink():
-    if _read_setting("ORQESTRA_ENVIRONMENT").lower() not in {"prod", "production"}:
+    if not is_production_environment():
         return None
     return S3ObjectLockAuditSink.from_environment(
         bucket=_required_setting("ORQESTRA_AUDIT_WORM_BUCKET"),
@@ -282,44 +265,6 @@ def _immutable_audit_sink():
         region_name=_required_setting("ORQESTRA_AUDIT_WORM_REGION", default="us-east-1"),
         retention_days=int(
             _required_setting("ORQESTRA_AUDIT_WORM_RETENTION_DAYS", default="2555")
-        ),
-    )
-
-
-def _embedding_provider():
-    provider = _required_setting("ORQESTRA_EMBEDDING_PROVIDER", default="none")
-    if provider == "none":
-        return None
-    if provider == "ollama":
-        return OllamaEmbeddingProvider(
-            endpoint=_required_setting(
-                "ORQESTRA_EMBEDDING_ENDPOINT",
-                default="http://localhost:11434/v1/embeddings",
-            ),
-            model=_required_setting(
-                "ORQESTRA_EMBEDDING_MODEL",
-                default="qwen3-embedding:4b",
-            ),
-            timeout_seconds=float(
-                _required_setting("ORQESTRA_EMBEDDING_TIMEOUT", default="30")
-            ),
-            max_input_chars=int(
-                _required_setting("ORQESTRA_EMBEDDING_MAX_INPUT_CHARS", default="12000")
-            ),
-        )
-    if provider != "openai":
-        raise ValueError("ORQESTRA_EMBEDDING_PROVIDER is not allowlisted.")
-    return OpenAIEmbeddingProvider(
-        _required_setting("ORQESTRA_EMBEDDING_API_KEY"),
-        endpoint=_required_setting(
-            "ORQESTRA_EMBEDDING_ENDPOINT",
-            default="https://api.openai.com/v1/embeddings",
-        ),
-        timeout_seconds=float(
-            _required_setting("ORQESTRA_EMBEDDING_TIMEOUT", default="10")
-        ),
-        max_input_chars=int(
-            _required_setting("ORQESTRA_EMBEDDING_MAX_INPUT_CHARS", default="12000")
         ),
     )
 

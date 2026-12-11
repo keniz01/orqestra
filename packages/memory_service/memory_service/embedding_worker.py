@@ -379,12 +379,14 @@ def _vector_literal(values: Sequence[float], dimensions: int) -> str:
 
 
 def _read_setting(name: str, *, default: str | None = None) -> str:
+    file_name = os.getenv(f"{name}_FILE")
+    if file_name:
+        value = Path(file_name).read_text(encoding="utf-8").strip()
+        if value:
+            return value
     value = os.getenv(name)
     if value and value.strip():
         return value.strip()
-    file_name = os.getenv(f"{name}_FILE")
-    if file_name:
-        return Path(file_name).read_text(encoding="utf-8").strip()
     if default is not None:
         return default
     raise ValueError(f"{name} is required")

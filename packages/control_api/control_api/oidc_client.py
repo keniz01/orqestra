@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -13,6 +12,8 @@ from urllib.parse import urlparse
 from execution_kernel import Principal
 
 from .session_store import SessionBackend
+from .settings import read_setting as _read_setting
+from .settings import required_setting as _required_setting
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,23 +250,6 @@ def _claim_value(claims: Mapping[str, Any], claim_name: str) -> Any:
         value = value[segment]
     return value
 
-
-def _required_setting(name: str) -> str:
-    value = _read_setting(name)
-    if not value:
-        raise ValueError(f"{name} is required.")
-    return value
-
-
-def _read_setting(name: str) -> str:
-    value = os.getenv(name)
-    if value is not None and value.strip():
-        return value.strip()
-    file_name = os.getenv(f"{name}_FILE")
-    if file_name:
-        with open(file_name, encoding="utf-8") as secret_file:
-            return secret_file.read().strip()
-    return ""
 
 
 def _validate_production_urls(configuration: OidcClientConfiguration) -> None:

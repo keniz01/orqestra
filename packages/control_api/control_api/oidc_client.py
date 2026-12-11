@@ -212,10 +212,10 @@ def _principal_from_claims(
     configuration: OidcClientConfiguration,
 ) -> Principal | None:
     user_id = claims.get("sub")
-    org_id = claims.get(configuration.tenant_claim)
+    org_id = _claim_value(claims, configuration.tenant_claim)
     if not all(isinstance(value, str) and value.strip() for value in (user_id, org_id)):
         return None
-    roles = claims.get("roles") or claims.get(configuration.roles_claim) or []
+    roles = claims.get("roles") or _claim_value(claims, configuration.roles_claim) or []
     if isinstance(roles, str):
         roles = [roles]
     if not isinstance(roles, (list, tuple, set, frozenset)):
@@ -236,6 +236,18 @@ def _principal_from_claims(
         roles=normalized_roles,
         attributes=attributes,
     )
+
+
+def _claim_value(claims: Mapping[str, Any], claim_name: str) -> Any:
+    """Read direct claims and providers that serialize dotted names as objects."""
+    if claim_name in claims:
+        return claims[claim_name]
+    value: Any = claims
+    for segment in claim_name.split("."):
+        if not isinstance(value, Mapping) or segment not in value:
+            return None
+        value = value[segment]
+    return value
 
 
 def _required_setting(name: str) -> str:

@@ -79,6 +79,29 @@ private to the Compose network, accepts the repository's typed `/plan` request,
 and returns one allowed capability without calling an external model. It is
 not a substitute for validating the real configured model provider.
 
+## Local Keycloak OIDC harness
+
+For a bounded, loopback-only OIDC check, use the pinned Keycloak overlay. It
+creates untracked random admin, client, and test-user passwords under
+`.local/keycloak/`, imports the `orqestra` realm, configures the
+`orqestra-api` client, and verifies discovery plus a password-grant test token
+containing the tenant and roles claims consumed by
+`packages/control_api/control_api/oidc_client.py`:
+
+```bash
+./scripts/setup-local-keycloak.sh
+```
+
+The harness listens on `127.0.0.1:8180` and is independent of the production
+Compose stack. Stop and remove it without deleting its data with:
+
+```bash
+docker compose -p orqestra-keycloak -f docker-compose.keycloak.yml down
+```
+
+Do not use the harness issuer, client, or test credentials for staging or
+production, and do not commit `.local/` or other generated secret files.
+
 ## Deploy locally
 
 The deployment script checks Docker Desktop and Compose v2, validates required

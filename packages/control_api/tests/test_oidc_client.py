@@ -8,6 +8,7 @@ from control_api.oidc_client import (
     AuthlibOidcClient,
     OidcClientConfiguration,
     OidcStateStore,
+    _principal_from_claims,
 )
 from execution_kernel import Principal
 
@@ -123,6 +124,31 @@ def test_oidc_client_rejects_replayed_or_unknown_state():
             state="unknown",
             state_store=state_store,
         )
+
+
+def test_oidc_client_accepts_dotted_claims_serialized_as_nested_objects():
+    principal = _principal_from_claims(
+        {
+            "sub": "user-1",
+            "https://app": {
+                "secure-db-access-gateway": {"org/tenant_id": "org-1"},
+                "read-only-database-explorer": {"org/roles": ["viewer"]},
+            },
+        },
+        configuration(),
+    )
+
+    assert principal == Principal(
+        user_id="user-1",
+        org_id="org-1",
+        roles=frozenset({"viewer"}),
+        attributes={
+            "https://app": {
+                "secure-db-access-gateway": {"org/tenant_id": "org-1"},
+                "read-only-database-explorer": {"org/roles": ["viewer"]},
+            }
+        },
+    )
 
 
 def _set_oidc_environment(monkeypatch, *, issuer: str, redirect_uri: str) -> None:

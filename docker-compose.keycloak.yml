@@ -1,0 +1,50 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.3@sha256:6a7217a100bd3e5de4063a27a538ef999a3c5a88c4b4ec0ffc0a642aee7b2597
+    entrypoint:
+      - /bin/sh
+      - -ec
+    command:
+      - |
+        export KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /run/secrets/keycloak_admin_password)"
+        exec /opt/keycloak/bin/kc.sh start-dev --http-port=8080 \
+          --http-management-port=9000 --health-enabled=true --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${ORQESTRA_KEYCLOAK_ADMIN_USERNAME:-admin}
+    secrets:
+      - keycloak_admin_password
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+      - ./deploy/keycloak/orqestra-realm.json:/opt/keycloak/data/import/orqestra-realm.json:ro
+    ports:
+      - "127.0.0.1:${ORQESTRA_KEYCLOAK_PORT:-8180}:8080"
+    networks:
+      - keycloak
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - /usr/bin/bash
+        - -ec
+        - exec 3<>/dev/tcp/127.0.0.1/9000
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+networks:
+  keycloak:
+    driver: bridge
+
+volumes:
+  keycloak_data:
+
+secrets:
+  keycloak_admin_password:
+    file: ${ORQESTRA_KEYCLOAK_ADMIN_PASSWORD_FILE:?Set ORQESTRA_KEYCLOAK_ADMIN_PASSWORD_FILE to a local, untracked secret file}

@@ -1,0 +1,8 @@
+{
+  "realm": "orqestra",
+  "enabled": true,
+  "sslRequired": "NONE",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true
+}

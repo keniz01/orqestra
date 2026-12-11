@@ -59,6 +59,9 @@ fi
 if [[ "$mode" == "pull" ]]; then
   : "${ORQESTRA_IMAGE_REGISTRY:?Set ORQESTRA_IMAGE_REGISTRY for --pull}"
   : "${ORQESTRA_IMAGE_TAG:?Set ORQESTRA_IMAGE_TAG for --pull}"
+  : "${ORQESTRA_POSTGRES_DIGEST:?Set ORQESTRA_POSTGRES_DIGEST for --pull}"
+  : "${ORQESTRA_CONTROL_DIGEST:?Set ORQESTRA_CONTROL_DIGEST for --pull}"
+  : "${ORQESTRA_WEB_DIGEST:?Set ORQESTRA_WEB_DIGEST for --pull}"
   compose+=( -f docker-compose.prod.yml )
 fi
 

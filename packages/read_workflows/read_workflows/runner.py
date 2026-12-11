@@ -95,7 +95,11 @@ class InMemoryReadWorkflowRunner:
                     if result.query_hash is not None
                 ),
             )
-        confidence = min(result.confidence for result in results)
+        confidence = min(
+            confidence
+            for result in results
+            if (confidence := result.confidence) is not None
+        )
         if not evidence:
             return ReadWorkflowResult(
                 state=WorkflowResultState.PARTIAL,

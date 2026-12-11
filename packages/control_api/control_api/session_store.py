@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Mapping
-from typing import Protocol
+from typing import Any, Protocol
 
 from execution_kernel import Principal
 
@@ -31,10 +31,29 @@ class SessionBackend(Protocol):
         """Return whether the backend is reachable."""
 
 
+class _RedisClient(Protocol):
+    """The redis-py surface used by RedisSessionBackend."""
+
+    def setex(self, key: str, ttl_seconds: int, value: str) -> object:
+        ...
+
+    def get(self, key: str) -> Any:
+        ...
+
+    def getdel(self, key: str) -> Any:
+        ...
+
+    def delete(self, key: str) -> object:
+        ...
+
+    def ping(self) -> object:
+        ...
+
+
 class RedisSessionBackend:
     """Production Redis backend with no process-local fallback."""
 
-    def __init__(self, client: object) -> None:
+    def __init__(self, client: _RedisClient) -> None:
         self._client = client
 
     @classmethod

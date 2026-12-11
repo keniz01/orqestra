@@ -12,6 +12,7 @@ from urllib.parse import parse_qs
 from execution_kernel import Principal
 
 from .service import GovernedReadControl, GoalRequest
+from read_workflows import ReadWorkflowReport
 from .observability import RequestMetrics, request_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -242,7 +243,7 @@ def _read_json(
     return value
 
 
-def _report_json(report: object) -> dict[str, object]:
+def _report_json(report: ReadWorkflowReport) -> dict[str, object]:
     return {
         "goal": report.goal,
         "state": report.state.value,
@@ -263,5 +264,5 @@ def _report_json(report: object) -> dict[str, object]:
     }
 
 
-def _reports_json(reports: Iterable[object]) -> list[dict[str, object]]:
+def _reports_json(reports: Iterable[ReadWorkflowReport]) -> list[dict[str, object]]:
     return [_report_json(report) for report in reports]

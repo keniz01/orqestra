@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 from dataclasses import replace
@@ -26,11 +26,11 @@ from read_workflows import (
 )
 from task_runtime import PlanStep, Task, TaskRepository, TaskStatus
 from workflow_reliability import (
-    InMemoryCancellationStore,
-    InMemoryCheckpointStore,
-    InMemoryLeaseStore,
+    CancellationStore,
     Checkpoint,
+    CheckpointStore,
     Lease,
+    LeaseStore,
     WorkflowCancelled,
 )
 from .report_store import WorkflowReportStore
@@ -66,9 +66,9 @@ class GovernedReadOrchestrator:
         self,
         *,
         tasks: TaskRepository,
-        leases: InMemoryLeaseStore,
-        checkpoints: InMemoryCheckpointStore,
-        cancellations: InMemoryCancellationStore,
+        leases: LeaseStore,
+        checkpoints: CheckpointStore,
+        cancellations: CancellationStore,
         ledger: GovernanceLedger,
         executor: GovernedCapabilityExecutor,
         runner: InMemoryReadWorkflowRunner | None = None,
@@ -160,9 +160,9 @@ class GovernedReadOrchestrator:
                     payload={"step_id": step.step_id},
                 )
                 try:
-                    result = self._executor.execute(principal, task.task_id, step)
+                    step_result = self._executor.execute(principal, task.task_id, step)
                 except PermissionError as exc:
-                    result = GovernedCapabilityResult(
+                    step_result = GovernedCapabilityResult(
                         step_id=step.step_id,
                         capability=step.capability,
                         state=CapabilityResultState.DENIED,
@@ -178,7 +178,7 @@ class GovernedReadOrchestrator:
                         payload={"step_id": step.step_id},
                     )
                 except Exception as exc:
-                    result = GovernedCapabilityResult(
+                    step_result = GovernedCapabilityResult(
                         step_id=step.step_id,
                         capability=step.capability,
                         state=CapabilityResultState.FAILED,
@@ -192,9 +192,9 @@ class GovernedReadOrchestrator:
                         capability=step.capability,
                         payload={"step_id": step.step_id},
                     )
-                if result.step_id != step.step_id or result.capability != step.capability:
+                if step_result.step_id != step.step_id or step_result.capability != step.capability:
                     raise ValueError("Executor result does not match the planned step.")
-                results.append(result)
+                results.append(step_result)
                 checkpoint = self._checkpoints.save(
                     principal.org_id,
                     task.task_id,
@@ -286,22 +286,22 @@ class GovernedReadOrchestrator:
                 self._ensure_lease(principal.org_id, lease)
                 self._cancellations.raise_if_cancelled(principal.org_id, task_id)
                 try:
-                    result = self._executor.execute(principal, task_id, step)
+                    step_result = self._executor.execute(principal, task_id, step)
                 except PermissionError:
-                    result = GovernedCapabilityResult(
+                    step_result = GovernedCapabilityResult(
                         step_id=step.step_id,
                         capability=step.capability,
                         state=CapabilityResultState.DENIED,
                     )
                 except Exception:
-                    result = GovernedCapabilityResult(
+                    step_result = GovernedCapabilityResult(
                         step_id=step.step_id,
                         capability=step.capability,
                         state=CapabilityResultState.FAILED,
                     )
-                if result.step_id != step.step_id or result.capability != step.capability:
+                if step_result.step_id != step.step_id or step_result.capability != step.capability:
                     raise ValueError("Executor result does not match the planned step.")
-                results.append(result)
+                results.append(step_result)
                 checkpoint = self._checkpoints.save(
                     principal.org_id,
                     task_id,
@@ -372,24 +372,40 @@ class GovernedReadOrchestrator:
 
     @staticmethod
     def _deserialize_result(raw: dict[str, object]) -> GovernedCapabilityResult:
-        return GovernedCapabilityResult(
-            step_id=str(raw["step_id"]),
-            capability=str(raw["capability"]),
-            state=CapabilityResultState(str(raw["state"])),
-            value=raw.get("value"),
-            confidence=raw.get("confidence"),
-            query_hash=raw.get("query_hash"),
-            evidence=tuple(
+        raw_evidence = raw.get("evidence", [])
+        if not isinstance(raw_evidence, list):
+            raise ValueError("Serialized evidence must be a list.")
+        evidence = []
+        for item in raw_evidence:
+            if not isinstance(item, Mapping):
+                raise ValueError("Serialized evidence entries must be objects.")
+            metadata = item.get("metadata", {})
+            evidence.append(
                 Evidence(
                     source=str(item["source"]),
                     reference=str(item["reference"]),
                     capability=str(item["capability"]),
                     observed_at=datetime.fromisoformat(str(item["observed_at"])),
-                    metadata=item.get("metadata", {}),
+                    metadata=dict(metadata) if isinstance(metadata, Mapping) else {},
                     query_hash=item.get("query_hash"),
                 )
-                for item in raw.get("evidence", [])
+            )
+        confidence_value = raw.get("confidence")
+        if confidence_value is not None and not isinstance(confidence_value, (int, float)):
+            raise ValueError("Serialized confidence must be a number.")
+        query_hash_value = raw.get("query_hash")
+        if query_hash_value is not None and not isinstance(query_hash_value, str):
+            raise ValueError("Serialized query_hash must be a string.")
+        return GovernedCapabilityResult(
+            step_id=str(raw["step_id"]),
+            capability=str(raw["capability"]),
+            state=CapabilityResultState(str(raw["state"])),
+            value=raw.get("value"),
+            confidence=(
+                float(confidence_value) if confidence_value is not None else None
             ),
+            query_hash=query_hash_value,
+            evidence=tuple(evidence),
         )
 
     def _review(

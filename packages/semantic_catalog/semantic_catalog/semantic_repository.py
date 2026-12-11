@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 from execution_kernel import Principal
 
@@ -44,7 +44,7 @@ class SemanticFactRepository(Protocol):
 
 def _fact_json(value: object) -> str:
     if isinstance(value, SemanticEntity):
-        data = {
+        data: dict[str, Any] = {
             "tenant_id": value.tenant_id,
             "entity_id": value.entity_id,
             "name": value.name,
@@ -239,7 +239,7 @@ class SQLiteSemanticFacts:
         )
 
 
-def _common(data: dict[str, object]) -> dict[str, object]:
+def _common(data: dict[str, Any]) -> dict[str, Any]:
     provenance = data.get("provenance")
     freshness = data.get("freshness")
     return {

@@ -58,6 +58,7 @@ from read_workflows import (
     KernelReadRequest,
     ModelReadWorkflowPlanner,
     ReferenceTypedPlanGenerator,
+    TypedPlanGenerator,
 )
 from semantic_catalog import PostgresSemanticCatalog
 
@@ -146,7 +147,7 @@ def create_application() -> AsgiGovernedReadApplication:
         }
     )
     if provider_name == "reference":
-        generators = {"reference-v1": ReferenceTypedPlanGenerator()}
+        generators: dict[str, TypedPlanGenerator] = {"reference-v1": ReferenceTypedPlanGenerator()}
     elif provider_name == "http":
         generators = {
             model: HttpTypedPlanGenerator(

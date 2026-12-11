@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from typing import Any, TypeVar
+from typing import Any, Protocol, TypeVar
 from uuid import uuid4
 
 from .contracts import (
@@ -19,6 +19,67 @@ from .contracts import (
 )
 
 T = TypeVar("T")
+
+
+class LeaseStore(Protocol):
+    """Lease surface consumed by the governed orchestrator."""
+
+    def get(
+        self,
+        org_id: str,
+        workflow_id: str,
+        *,
+        now: datetime | None = None,
+    ) -> Lease | None:
+        ...
+
+    def acquire(
+        self,
+        org_id: str,
+        workflow_id: str,
+        owner_id: str,
+        ttl: timedelta,
+        *,
+        now: datetime | None = None,
+    ) -> Lease:
+        ...
+
+    def release(
+        self,
+        org_id: str,
+        workflow_id: str,
+        lease_id: str,
+        owner_id: str,
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        ...
+
+
+class CheckpointStore(Protocol):
+    """Checkpoint surface consumed by the governed orchestrator."""
+
+    def latest(self, org_id: str, workflow_id: str) -> Checkpoint | None:
+        ...
+
+    def save(
+        self,
+        org_id: str,
+        workflow_id: str,
+        state: Mapping[str, Any],
+        *,
+        expected_version: int = 0,
+        checkpoint_id: str | None = None,
+        now: datetime | None = None,
+    ) -> Checkpoint:
+        ...
+
+
+class CancellationStore(Protocol):
+    """Cancellation surface consumed by the governed orchestrator."""
+
+    def raise_if_cancelled(self, org_id: str, workflow_id: str) -> None:
+        ...
 
 
 class LeaseNotFound(LookupError):

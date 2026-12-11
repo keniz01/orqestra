@@ -53,7 +53,17 @@ def _vector_literal(values: Sequence[float], dimensions: int = 1536) -> str:
 
 def _record_from_row(row: dict[str, object]) -> MemoryRecord:
     expires_at = row["expires_at"]
+    if expires_at is not None and not isinstance(expires_at, datetime):
+        raise ValueError("Memory record expires_at must be a datetime.")
     created_at = row["created_at"]
+    if not isinstance(created_at, datetime):
+        raise ValueError("Memory record created_at must be a datetime.")
+    owner_user_id = row["owner_user_id"]
+    if owner_user_id is not None and not isinstance(owner_user_id, str):
+        raise ValueError("Memory record owner_user_id must be a string.")
+    metadata = row["metadata_json"]
+    if not isinstance(metadata, dict):
+        raise ValueError("Memory record metadata_json must be an object.")
     return MemoryRecord(
         org_id=str(row["org_id"]),
         scope=MemoryScope(str(row["scope"])),
@@ -70,8 +80,8 @@ def _record_from_row(row: dict[str, object]) -> MemoryRecord:
             recorded_by=str(row["provenance_recorded_by"]),
             reason=str(row["provenance_reason"]),
         ),
-        owner_user_id=row["owner_user_id"],
-        metadata=row["metadata_json"],
+        owner_user_id=owner_user_id,
+        metadata=metadata,
         memory_id=str(row["memory_id"]),
         created_at=created_at,
     )

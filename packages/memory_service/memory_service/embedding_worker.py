@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import psycopg
 from psycopg.rows import dict_row
@@ -129,7 +129,7 @@ class EmbeddingJobWorker:
     def _claim(
         self,
         org_id: str,
-    ) -> tuple[dict[str, object] | None, tuple[dict[str, object], ...]]:
+    ) -> tuple[dict[str, Any] | None, tuple[dict[str, Any], ...]]:
         now = self._clock()
         stale_before = now - self._stale_after
         with self._connect() as connection:
@@ -181,7 +181,7 @@ class EmbeddingJobWorker:
             tuple(dict(stale_row) for stale_row in stale_rows),
         )
 
-    def _source_text(self, job: dict[str, object]) -> str:
+    def _source_text(self, job: dict[str, Any]) -> str:
         org_id = str(job["org_id"])
         with self._connect() as connection:
             set_tenant_context(connection, org_id)
@@ -210,7 +210,7 @@ class EmbeddingJobWorker:
             raise LookupError("embedding source record was not found")
         return str(row["content"] if job["object_type"] == "memory" else row["text"])
 
-    def _complete(self, job: dict[str, object], vector: str) -> None:
+    def _complete(self, job: dict[str, Any], vector: str) -> None:
         now = self._clock()
         org_id = str(job["org_id"])
         with self._connect() as connection:
@@ -276,7 +276,7 @@ class EmbeddingJobWorker:
             if completed != 1:
                 raise RuntimeError("embedding job is no longer owned by this worker")
 
-    def _fail(self, job: dict[str, object], *, terminal: bool, error_code: str) -> None:
+    def _fail(self, job: dict[str, Any], *, terminal: bool, error_code: str) -> None:
         now = self._clock()
         status = "failed" if terminal else "pending"
         with self._connect() as connection:
@@ -316,7 +316,7 @@ class EmbeddingJobWorker:
                     (job["org_id"], job["object_id"], status),
                 )
 
-    def _mark_source_failed(self, job: dict[str, object]) -> None:
+    def _mark_source_failed(self, job: dict[str, Any]) -> None:
         with self._connect() as connection:
             set_tenant_context(connection, str(job["org_id"]))
             if job["object_type"] == "memory":
@@ -341,7 +341,7 @@ class EmbeddingJobWorker:
 
     def _emit(
         self,
-        job: dict[str, object],
+        job: dict[str, Any],
         event_type: str,
         decision: str,
         **payload: object,
@@ -381,12 +381,12 @@ def _vector_literal(values: Sequence[float], dimensions: int) -> str:
 def _read_setting(name: str, *, default: str | None = None) -> str:
     file_name = os.getenv(f"{name}_FILE")
     if file_name:
-        value = Path(file_name).read_text(encoding="utf-8").strip()
-        if value:
-            return value
-    value = os.getenv(name)
-    if value and value.strip():
-        return value.strip()
+        file_value = Path(file_name).read_text(encoding="utf-8").strip()
+        if file_value:
+            return file_value
+    env_value = os.getenv(name)
+    if env_value and env_value.strip():
+        return env_value.strip()
     if default is not None:
         return default
     raise ValueError(f"{name} is required")
@@ -409,7 +409,7 @@ def main() -> None:
         raise ValueError("ORQESTRA_EMBEDDING_ORG_IDS must contain an organization")
     provider_name = _read_setting("ORQESTRA_EMBEDDING_PROVIDER", default="none")
     if provider_name == "ollama":
-        provider = OllamaEmbeddingProvider(
+        provider: EmbeddingProvider = OllamaEmbeddingProvider(
             endpoint=_read_setting(
                 "ORQESTRA_EMBEDDING_ENDPOINT",
                 default="http://localhost:11434/v1/embeddings",

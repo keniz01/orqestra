@@ -34,6 +34,12 @@ def _timestamp(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
 
+def _require_decided_at(request: ApprovalRequest) -> datetime:
+    if request.decided_at is None:
+        raise ValueError("Decided approval is missing decided_at.")
+    return request.decided_at
+
+
 def _datetime(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
@@ -170,7 +176,7 @@ class SQLiteApprovalRepository:
                         expired.status.value,
                         expired.approver_id,
                         expired.version,
-                        _timestamp(expired.decided_at),
+                        _timestamp(_require_decided_at(expired)),
                         approval_id,
                         request.version,
                     ),
@@ -224,7 +230,7 @@ class SQLiteApprovalRepository:
                     updated.status.value,
                     updated.approver_id,
                     updated.version,
-                    _timestamp(updated.decided_at),
+                    _timestamp(_require_decided_at(updated)),
                     approval_id,
                     expected_version,
                     ApprovalStatus.PENDING.value,

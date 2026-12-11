@@ -11,7 +11,9 @@ from .contracts import (
 )
 from .export import WorkflowExportValidationError, export_legacy_workflow_state
 from .store import (
+    CancellationStore,
     CheckpointConflict,
+    CheckpointStore,
     CheckpointNotFound,
     IdempotencyConflict,
     InMemoryCancellationStore,
@@ -19,6 +21,7 @@ from .store import (
     InMemoryIdempotencyStore,
     InMemoryLeaseStore,
     LeaseConflict,
+    LeaseStore,
     LeaseNotFound,
     LeaseOwnershipError,
     WorkflowCancelled,
@@ -26,7 +29,9 @@ from .store import (
 )
 __all__ = [
     "Cancellation",
+    "CancellationStore",
     "Checkpoint",
+    "CheckpointStore",
     "CheckpointConflict",
     "CheckpointNotFound",
     "IdempotencyConflict",
@@ -40,6 +45,7 @@ __all__ = [
     "LeaseNotFound",
     "LeaseOwnershipError",
     "LeaseStatus",
+    "LeaseStore",
     "ReliabilityError",
     "RetryPolicy",
     "WorkflowCancelled",

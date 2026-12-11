@@ -17,6 +17,7 @@ from execution_kernel import (
     TenantBinding,
     TenantBindingRegistry,
     SqlValidationError,
+    set_tenant_context,
     validate_read_query,
 )
 from tests.policy_fixtures import StaticPolicyEvaluator
@@ -85,6 +86,27 @@ def test_tenant_binding_rejects_target_outside_egress_policy():
             allowed_hosts=frozenset({"db.example.test"}),
             allowed_ports=frozenset({5432}),
         )
+
+
+def test_set_tenant_context_sets_scope_once_and_rejects_blank_org():
+    class RecordingConnection:
+        def __init__(self) -> None:
+            self.calls = []
+
+        def execute(self, sql, params=None):
+            self.calls.append((sql, params))
+
+    connection = RecordingConnection()
+    set_tenant_context(connection, "org-1")
+    assert connection.calls == [
+        ("SELECT set_config('app.org_id', %s, true)", ("org-1",))
+    ]
+
+    with pytest.raises(ValueError, match="org_id"):
+        set_tenant_context(connection, "   ")
+    with pytest.raises(ValueError, match="org_id"):
+        set_tenant_context(connection, None)
+    assert len(connection.calls) == 1
 
 
 def make_kernel(audit_events, executor=None):

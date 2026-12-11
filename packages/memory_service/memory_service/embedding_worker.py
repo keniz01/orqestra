@@ -13,6 +13,7 @@ from typing import Protocol
 import psycopg
 from psycopg.rows import dict_row
 
+from execution_kernel import set_tenant_context
 from governance import GovernanceEvent
 
 
@@ -67,13 +68,6 @@ class EmbeddingJobWorker:
 
     def _connect(self):
         return psycopg.connect(self._dsn, row_factory=dict_row)
-
-    @staticmethod
-    def _set_tenant(connection, org_id: str) -> None:
-        connection.execute(
-            "SELECT set_config('app.org_id', %s, true)",
-            (org_id,),
-        )
 
     def process_once(self, org_id: str) -> bool:
         """Process one job for ``org_id``; return whether a job was found."""
@@ -139,7 +133,7 @@ class EmbeddingJobWorker:
         now = self._clock()
         stale_before = now - self._stale_after
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             stale_rows = connection.execute(
                 """
                 UPDATE embedding_jobs
@@ -190,7 +184,7 @@ class EmbeddingJobWorker:
     def _source_text(self, job: dict[str, object]) -> str:
         org_id = str(job["org_id"])
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             if job["object_type"] == "memory":
                 row = connection.execute(
                     """
@@ -220,7 +214,7 @@ class EmbeddingJobWorker:
         now = self._clock()
         org_id = str(job["org_id"])
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             claimed = connection.execute(
                 """
                 SELECT job_id
@@ -286,7 +280,7 @@ class EmbeddingJobWorker:
         now = self._clock()
         status = "failed" if terminal else "pending"
         with self._connect() as connection:
-            self._set_tenant(connection, str(job["org_id"]))
+            set_tenant_context(connection, str(job["org_id"]))
             connection.execute(
                 """
                 UPDATE embedding_jobs
@@ -324,7 +318,7 @@ class EmbeddingJobWorker:
 
     def _mark_source_failed(self, job: dict[str, object]) -> None:
         with self._connect() as connection:
-            self._set_tenant(connection, str(job["org_id"]))
+            set_tenant_context(connection, str(job["org_id"]))
             if job["object_type"] == "memory":
                 connection.execute(
                     """

@@ -15,7 +15,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from execution_kernel import Principal
+from execution_kernel import Principal, set_tenant_context
 from governance import GovernanceEvent, LedgerConflict
 from read_workflows import (
     CritiqueState,
@@ -170,13 +170,6 @@ class PostgresControlPlaneStore:
     def _connect(self):
         return psycopg.connect(self._dsn, row_factory=dict_row)
 
-    @staticmethod
-    def _set_tenant(connection, org_id: str) -> None:
-        connection.execute(
-            "SELECT set_config('app.org_id', %s, true)",
-            (org_id,),
-        )
-
     def _initialize(self, migration_path: Path) -> None:
         migration = migration_path.read_text(encoding="utf-8")
         with self._connect() as connection:
@@ -206,7 +199,7 @@ class PostgresControlPlaneStore:
             steps=tuple(steps),
         )
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             connection.execute(
                 """
                 INSERT INTO control_tasks
@@ -241,7 +234,7 @@ class PostgresControlPlaneStore:
 
     def get_task(self, principal: Principal, task_id: str) -> Task:
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             row = connection.execute(
                 "SELECT * FROM control_tasks WHERE task_id = %s",
                 (task_id,),
@@ -270,7 +263,7 @@ class PostgresControlPlaneStore:
             )
         updated = current.with_status(target)
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             result = connection.execute(
                 """
                 UPDATE control_tasks
@@ -315,7 +308,7 @@ class PostgresControlPlaneStore:
         _text("workflow_id", workflow_id)
         current = now or datetime.now(timezone.utc)
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             row = connection.execute(
                 "SELECT * FROM workflow_leases WHERE org_id = %s AND workflow_id = %s",
                 (org_id, workflow_id),
@@ -356,7 +349,7 @@ class PostgresControlPlaneStore:
         )
         try:
             with self._connect() as connection:
-                self._set_tenant(connection, org_id)
+                set_tenant_context(connection, org_id)
                 connection.execute(
                     "DELETE FROM workflow_leases "
                     "WHERE org_id = %s AND workflow_id = %s AND expires_at <= %s",
@@ -403,7 +396,7 @@ class PostgresControlPlaneStore:
             version=lease.version + 1,
         )
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             result = connection.execute(
                 """
                 UPDATE workflow_leases
@@ -442,7 +435,7 @@ class PostgresControlPlaneStore:
             now or datetime.now(timezone.utc),
         )
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             connection.execute(
                 "DELETE FROM workflow_leases WHERE org_id = %s AND workflow_id = %s",
                 (org_id, workflow_id),
@@ -466,7 +459,7 @@ class PostgresControlPlaneStore:
     def get_idempotency(self, org_id: str, key: str) -> IdempotencyRecord | None:
         _text("key", key)
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             row = connection.execute(
                 "SELECT * FROM workflow_idempotency WHERE org_id = %s AND key = %s",
                 (org_id, key),
@@ -498,7 +491,7 @@ class PostgresControlPlaneStore:
         record = IdempotencyRecord(key=key, request_hash=request_hash, response=response)
         try:
             with self._connect() as connection:
-                self._set_tenant(connection, org_id)
+                set_tenant_context(connection, org_id)
                 connection.execute(
                     """
                     INSERT INTO workflow_idempotency
@@ -539,7 +532,7 @@ class PostgresControlPlaneStore:
         )
         try:
             with self._connect() as connection:
-                self._set_tenant(connection, org_id)
+                set_tenant_context(connection, org_id)
                 connection.execute(
                     """
                     INSERT INTO workflow_cancellations
@@ -561,7 +554,7 @@ class PostgresControlPlaneStore:
     def get_cancellation(self, org_id: str, workflow_id: str) -> Cancellation | None:
         _text("workflow_id", workflow_id)
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             row = connection.execute(
                 "SELECT * FROM workflow_cancellations "
                 "WHERE org_id = %s AND workflow_id = %s",
@@ -583,7 +576,7 @@ class PostgresControlPlaneStore:
     def latest(self, org_id: str, workflow_id: str) -> Checkpoint | None:
         _text("workflow_id", workflow_id)
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             row = connection.execute(
                 """
                 SELECT * FROM workflow_checkpoints
@@ -617,7 +610,7 @@ class PostgresControlPlaneStore:
         )
         try:
             with self._connect() as connection:
-                self._set_tenant(connection, org_id)
+                set_tenant_context(connection, org_id)
                 connection.execute(
                     """
                     INSERT INTO workflow_checkpoints
@@ -645,7 +638,7 @@ class PostgresControlPlaneStore:
     ) -> Checkpoint:
         _text("workflow_id", workflow_id)
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             if version is None:
                 row = connection.execute(
                     """
@@ -670,7 +663,7 @@ class PostgresControlPlaneStore:
     def append(self, event: GovernanceEvent) -> None:
         try:
             with self._connect() as connection:
-                self._set_tenant(connection, event.org_id)
+                set_tenant_context(connection, event.org_id)
                 connection.execute(
                     "SELECT pg_advisory_xact_lock(hashtext(%s))",
                     (f"orqestra:audit:{event.org_id}",),
@@ -712,7 +705,7 @@ class PostgresControlPlaneStore:
                 )
         except psycopg.errors.UniqueViolation:
             with self._connect() as connection:
-                self._set_tenant(connection, event.org_id)
+                set_tenant_context(connection, event.org_id)
                 row = connection.execute(
                     "SELECT * FROM governance_events WHERE event_id = %s",
                     (event.event_id,),
@@ -724,7 +717,7 @@ class PostgresControlPlaneStore:
         """Raise when a tenant's persisted audit chain is broken or tampered with."""
 
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             rows = connection.execute(
                 """
                 SELECT * FROM governance_events
@@ -762,13 +755,13 @@ class PostgresControlPlaneStore:
             params.append(task_id)
         query += " ORDER BY sequence"
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             rows = connection.execute(query, tuple(params)).fetchall()
         return tuple(_event_from_row(row) for row in rows)
 
     def save_report(self, org_id: str, report: ReadWorkflowReport) -> None:
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             connection.execute(
                 """
                 INSERT INTO workflow_reports (org_id, trace_id, report_json)
@@ -780,7 +773,7 @@ class PostgresControlPlaneStore:
 
     def get_report(self, org_id: str, trace_id: str) -> ReadWorkflowReport | None:
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             row = connection.execute(
                 """
                 SELECT report_json FROM workflow_reports
@@ -796,7 +789,7 @@ class PostgresControlPlaneStore:
         if limit < 1:
             raise ValueError("limit must be positive")
         with self._connect() as connection:
-            self._set_tenant(connection, org_id)
+            set_tenant_context(connection, org_id)
             rows = connection.execute(
                 """
                 SELECT report_json FROM workflow_reports

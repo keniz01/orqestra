@@ -82,3 +82,30 @@ class InMemoryMemoryStore:
         ]
         records.sort(key=lambda record: record.created_at, reverse=True)
         return tuple(records[:limit])
+
+    def delete(self, principal: Principal, memory_id: str, *, scope_id: str) -> None:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
+        record = self._records.get(memory_id)
+        if record is None:
+            raise MemoryNotFound("Memory record was not found.")
+        if record.scope_id != scope_id:
+            raise MemoryAuthorizationError("Memory record is not available in this scope.")
+        if not self._authorizer.can_write(principal, record):
+            raise MemoryAuthorizationError("Memory delete is not authorized.")
+        del self._records[memory_id]
+
+    def purge_expired(self, principal: Principal, *, scope_id: str) -> int:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
+        now = datetime.now(timezone.utc)
+        doomed = [
+            memory_id
+            for memory_id, record in self._records.items()
+            if record.scope_id == scope_id
+            and not record.retention.is_active(now)
+            and self._authorizer.can_write(principal, record)
+        ]
+        for memory_id in doomed:
+            del self._records[memory_id]
+        return len(doomed)

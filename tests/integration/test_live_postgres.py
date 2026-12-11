@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
@@ -768,6 +768,64 @@ def test_postgres_memory_store_persists_and_retrieves_vectors():
         scope_id="org-memory",
     )
     assert similar == (record,)
+
+
+def test_postgres_memory_lifecycle_is_tenant_scoped():
+    dsn = _dsn()
+    store = PostgresMemoryStore(dsn)
+    principal = Principal("lifecycle-user", "org-lifecycle")
+    other_principal = Principal("other-user", "org-lifecycle-other")
+    now = datetime.now(timezone.utc)
+
+    def make(memory_id: str, org_id: str, *, expires_at: datetime | None = None):
+        retention = (
+            MemoryRetention(RetentionClass.EPHEMERAL, expires_at=expires_at)
+            if expires_at is not None
+            else MemoryRetention(RetentionClass.STANDARD)
+        )
+        return MemoryRecord(
+            org_id=org_id,
+            scope=MemoryScope.TENANT,
+            scope_id=org_id,
+            content="lifecycle memory",
+            classification=MemoryClassification.INTERNAL,
+            retention=retention,
+            provenance=MemoryProvenance("test", memory_id, "test", "integration"),
+            memory_id=memory_id,
+            created_at=now,
+        )
+
+    past = now - timedelta(days=1)
+    store.write(
+        principal,
+        make("lifecycle-expired", "org-lifecycle", expires_at=past),
+    )
+    active = make("lifecycle-active", "org-lifecycle")
+    store.write(principal, active)
+    store.write(
+        other_principal,
+        make("lifecycle-other-expired", "org-lifecycle-other", expires_at=past),
+    )
+
+    assert store.purge_expired(other_principal, scope_id="org-lifecycle") == 0
+    with pytest.raises(MemoryNotFound):
+        store.delete(other_principal, "lifecycle-active", scope_id="org-lifecycle")
+
+    assert store.purge_expired(principal, scope_id="org-lifecycle") == 1
+    assert (
+        store.get(principal, "lifecycle-active", scope_id="org-lifecycle") == active
+    )
+    assert store.purge_expired(principal, scope_id="org-lifecycle") == 0
+
+    store.delete(principal, "lifecycle-active", scope_id="org-lifecycle")
+    with pytest.raises(MemoryNotFound):
+        store.get(principal, "lifecycle-active", scope_id="org-lifecycle")
+    with pytest.raises(MemoryNotFound):
+        store.delete(principal, "lifecycle-active", scope_id="org-lifecycle")
+
+    assert (
+        store.purge_expired(other_principal, scope_id="org-lifecycle-other") == 1
+    )
 
 
 def test_postgres_catalog_and_embedding_index_are_tenant_scoped():

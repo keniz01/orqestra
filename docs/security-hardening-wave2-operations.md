@@ -65,7 +65,10 @@ values in GitHub:
 6. **Temporal:** provision the production namespace, worker identity, TLS/auth
    policy, persistence/backup policy, and a test workflow. Record retry,
    timeout, cancellation, replay, idempotency, rollback, and historical
-   ownership results before removing legacy workflow tables.
+   ownership results before removing legacy workflow tables. Repository
+   contracts and time-skipping tests are implemented in
+   `packages/temporal_workflows/` (see `docs/temporal-migration-design.md`);
+   the provisioned-namespace evidence and caller cutover remain.
 7. **Presidio/OpenMetadata:** provision OpenMetadata's external PostgreSQL and
    ingestion endpoints. Local Compose provides OpenSearch; production should
    use an authenticated, TLS-protected OpenSearch/Elasticsearch service.
@@ -187,6 +190,7 @@ Negative-test inventory required by the Wave 2 handoff:
 | OPA failures | `execution_kernel/tests/test_policy_service.py` (timeout, unavailable, malformed, tenant mismatch all fail closed), `execution_kernel/tests/test_opa_policy_service.py` |
 | Connector boundaries | `connector_execution/tests/` (egress denial before secret resolution, sanitized secret errors, unsupported credential fields, mutation rejection), `tests/integration/test_query_pipeline_parity.py` |
 | Governance submission and lifecycle | `governance/tests/test_submission.py` (redact-before-send, cross-tenant denial before I/O, sanitized failure categories, audit coverage), `memory_service/tests/test_lifecycle.py` (tenant/ownership-scoped delete and purge, identifier-only audit events), live `test_postgres_memory_lifecycle_is_tenant_scoped` |
+| Temporal workflow reliability | `temporal_workflows/tests/test_workflow.py` (bounded retries, lost-response idempotency, cancellation/exhausted-retry terminal audit events), `temporal_workflows/tests/test_contracts.py` (tenant-scoped workflow IDs, shadow verification) |
 | Immutable audit delivery | `control_api/tests/test_server.py` (delivery failure propagation, production WORM configuration required) |
 | Read-only database execution | live connector mutation rejection, shared-session parity tests, forced-RLS role acceptance |
 

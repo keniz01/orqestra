@@ -64,7 +64,12 @@ class Boto3SecretsManagerResolver:
         if payload is None:
             binary = response.get("SecretBinary")
             if isinstance(binary, bytes):
-                payload = binary.decode("utf-8")
+                try:
+                    payload = binary.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise SecretsManagerUnavailableError(
+                        "Connector secret is not valid UTF-8."
+                    ) from exc
         if not isinstance(payload, str):
             raise SecretsManagerUnavailableError(
                 "Connector secret has no supported value."

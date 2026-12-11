@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import secrets
 from collections.abc import Mapping
 from typing import Protocol
 
 from execution_kernel import Principal
+
+from .settings import read_setting
 
 
 class SessionBackend(Protocol):
@@ -39,7 +40,7 @@ class RedisSessionBackend:
     @classmethod
     def from_environment(cls) -> RedisSessionBackend:
         url = _required_setting("ORQESTRA_SESSION_REDIS_URL")
-        password = _read_setting("ORQESTRA_SESSION_REDIS_PASSWORD")
+        password = read_setting("ORQESTRA_SESSION_REDIS_PASSWORD")
         try:
             import redis
         except ImportError as exc:
@@ -48,10 +49,10 @@ class RedisSessionBackend:
         options: dict[str, object] = {
             "decode_responses": True,
             "socket_connect_timeout": float(
-                _read_setting("ORQESTRA_SESSION_REDIS_CONNECT_TIMEOUT") or "2"
+                read_setting("ORQESTRA_SESSION_REDIS_CONNECT_TIMEOUT") or "2"
             ),
             "socket_timeout": float(
-                _read_setting("ORQESTRA_SESSION_REDIS_TIMEOUT") or "2"
+                read_setting("ORQESTRA_SESSION_REDIS_TIMEOUT") or "2"
             ),
         }
         if password:
@@ -98,7 +99,7 @@ class OpaqueSessionStore:
     @classmethod
     def from_environment(cls) -> OpaqueSessionStore:
         backend = RedisSessionBackend.from_environment()
-        ttl_seconds = int(_read_setting("ORQESTRA_SESSION_TTL_SECONDS") or "3600")
+        ttl_seconds = int(read_setting("ORQESTRA_SESSION_TTL_SECONDS") or "3600")
         return cls(backend, ttl_seconds=ttl_seconds)
 
     def create(
@@ -158,18 +159,8 @@ class OpaqueSessionStore:
 
 
 def _required_setting(name: str) -> str:
-    value = _read_setting(name)
+    value = read_setting(name)
     if not value:
         raise RuntimeError(f"{name} is required for server-side sessions.")
     return value
 
-
-def _read_setting(name: str) -> str:
-    value = os.getenv(name)
-    if value is not None and value.strip():
-        return value.strip()
-    file_name = os.getenv(f"{name}_FILE")
-    if file_name:
-        with open(file_name, encoding="utf-8") as secret_file:
-            return secret_file.read().strip()
-    return ""

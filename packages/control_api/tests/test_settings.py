@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import pytest
+
+from control_api.settings import (
+    embedding_provider_from_environment,
+    is_production_environment,
+    read_setting,
+    required_setting,
+)
+from memory_service import OllamaEmbeddingProvider
+
+
+def test_secret_file_value_beats_environment(monkeypatch, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("from-file\n", encoding="utf-8")
+    monkeypatch.setenv("ORQESTRA_EXAMPLE", "from-env")
+    monkeypatch.setenv("ORQESTRA_EXAMPLE_FILE", str(secret))
+
+    assert read_setting("ORQESTRA_EXAMPLE") == "from-file"
+
+
+def test_environment_is_the_fallback_without_a_secret_file(monkeypatch):
+    monkeypatch.delenv("ORQESTRA_EXAMPLE_FILE", raising=False)
+    monkeypatch.setenv("ORQESTRA_EXAMPLE", "from-env")
+
+    assert read_setting("ORQESTRA_EXAMPLE") == "from-env"
+
+
+def test_empty_secret_file_falls_through_to_environment(monkeypatch, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("  \n", encoding="utf-8")
+    monkeypatch.setenv("ORQESTRA_EXAMPLE", "from-env")
+    monkeypatch.setenv("ORQESTRA_EXAMPLE_FILE", str(secret))
+
+    assert read_setting("ORQESTRA_EXAMPLE") == "from-env"
+
+
+def test_missing_secret_file_fails_closed(monkeypatch, tmp_path):
+    monkeypatch.setenv("ORQESTRA_EXAMPLE", "from-env")
+    monkeypatch.setenv("ORQESTRA_EXAMPLE_FILE", str(tmp_path / "missing.txt"))
+
+    with pytest.raises(FileNotFoundError):
+        read_setting("ORQESTRA_EXAMPLE")
+
+
+def test_unset_setting_reads_empty_and_required_setting_raises(monkeypatch):
+    monkeypatch.delenv("ORQESTRA_EXAMPLE", raising=False)
+    monkeypatch.delenv("ORQESTRA_EXAMPLE_FILE", raising=False)
+
+    assert read_setting("ORQESTRA_EXAMPLE") == ""
+    assert required_setting("ORQESTRA_EXAMPLE", default="fallback") == "fallback"
+    with pytest.raises(ValueError, match="ORQESTRA_EXAMPLE is required"):
+        required_setting("ORQESTRA_EXAMPLE")
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected"),
+    [
+        ("production", True),
+        ("prod", True),
+        ("PRODUCTION", True),
+        ("staging", False),
+        ("", False),
+    ],
+)
+def test_is_production_environment(monkeypatch, environment: str, expected: bool):
+    monkeypatch.delenv("ORQESTRA_ENVIRONMENT_FILE", raising=False)
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", environment)
+
+    assert is_production_environment() is expected
+
+
+def test_embedding_provider_is_optional_outside_production(monkeypatch):
+    monkeypatch.delenv("ORQESTRA_EMBEDDING_PROVIDER", raising=False)
+    monkeypatch.delenv("ORQESTRA_EMBEDDING_PROVIDER_FILE", raising=False)
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "staging")
+
+    assert embedding_provider_from_environment() is None
+
+
+def test_production_requires_an_embedding_provider(monkeypatch):
+    monkeypatch.delenv("ORQESTRA_EMBEDDING_PROVIDER", raising=False)
+    monkeypatch.delenv("ORQESTRA_EMBEDDING_PROVIDER_FILE", raising=False)
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "production")
+
+    with pytest.raises(ValueError, match="required in production"):
+        embedding_provider_from_environment()
+
+
+def test_production_embedding_provider_constructs_from_settings(monkeypatch):
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "production")
+    monkeypatch.setenv("ORQESTRA_EMBEDDING_PROVIDER", "ollama")
+    monkeypatch.delenv("ORQESTRA_EMBEDDING_PROVIDER_FILE", raising=False)
+
+    provider = embedding_provider_from_environment()
+
+    assert isinstance(provider, OllamaEmbeddingProvider)
+
+
+def test_unknown_embedding_provider_is_rejected(monkeypatch):
+    monkeypatch.setenv("ORQESTRA_EMBEDDING_PROVIDER", "carrier-pigeon")
+    monkeypatch.delenv("ORQESTRA_EMBEDDING_PROVIDER_FILE", raising=False)
+
+    with pytest.raises(ValueError, match="not allowlisted"):
+        embedding_provider_from_environment()

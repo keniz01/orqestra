@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -12,6 +11,7 @@ from urllib.parse import urlsplit
 from execution_kernel import Principal
 
 from .session_store import OpaqueSessionStore
+from .settings import read_setting as _read_setting
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +220,3 @@ def _parse_bool(value: str) -> bool:
         return False
     raise ValueError("ORQESTRA_SESSION_COOKIE_SECURE must be boolean.")
 
-
-def _read_setting(name: str) -> str:
-    value = os.getenv(name)
-    return value.strip() if value else ""

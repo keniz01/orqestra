@@ -149,11 +149,17 @@ building locally:
 docker login ghcr.io
 export ORQESTRA_IMAGE_REGISTRY=ghcr.io/keniz01/orqestra
 export ORQESTRA_IMAGE_TAG=v0.1.0
+export ORQESTRA_POSTGRES_DIGEST=sha256:<digest-of-postgres-v0.1.0>
+export ORQESTRA_CONTROL_DIGEST=sha256:<digest-of-control-v0.1.0>
+export ORQESTRA_WEB_DIGEST=sha256:<digest-of-web-v0.1.0>
 ./scripts/deploy-staging.sh up --pull
 ```
 
-Use an immutable release tag, never `latest` or `edge`. GHCR credentials remain
-in Docker's local credential store and must not be written to this repository.
+Use an immutable release tag and the matching per-image digests, never
+`latest` or `edge`. The production overlay refuses to render without digest
+variables, so a pulled deployment always runs the exact images that were
+verified. GHCR credentials remain in Docker's local credential store and must
+not be written to this repository.
 
 ## Verify and operate
 
@@ -178,6 +184,54 @@ staging tenant data. Verify that two tenants cannot read each other's data.
 Do not use `docker compose down --volumes` unless intentionally destroying
 local staging data. The MacBook is not assumed to be continuously available;
 start Docker Desktop and run the `up` command when staging is needed.
+
+## Startup prerequisites
+
+The control service fails closed at startup (or reports not-ready) when a
+prerequisite is absent; there is no permissive fallback:
+
+| Prerequisite | Enforced where | Failure behavior |
+|---|---|---|
+| Tenant database bindings | `create_application` requires non-empty `ORQESTRA_TENANT_DATABASES[_FILE]` JSON with per-tenant targets | Startup raises; `/readyz` stays false |
+| Control PostgreSQL | `ORQESTRA_CONTROL_DATABASE_DSN[_FILE]` required; `check_ready()` in `/readyz` | Startup raises without DSN; readiness fails if unreachable |
+| OIDC | `OidcClientConfiguration.from_environment()`; production requires HTTPS issuer/redirect | Startup raises on missing/insecure production config |
+| Redis sessions | `OpaqueSessionStore.from_environment()` requires `ORQESTRA_SESSION_REDIS_URL[_FILE]`; readiness checks the backend | Startup raises without URL; readiness fails if unreachable |
+| OPA policy | `OpaPolicyService.from_environment()`; readiness checks OPA health | Readiness fails; policy evaluation fails closed per request |
+| Immutable audit (WORM) | `ORQESTRA_ENVIRONMENT=production` requires `ORQESTRA_AUDIT_WORM_BUCKET` | Startup raises in production without a bucket |
+| Connector egress/secrets | Server-owned bindings only; egress denied before secret resolution at execution time | Startup has no connector credentials; requests fail closed |
+| Embeddings | Production requires a configured `ORQESTRA_EMBEDDING_PROVIDER` (`ollama`/`openai`) | Startup raises in production when unset/`none` |
+
+Secret values are read through `<NAME>_FILE` first and plain environment
+second (`control_api.settings`), so approved secret-file injectionations
+cannot be silently overridden by environment copies.
+
+## Rotation, rollback, and incident response
+
+- **Connector secret rotation:** rotate the JSON secret in AWS Secrets Manager
+  (or the local emulator) under the binding's `connectors/<org>/<database>`
+  reference; the runtime role reads are audited by the secret manager.
+  Rotation needs no redeploy. Record rotation evidence per
+  `security-hardening-wave2-operations.md` operator action 2.
+- **Session/identity rotation:** OIDC signing-key rotation is owned by the
+  issuer; existing opaque sessions remain valid until TTL or explicit
+  revocation. Revoke sessions server-side (Redis) when credentials are
+  suspected compromised — corrupt or revoked tokens fail closed at resolution.
+- **Image rollback:** redeploy the previous release's tag **and digests**
+  (`ORQESTRA_IMAGE_TAG` + `ORQESTRA_*_DIGEST`); the production overlay refuses
+  digest-less deploys. Database schema changes are additive-only in
+  `migrations/`; roll back by forward-fixing rather than editing applied
+  migrations, and restore from operator backups if data must be rewound.
+- **Incident first steps:** (1) preserve evidence — `governance_events` is
+  append-only and WORM copies are compliance-retained; never delete rows to
+  "clean up". (2) Revoke affected sessions and rotate the implicated connector
+  secrets. (3) Check readiness/logs (`docker compose logs control postgres`)
+  and the audit trail for the tenant/workflow IDs involved. (4) Keep
+  `/readyz` failing (stop the control service) rather than serving degraded
+  traffic while prerequisites are unmet.
+- **Evidence retention:** governance events and WORM objects follow the
+  bucket/Object Lock retention configured at deploy time
+  (`ORQESTRA_AUDIT_WORM_RETENTION_DAYS`, default 2555). Legal hold is an
+  operator action on the bucket; application code never deletes audit rows.
 
 ## Networking and optional HTTPS
 
@@ -205,7 +259,9 @@ deployment.
   `host.docker.internal` for a service on the MacBook host; do not expose the
   database to the public internet.
 - **GHCR pull fails:** authenticate with `docker login ghcr.io` and verify the
-  immutable registry and tag. Local build mode does not require GHCR.
+  registry, immutable tag, and per-image digests. Missing or mismatched digest
+  variables fail closed before any container starts. Local build mode does not
+  require GHCR.
 - **Resource pressure:** stop unneeded Docker workloads, keep only the three
   staging services running, and retain the PostgreSQL named volume. Do not
   reduce health checks or authentication to make the stack appear healthy.

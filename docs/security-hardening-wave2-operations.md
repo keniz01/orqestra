@@ -73,6 +73,31 @@ values in GitHub:
    submission. Record classification, lineage, retention, deletion, and
    failed-integration evidence.
 
+## Governance integration evidence
+
+Repository-provided evidence (behavior proven by tests without live
+endpoints):
+
+- **Presidio redaction boundary** (`packages/memory_service/memory_service/redaction.py`):
+  tenant-scoped, fail-closed `TenantScopedRedactionBoundary` over a
+  `PresidioRedactionProvider`; cross-tenant calls and provider failures raise
+  without echoing input or provider detail.
+- **OpenMetadata submission boundary** (`packages/governance/governance/submission.py`):
+  `OpenMetadataSubmissionClient` redacts every description through the
+  configured redactor before any bytes leave the process, fails closed with
+  sanitized `SubmissionError` on redaction/transport/response failures, and
+  records immutable `governance.submitted` / `governance.submission_failed`
+  events with identifiers only.
+- **Memory retention and deletion** (`MemoryLifecycleService` over every memory
+  store): tenant-scoped `delete` and `purge_expired` are audited with
+  identifier-only `memory.record.deleted` / `memory.retention.purged` events;
+  expired records are unreadable before purge, and live PostgreSQL acceptance
+  tests prove forced RLS keeps lifecycle actions tenant-scoped.
+
+Operator-owned remaining evidence: provisioned Presidio and OpenMetadata
+endpoints with verified classification, lineage, retention, and deletion
+records in the live systems (operator action 7 above).
+
 ## Local Compose acceptance
 
 Docker Desktop is installed and available in this environment. Validate the
@@ -161,6 +186,7 @@ Negative-test inventory required by the Wave 2 handoff:
 | Tenant isolation | `tests/integration/test_live_postgres.py` (forced-RLS context matching for every retained table, provisioned-role acceptance, missing context, cross-tenant writes) |
 | OPA failures | `execution_kernel/tests/test_policy_service.py` (timeout, unavailable, malformed, tenant mismatch all fail closed), `execution_kernel/tests/test_opa_policy_service.py` |
 | Connector boundaries | `connector_execution/tests/` (egress denial before secret resolution, sanitized secret errors, unsupported credential fields, mutation rejection), `tests/integration/test_query_pipeline_parity.py` |
+| Governance submission and lifecycle | `governance/tests/test_submission.py` (redact-before-send, cross-tenant denial before I/O, sanitized failure categories, audit coverage), `memory_service/tests/test_lifecycle.py` (tenant/ownership-scoped delete and purge, identifier-only audit events), live `test_postgres_memory_lifecycle_is_tenant_scoped` |
 | Immutable audit delivery | `control_api/tests/test_server.py` (delivery failure propagation, production WORM configuration required) |
 | Read-only database execution | live connector mutation rejection, shared-session parity tests, forced-RLS role acceptance |
 

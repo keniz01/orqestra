@@ -15,12 +15,18 @@ suite. It is not a claim that the external governance services are deployed.
 
 ## Remaining blockers
 
-- Presidio is not a repository dependency or service contract; PII discovery
-  and redaction remain a deployment/integration task.
-- OpenMetadata/DataHub is not a repository dependency or service contract;
-  catalog ownership, lineage, and freshness remain adapter integration work.
-- Memory read/export audit events are not yet wired to the mandatory external
-  evidence sink from Phase 6.
+- Presidio is an external service contract: the repository supplies the
+  tenant-scoped, fail-closed redaction boundary
+  (`memory_service.redaction`), but the live analyzer/anonymizer deployment
+  remains an operator integration task.
+- OpenMetadata/DataHub is an external service contract: the repository
+  supplies the redact-before-send submission boundary
+  (`governance.submission`) with audited, fail-closed behavior, but catalog
+  ownership, lineage, and freshness in a provisioned OpenMetadata deployment
+  remain operator verification work.
+- Memory retention and deletion are tenant-scoped and auditable through
+  `MemoryLifecycleService`; memory read/export audit events are not yet wired
+  to the mandatory external evidence sink from Phase 6.
 - Existing PostgreSQL rows with non-canonical memory scope IDs must be migrated
   or rejected before the new database constraint can be applied.
 

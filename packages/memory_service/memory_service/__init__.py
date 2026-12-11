@@ -17,6 +17,13 @@ from .openai_embedding import (
     OpenAIEmbeddingProvider,
 )
 from .embedding_worker import EmbeddingJobWorker
+from .redaction import (
+    PresidioRedactionProvider,
+    RedactionProvider,
+    RedactionProviderError,
+    RedactionUnavailableError,
+    TenantScopedRedactionBoundary,
+)
 
 __all__ = [
     "InMemoryMemoryStore",
@@ -35,4 +42,9 @@ __all__ = [
     "OpenAICompatibleEmbeddingProvider",
     "OllamaEmbeddingProvider",
     "EmbeddingJobWorker",
+    "PresidioRedactionProvider",
+    "RedactionProvider",
+    "RedactionProviderError",
+    "RedactionUnavailableError",
+    "TenantScopedRedactionBoundary",
 ]

@@ -353,6 +353,85 @@ def test_control_plane_tables_require_matching_tenant_context():
             )
 
 
+def test_semantic_facts_require_matching_tenant_context():
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            """
+            DO $$
+            BEGIN
+                CREATE ROLE orqestra_semantic_rls_test NOLOGIN;
+            EXCEPTION
+                WHEN duplicate_object THEN NULL;
+            END
+            $$;
+            """
+        )
+        connection.execute(
+            "GRANT SELECT, INSERT ON semantic_facts TO orqestra_semantic_rls_test"
+        )
+        connection.execute("SET ROLE orqestra_semantic_rls_test")
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-semantic-1",),
+        )
+        connection.execute(
+            """
+            INSERT INTO semantic_facts (
+                org_id, fact_type, fact_id, classification, fact_json,
+                created_at, updated_at
+            ) VALUES (
+                'org-semantic-1', 'entity', 'rls-semantic-fact-1', 0,
+                '{"tenant_id":"org-semantic-1"}'::jsonb, now(), now()
+            )
+            ON CONFLICT (org_id, fact_type, fact_id) DO NOTHING
+            """
+        )
+        connection.commit()
+
+        connection.execute("RESET app.org_id")
+        assert connection.execute(
+            "SELECT count(*) FROM semantic_facts WHERE fact_id = %s",
+            ("rls-semantic-fact-1",),
+        ).fetchone()[0] == 0
+
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-semantic-1",),
+        )
+        assert connection.execute(
+            "SELECT count(*) FROM semantic_facts WHERE fact_id = %s",
+            ("rls-semantic-fact-1",),
+        ).fetchone()[0] == 1
+
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-semantic-2",),
+        )
+        assert connection.execute(
+            "SELECT count(*) FROM semantic_facts WHERE fact_id = %s",
+            ("rls-semantic-fact-1",),
+        ).fetchone()[0] == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with connection.transaction():
+                connection.execute(
+                    """
+                    INSERT INTO semantic_facts (
+                        org_id, fact_type, fact_id, classification, fact_json,
+                        created_at, updated_at
+                    ) VALUES (
+                        'org-semantic-1', 'entity', 'rls-semantic-fact-2', 0,
+                        '{"tenant_id":"org-semantic-1"}'::jsonb, now(), now()
+                    )
+                    """
+                )
+        connection.execute("RESET ROLE")
+        connection.execute(
+            "DELETE FROM semantic_facts WHERE fact_id LIKE 'rls-semantic-fact-%'"
+        )
+
+
 def test_governance_events_are_append_only_at_database_boundary():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)
@@ -424,6 +503,17 @@ def test_governance_events_are_append_only_at_database_boundary():
                 WHERE event_id = 'audit-append-only-1'
                 """
             )
+
+        connection.rollback()
+        connection.execute(
+            "SELECT set_config('app.org_id', %s, true)",
+            ("org-audit-append-other",),
+        )
+        assert connection.execute(
+            "SELECT count(*) FROM governance_events WHERE event_id = %s",
+            ("audit-append-only-1",),
+        ).fetchone()[0] == 0
+        connection.execute("RESET ROLE")
 
 
 def test_workflow_reliability_tables_require_matching_tenant_context():

@@ -11,7 +11,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from execution_kernel import Principal
+from execution_kernel import Principal, set_tenant_context
 
 from .models import (
     MemoryAuthorizer,
@@ -102,10 +102,7 @@ class PostgresMemoryStore:
 
     @staticmethod
     def _set_context(connection, org_id: str, scope_id: str) -> None:
-        connection.execute(
-            "SELECT set_config('app.org_id', %s, true)",
-            (org_id,),
-        )
+        set_tenant_context(connection, org_id)
         connection.execute(
             "SELECT set_config('app.memory_scope_id', %s, true)",
             (scope_id,),

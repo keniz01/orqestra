@@ -12,7 +12,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from execution_kernel import Principal
+from execution_kernel import Principal, set_tenant_context
 
 from .catalog import CatalogPolicy, CatalogScopeError
 from .models import Classification, DataSourceMetadata
@@ -72,13 +72,6 @@ class PostgresSemanticCatalog:
     def _connect(self):
         return psycopg.connect(self._dsn, row_factory=dict_row)
 
-    @staticmethod
-    def _set_tenant(connection, org_id: str) -> None:
-        connection.execute(
-            "SELECT set_config('app.org_id', %s, true)",
-            (org_id,),
-        )
-
     def upsert(self, principal: Principal, source: DataSourceMetadata) -> None:
         _require_write_scope(principal, source)
         now = datetime.now(timezone.utc)
@@ -97,7 +90,7 @@ class PostgresSemanticCatalog:
             embedding_model = getattr(provider, "model", "qwen3-embedding:4b")
             embedding_status = "ready"
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             connection.execute(
                 """
                 INSERT INTO catalog_sources (
@@ -177,7 +170,7 @@ class PostgresSemanticCatalog:
     ) -> tuple[DataSourceMetadata, ...]:
         active_policy = policy or CatalogPolicy()
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             rows = connection.execute(
                 """
                 SELECT metadata_json
@@ -205,7 +198,7 @@ class PostgresSemanticCatalog:
     ) -> DataSourceMetadata:
         active_policy = policy or CatalogPolicy()
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             row = connection.execute(
                 """
                 SELECT metadata_json
@@ -269,13 +262,6 @@ class PostgresSemanticFacts:
     def _connect(self):
         return psycopg.connect(self._dsn, row_factory=dict_row)
 
-    @staticmethod
-    def _set_tenant(connection, org_id: str) -> None:
-        connection.execute(
-            "SELECT set_config('app.org_id', %s, true)",
-            (org_id,),
-        )
-
     def _put(
         self,
         principal: Principal,
@@ -288,7 +274,7 @@ class PostgresSemanticFacts:
             raise CatalogScopeError("semantic fact belongs to another tenant")
         now = datetime.now(timezone.utc)
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             connection.execute(
                 """
                 INSERT INTO semantic_facts (
@@ -336,7 +322,7 @@ class PostgresSemanticFacts:
     ):
         active_policy = policy or CatalogPolicy()
         with self._connect() as connection:
-            self._set_tenant(connection, principal.org_id)
+            set_tenant_context(connection, principal.org_id)
             rows = connection.execute(
                 """
                 SELECT fact_json
@@ -412,10 +398,7 @@ class PostgresCatalogEmbeddingIndex:
         vector = _vector_literal(self._provider.embed(text))
         now = datetime.now(timezone.utc)
         with self._connect() as connection:
-            connection.execute(
-                "SELECT set_config('app.org_id', %s, true)",
-                (principal.org_id,),
-            )
+            set_tenant_context(connection, principal.org_id)
             connection.execute(
                 """
                 INSERT INTO catalog_embeddings (
@@ -459,10 +442,7 @@ class PostgresCatalogEmbeddingIndex:
         active_policy = policy or CatalogPolicy()
         vector = _vector_literal(self._provider.embed(query))
         with self._connect() as connection:
-            connection.execute(
-                "SELECT set_config('app.org_id', %s, true)",
-                (principal.org_id,),
-            )
+            set_tenant_context(connection, principal.org_id)
             rows = connection.execute(
                 """
                 SELECT object_id, text,

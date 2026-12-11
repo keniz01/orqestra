@@ -9,6 +9,7 @@ from .contracts import (
     ReliabilityError,
     RetryPolicy,
 )
+from .export import WorkflowExportValidationError, export_legacy_workflow_state
 from .store import (
     CheckpointConflict,
     CheckpointNotFound,
@@ -42,5 +43,7 @@ __all__ = [
     "ReliabilityError",
     "RetryPolicy",
     "WorkflowCancelled",
+    "WorkflowExportValidationError",
+    "export_legacy_workflow_state",
     "retry_attempts",
 ]

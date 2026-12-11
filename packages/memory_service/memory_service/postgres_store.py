@@ -326,3 +326,48 @@ class PostgresMemoryStore:
             for row in rows
             if self._authorizer.can_read(principal, record := _record_from_row(row))
         )
+
+    def delete(self, principal: Principal, memory_id: str, *, scope_id: str) -> None:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
+        with self._connect() as connection:
+            self._set_context(connection, principal.org_id, scope_id)
+            row = connection.execute(
+                """
+                SELECT * FROM memory_records
+                WHERE memory_id = %s AND org_id = %s AND scope_id = %s
+                """,
+                (memory_id, principal.org_id, scope_id),
+            ).fetchone()
+            if row is None:
+                raise MemoryNotFound("Memory record was not found.")
+            record = _record_from_row(row)
+            if not self._authorizer.can_write(principal, record):
+                raise MemoryAuthorizationError("Memory delete is not authorized.")
+            cursor = connection.execute(
+                """
+                DELETE FROM memory_records
+                WHERE memory_id = %s AND org_id = %s AND scope_id = %s
+                """,
+                (memory_id, principal.org_id, scope_id),
+            )
+            if cursor.rowcount != 1:
+                raise MemoryNotFound("Memory record was not found.")
+
+    def purge_expired(self, principal: Principal, *, scope_id: str) -> int:
+        if not isinstance(scope_id, str) or not scope_id.strip():
+            raise ValueError("scope_id must be a non-empty string")
+        with self._connect() as connection:
+            self._set_context(connection, principal.org_id, scope_id)
+            cursor = connection.execute(
+                """
+                DELETE FROM memory_records
+                WHERE org_id = %s
+                  AND scope_id = %s
+                  AND expires_at IS NOT NULL
+                  AND expires_at <= now()
+                  AND (scope = 'tenant' OR owner_user_id = %s)
+                """,
+                (principal.org_id, scope_id, principal.user_id),
+            )
+            return cursor.rowcount

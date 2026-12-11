@@ -24,12 +24,15 @@ from .redaction import (
     RedactionUnavailableError,
     TenantScopedRedactionBoundary,
 )
+from .lifecycle import MemoryLifecycleService, MemoryLifecycleStore
 
 __all__ = [
     "InMemoryMemoryStore",
     "MemoryAuthorizationError",
     "MemoryAuthorizer",
     "MemoryClassification",
+    "MemoryLifecycleService",
+    "MemoryLifecycleStore",
     "MemoryNotFound",
     "MemoryProvenance",
     "MemoryRecord",

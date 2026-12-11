@@ -8,7 +8,6 @@ RUN /opt/venv/bin/pip install --no-cache-dir \
     "boto3>=1.35,<2" \
     "cryptography>=50,<51" \
     "psycopg[binary]>=3.2,<4" \
-    "pyjwt>=2.10,<3" \
     "redis>=5,<7" \
     "sqlglot>=26,<27" \
     "temporalio>=1.29,<2" \

@@ -68,15 +68,16 @@ These workstreams can proceed in parallel from the Wave 2 baseline.
 
 **Scope**
 
-- apply `read_only`, `cap_drop: [ALL]`, and `security_opt:
-  no-new-privileges:true` to the main-stack services in `docker-compose.yml`
-  (postgres, redis, opa, control, web) that currently lack them; the Wave 2
-  overlays (Keycloak, Presidio, OpenMetadata) already carry these directives;
-- grant writable paths explicitly (tmpfs/staging volumes) where a service
-  legitimately writes; keep the control service non-root (already true in
-  `Dockerfile.control`);
+- complete the main stack (`docker-compose.yml`): most services already carry
+  `read_only`, `cap_drop`, and `security_opt`; postgres lacked
+  `cap_drop`/`security_opt` and its socket-dir tmpfs was root-owned (boot
+  failure), and redis ran as root, defeating its `cap_drop` on the data
+  volume — fix both, with non-root execution;
+- grant writable paths explicitly (uid/gid-scoped tmpfs or volumes) where a
+  service legitimately writes; keep the control service non-root (already
+  true in `Dockerfile.control`);
 - extend the deployment-pinning guard (`tests/integration/test_deployment_pins.py`)
-  or the Compose validator so a service losing its hardening directives fails CI.
+  so every main-stack service must declare the hardening directives in CI.
 
 **Primary references**
 

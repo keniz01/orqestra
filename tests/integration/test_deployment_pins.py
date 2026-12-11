@@ -69,3 +69,36 @@ def test_every_compose_image_is_digest_pinned_or_locally_built():
                 continue
             violations.append(f"{compose_file.name}: {image}")
     assert violations == [], f"unpinned images: {violations}"
+
+
+def _main_compose_service_blocks() -> dict[str, str]:
+    lines = (ROOT / "docker-compose.yml").read_text(encoding="utf-8").splitlines()
+    blocks: dict[str, list[str]] = {}
+    current: str | None = None
+    in_services = False
+    for line in lines:
+        if line.startswith("services:"):
+            in_services = True
+            continue
+        if in_services and line and not line[0].isspace():
+            break
+        if not in_services:
+            continue
+        match = re.match(r"^  ([\w-]+):\s*$", line)
+        if match:
+            current = match.group(1)
+            blocks[current] = []
+        elif current is not None:
+            blocks[current].append(line)
+    return {name: "\n".join(block) for name, block in blocks.items()}
+
+
+def test_main_compose_services_are_hardened():
+    services = _main_compose_service_blocks()
+    assert services, "no services parsed from docker-compose.yml"
+    violations = []
+    for name, block in sorted(services.items()):
+        for directive in ("read_only: true", "cap_drop:", "no-new-privileges:true"):
+            if directive not in block:
+                violations.append(f"{name}: missing {directive}")
+    assert violations == [], f"unhardened services: {violations}"

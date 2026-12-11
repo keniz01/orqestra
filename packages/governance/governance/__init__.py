@@ -10,13 +10,25 @@ from .ledger import (
 from .models import GovernanceEvent
 
 from .event_bus import GovernanceEventBus
+from .submission import (
+    GovernanceEventAppender,
+    OpenMetadataSubmissionClient,
+    SubmissionError,
+    SubmissionTransport,
+    TextRedactor,
+)
 
 __all__ = [
     "GovernanceEvent",
+    "GovernanceEventAppender",
     "GovernanceEventBus",
     "GovernanceLedger",
     "GovernanceRepository",
     "InMemoryGovernanceLedger",
     "InMemoryGovernanceRepository",
     "LedgerConflict",
+    "OpenMetadataSubmissionClient",
+    "SubmissionError",
+    "SubmissionTransport",
+    "TextRedactor",
 ]

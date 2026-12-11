@@ -1,0 +1,100 @@
+"""Temporal workflow definition owning retries, timeouts, and cancellation."""
+
+from __future__ import annotations
+
+import asyncio
+
+from temporalio import workflow
+from temporalio.exceptions import CancelledError
+
+with workflow.unsafe.imports_passed_through():
+    from .activities import GovernedActivities
+    from .contracts import (
+        STEP_RETRY_POLICY,
+        STEP_SCHEDULE_TO_CLOSE_TIMEOUT,
+        STEP_START_TO_CLOSE_TIMEOUT,
+        TERMINAL_RETRY_POLICY,
+        TERMINAL_START_TO_CLOSE_TIMEOUT,
+        GovernedWorkflowOutcome,
+        GovernedWorkflowRequest,
+        StepExecutionRequest,
+        StepOutcome,
+        TerminalStateRequest,
+    )
+
+
+@workflow.defn(name="GovernedReadWorkflow")
+class GovernedReadWorkflow:
+    """Execute governed read steps in order under Temporal reliability semantics.
+
+    Retries and timeouts are bounded by the contracts module; the workflow
+    input authority snapshot never changes across retries. Cancellation and
+    failure record an auditable terminal state before the workflow exits, so
+    no run ends without an explicit outcome.
+    """
+
+    @workflow.run
+    async def run(
+        self, request: GovernedWorkflowRequest
+    ) -> GovernedWorkflowOutcome:
+        outcomes: list[StepOutcome] = []
+        status = "completed"
+        try:
+            for step in request.steps:
+                outcome = await workflow.execute_activity(
+                    GovernedActivities.execute_step,
+                    StepExecutionRequest(
+                        org_id=request.org_id,
+                        user_id=request.user_id,
+                        roles=request.roles,
+                        workflow_id=request.workflow_id,
+                        step=step,
+                    ),
+                    retry_policy=STEP_RETRY_POLICY,
+                    start_to_close_timeout=STEP_START_TO_CLOSE_TIMEOUT,
+                    schedule_to_close_timeout=STEP_SCHEDULE_TO_CLOSE_TIMEOUT,
+                )
+                outcomes.append(outcome)
+        except (CancelledError, asyncio.CancelledError):
+            # The workflow task itself was cancelled while awaiting a step.
+            await self._record_terminal(request, "cancelled", len(outcomes))
+            raise
+        except Exception as exc:
+            # A cancelled activity surfaces as an ActivityError whose cause is
+            # the cancellation; classify before recording the terminal state.
+            status = "cancelled" if _is_cancellation(exc) else "failed"
+            await self._record_terminal(request, status, len(outcomes))
+            raise
+        await self._record_terminal(request, status, len(outcomes))
+        return GovernedWorkflowOutcome(
+            workflow_id=request.workflow_id,
+            steps=tuple(outcomes),
+            terminal_status=status,
+        )
+
+    async def _record_terminal(
+        self, request: GovernedWorkflowRequest, status: str, steps_completed: int
+    ) -> None:
+        await workflow.execute_activity(
+            GovernedActivities.record_terminal_state,
+            TerminalStateRequest(
+                org_id=request.org_id,
+                actor_user_id=request.user_id,
+                workflow_id=request.workflow_id,
+                status=status,
+                steps_completed=steps_completed,
+            ),
+            retry_policy=TERMINAL_RETRY_POLICY,
+            start_to_close_timeout=TERMINAL_START_TO_CLOSE_TIMEOUT,
+        )
+
+
+def _is_cancellation(exc: BaseException) -> bool:
+    current: BaseException | None = exc
+    for _ in range(8):
+        if current is None:
+            return False
+        if isinstance(current, (CancelledError, asyncio.CancelledError)):
+            return True
+        current = getattr(current, "cause", None) or current.__cause__
+    return False

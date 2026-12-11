@@ -259,6 +259,7 @@ start before their cutover evidence exists.
 ```bash
 ./.venv/bin/pytest -q
 ./.venv/bin/ruff check --select F packages tests
+./.venv/bin/mypy packages/*/
 ./.venv/bin/pip-audit --skip-editable
 ./scripts/validate-compose.sh
 ./scripts/validate-wave2-compose.sh

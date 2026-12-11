@@ -1,0 +1,103 @@
+name: ZAP baseline (isolated stack)
+
+# Runs the OWASP ZAP baseline scan against a throwaway isolated stack with
+# generated test credentials. Never point this at staging or production.
+# The scan scope is the unauthenticated public surface (web tier + health
+# endpoints); authenticated deep scanning is future work.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zap-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate isolated test secrets
+        run: |
+          secrets_dir="$RUNNER_TEMP/zap-secrets"
+          mkdir -p "$secrets_dir"
+          printf '%s' "$(openssl rand -hex 16)" > "$secrets_dir/postgres_password.txt"
+          printf '%s' "$(openssl rand -hex 16)" > "$secrets_dir/redis_password.txt"
+          printf '%s' "$(openssl rand -hex 16)" > "$secrets_dir/embedding_api_key.txt"
+          printf '%s' "$(openssl rand -hex 16)" > "$secrets_dir/model_api_key.txt"
+          printf 'http://host.docker.internal:8180/realms/orqestra' > "$secrets_dir/oidc_issuer.txt"
+          printf 'orqestra-api' > "$secrets_dir/oidc_client_id.txt"
+          pg_pw="$(cat "$secrets_dir/postgres_password.txt")"
+          printf 'postgresql://orqestra:%s@postgres:5432/orqestra' "$pg_pw" > "$secrets_dir/control_dsn.txt"
+          printf '{"zap-org": {"analytics": "postgresql://postgres:5432/orqestra"}}' > "$secrets_dir/tenant_databases.json"
+          chmod 600 "$secrets_dir"/*
+          {
+            echo "POSTGRES_USER=orqestra"
+            echo "POSTGRES_DB=orqestra"
+            echo "POSTGRES_PASSWORD_FILE=$secrets_dir/postgres_password.txt"
+            echo "REDIS_PASSWORD_FILE=$secrets_dir/redis_password.txt"
+            echo "ORQESTRA_TENANT_DATABASES_FILE=$secrets_dir/tenant_databases.json"
+            echo "ORQESTRA_CONTROL_DATABASE_DSN_FILE=$secrets_dir/control_dsn.txt"
+            echo "ORQESTRA_OIDC_ISSUER_FILE=$secrets_dir/oidc_issuer.txt"
+            echo "ORQESTRA_OIDC_CLIENT_ID_FILE=$secrets_dir/oidc_client_id.txt"
+            echo "ORQESTRA_OIDC_CLIENT_SECRET_FILE=$secrets_dir/oidc_client_secret.txt"
+            echo "ORQESTRA_EMBEDDING_API_KEY_FILE=$secrets_dir/embedding_api_key.txt"
+            echo "ORQESTRA_MODEL_API_KEY_FILE=$secrets_dir/model_api_key.txt"
+            echo "ORQESTRA_ENVIRONMENT=staging"
+            echo "ORQESTRA_WEB_PORT=18080"
+          } > "$RUNNER_TEMP/zap.env"
+          cat > "$RUNNER_TEMP/zap-override.yml" <<'YAML'
+          services:
+            control:
+              extra_hosts:
+                - "host.docker.internal:host-gateway"
+          YAML
+
+      - name: Start the local Keycloak harness
+        env:
+          ORQESTRA_KEYCLOAK_STATE_DIR: ${{ runner.temp }}/keycloak-state
+          ORQESTRA_KEYCLOAK_PORT: "8180"
+        run: |
+          ./scripts/setup-local-keycloak.sh
+          cp "$ORQESTRA_KEYCLOAK_STATE_DIR/client-secret" \
+            "$RUNNER_TEMP/zap-secrets/oidc_client_secret.txt"
+
+      - name: Boot the isolated stack
+        run: |
+          compose=(docker compose -p orqestra-zap --env-file "$RUNNER_TEMP/zap.env"
+            -f docker-compose.yml -f "$RUNNER_TEMP/zap-override.yml")
+          "${compose[@]}" up -d --wait postgres redis opa
+          "${compose[@]}" up -d --wait control web
+          for _ in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:18080/healthz >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:18080/healthz >/dev/null
+
+      - name: Run ZAP baseline scan
+        env:
+          ZAP_TARGET_URL: http://host.docker.internal:18080
+          ZAP_REPORT_DIR: ${{ runner.temp }}/zap-reports
+        run: ./scripts/run-zap-baseline.sh
+
+      - name: Upload scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-baseline-report
+          path: ${{ runner.temp }}/zap-reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Tear down isolated stacks
+        if: always()
+        run: |
+          docker compose -p orqestra-zap --env-file "$RUNNER_TEMP/zap.env" \
+            -f docker-compose.yml -f "$RUNNER_TEMP/zap-override.yml" \
+            down -v
+          docker compose -p orqestra-keycloak -f docker-compose.keycloak.yml down -v

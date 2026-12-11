@@ -14,7 +14,7 @@ from .contracts import (
 from .registry import ConnectorBindingRegistry, ConnectorResolutionError
 from .runner import AsyncConnector, AsyncConnectorRunner
 from .integration import GovernedConnectorRunner
-from .postgres import AsyncPostgresConnector
+from .postgres import AsyncPostgresConnector, execute_read_only_statement
 from .security import (
     Boto3SecretsManagerResolver,
     EgressPolicy,
@@ -44,4 +44,5 @@ __all__ = [
     "SecretReference",
     "SecretResolver",
     "SecretsManagerUnavailableError",
+    "execute_read_only_statement",
 ]

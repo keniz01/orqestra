@@ -122,6 +122,54 @@ PostgreSQL 15 or newer to match the Orqestra data-plane standard. The local
 profile provides OpenSearch 2.19.1 with demo security disabled; do not use
 that setting for production.
 
+## Verification gates
+
+Every enabled gate has one deterministic command, a fixed scope, and a
+fail-closed failure policy. Gates run on isolated GitHub-hosted runners with
+`contents: read` (plus `security-events: write` so CodeQL results stay in
+GitHub code scanning). No gate requires production credentials, weakens
+production defaults, or uploads source, artifacts, or secrets to external
+services.
+
+| Gate | Deterministic command | Scope |
+|---|---|---|
+| Unit and contract tests | `python -m pytest -q` (CI job `python`) | `pyproject.toml` `testpaths` for all packages plus `tests/integration` |
+| Python lint | `ruff check --select F packages tests` (CI job `python-lint`) | undefined names, unused imports, and unused variables in `packages/` and `tests/` |
+| Dependency audit | `pip-audit --skip-editable` (CI job `python`) | installed runtime dependencies |
+| Frontend lint and build | `npm ci && npm run lint && npm run build` (CI job `frontend`) | `apps/experience-web` |
+| Compose and image build | `./scripts/validate-compose.sh`, `./scripts/validate-wave2-compose.sh`, `docker build` of `Dockerfile.control` and `Dockerfile.web` (CI job `compose`) | every Compose overlay and production Dockerfile |
+| OPA policy tests | `./scripts/test-opa.sh` (CI job `opa`) | `opa/policies` format plus allow/deny tests |
+| Security baseline | `./scripts/check-security-baseline.sh` (CI job `security-baseline`) | forbidden production imports and sinks |
+| Live PostgreSQL acceptance | `./scripts/test-live-postgres.sh` (CI job `live-postgres`) | forced RLS, deployment roles, read-only connector execution, append-only audit against real PostgreSQL |
+| Python static analysis | `bandit --recursive packages --exclude '*/tests/*' --severity-level high` (security-gates job `bandit`) | high-severity security findings in `packages/` |
+| SAST rules | `semgrep scan --config p/python --error --exclude tests --exclude node_modules` (security-gates job `semgrep`) | Python security rules |
+| Secret scanning | `gitleaks/gitleaks-action@v2` with full history (security-gates job `secrets`) | entire Git history |
+| Code scanning | `github/codeql-action` for Python and JavaScript/TypeScript (security-gates job `codeql`) | repository source |
+| Container scanning | Trivy against the `Dockerfile.control` image, `CRITICAL,HIGH`, unfixed ignored, `exit-code: 1` (security-gates job `container`) | control image OS and library packages |
+
+Findings policy: every enabled gate currently passes with zero recorded
+findings. Any new finding must be fixed before merge or recorded in
+[`security-exception-register.md`](security-exception-register.md) with an
+owner, expiry, and removal issue.
+
+Negative-test inventory required by the Wave 2 handoff:
+
+| Area | Tests |
+|---|---|
+| OIDC | `control_api/tests/test_oidc_client.py` (replayed/unknown state, dotted claim serialization, production HTTPS), `control_api/tests/test_auth_flow.py` |
+| Sessions and CSRF | `control_api/tests/test_session_auth.py` (CSRF required, cross-site rejection, secure host-only cookies, production cookie invariants), `control_api/tests/test_session_store.py` (server-side opacity, corrupt-token revocation) |
+| Tenant isolation | `tests/integration/test_live_postgres.py` (forced-RLS context matching for every retained table, provisioned-role acceptance, missing context, cross-tenant writes) |
+| OPA failures | `execution_kernel/tests/test_policy_service.py` (timeout, unavailable, malformed, tenant mismatch all fail closed), `execution_kernel/tests/test_opa_policy_service.py` |
+| Connector boundaries | `connector_execution/tests/` (egress denial before secret resolution, sanitized secret errors, unsupported credential fields, mutation rejection), `tests/integration/test_query_pipeline_parity.py` |
+| Immutable audit delivery | `control_api/tests/test_server.py` (delivery failure propagation, production WORM configuration required) |
+| Read-only database execution | live connector mutation rejection, shared-session parity tests, forced-RLS role acceptance |
+
+Deferred: OWASP ZAP may only run against an isolated test deployment with
+non-production credentials (Wave 2 handoff). No such deployment exists yet;
+do not enable it against staging or production. Python type checking is not
+yet a required gate because no deterministic clean baseline exists; enabling
+it is a plan-level follow-up outside Wave 2.
+
 ## Evidence required before deletion
 
 Do not delete workflow tables, compatibility adapters, or legacy authority

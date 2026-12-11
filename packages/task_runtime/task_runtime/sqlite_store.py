@@ -6,7 +6,6 @@ import json
 import sqlite3
 from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
-from typing import Any
 from uuid import uuid4
 
 from execution_kernel import Principal

@@ -48,7 +48,6 @@ from workflow_reliability import (
 )
 from workflow_reliability.contracts import _text
 
-from .report_store import WorkflowReportStore
 
 T = TypeVar("T")
 _MIGRATION = Path(__file__).resolve().parents[3] / "migrations" / "001_control_plane.sql"

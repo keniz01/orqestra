@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 import pytest
@@ -19,7 +19,6 @@ from execution_kernel import (
     AuditEvent,
     ExecutionKernel,
     Principal,
-    QueryPlan,
     TenantBinding,
     TenantBindingRegistry,
 )

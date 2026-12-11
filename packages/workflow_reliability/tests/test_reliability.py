@@ -123,7 +123,7 @@ def test_sqlite_reliability_state_survives_reopen(tmp_path):
         now=NOW,
     )
     first_store.request_cancellation("workflow-2", now=NOW)
-    checkpoint = first_store.save_checkpoint(
+    first_store.save_checkpoint(
         "workflow-1",
         {"completed_steps": ["step-1"]},
         now=NOW,

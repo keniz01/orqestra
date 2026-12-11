@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from .contracts import CapabilityRequest
+from .policy import DecisionProvenance
 
 
 @dataclass(frozen=True, slots=True)

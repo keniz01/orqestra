@@ -196,6 +196,7 @@ evidence are in the same reviewed unit.
 
 ```bash
 ./.venv/bin/pytest -q
+./.venv/bin/ruff check --select F packages tests
 ./.venv/bin/pip-audit --skip-editable
 ./scripts/validate-compose.sh
 ./scripts/check-security-baseline.sh

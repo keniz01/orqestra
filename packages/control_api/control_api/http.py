@@ -54,7 +54,7 @@ class WsgiGovernedReadApplication:
         started = monotonic()
         try:
             principal = self._principal_resolver.resolve(environ)
-        except PermissionError as exc:
+        except PermissionError:
             _LOGGER.info(
                 "request_rejected",
                 extra={"request_id": current_request_id, "reason": "authentication"},
@@ -147,7 +147,7 @@ class WsgiGovernedReadApplication:
             if not isinstance(goal, str) or len(goal.strip()) > self._max_goal_chars:
                 raise ValueError("goal exceeds the request limit")
             response = self._control.submit(principal, GoalRequest(goal))
-        except PermissionError as exc:
+        except PermissionError:
             _LOGGER.info(
                 "request_rejected",
                 extra={
@@ -162,7 +162,7 @@ class WsgiGovernedReadApplication:
                 str(environ["ORQESTRA_REQUEST_ID"]),
                 started,
             )
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
             _LOGGER.info(
                 "request_rejected",
                 extra={

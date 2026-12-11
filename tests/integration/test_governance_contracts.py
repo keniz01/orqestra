@@ -17,7 +17,6 @@ from execution_kernel import (
     CapabilityRequest,
     PolicyDecisionResponse,
     OpaPolicyEvaluator,
-    Principal,
     QueryPlan,
 )
 from memory_service import (

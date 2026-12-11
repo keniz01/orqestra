@@ -4,6 +4,11 @@ set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
 
+command -v rg >/dev/null 2>&1 || {
+  printf '%s\n' "ripgrep (rg) is required to run the security baseline check."
+  exit 1
+}
+
 production_paths=(packages apps)
 findings=()
 
@@ -32,6 +37,13 @@ check_forbidden \
 check_forbidden \
   "Production imports a SQLite authority store:" \
   '(^|[[:space:]])(from|import)[[:space:]].*sqlite_(store|ledger|repository|catalog|facts|index)'
+if matches="$(
+  rg --hidden --line-number --no-heading \
+    --glob '!**/tests/**' --glob '!**/__pycache__/**' \
+    'InMemory[A-Za-z]*Store' packages/control_api/control_api 2>/dev/null
+)"; then
+  findings+=("Production control API references an in-memory authority store:"$'\n'"$matches")
+fi
 check_forbidden \
   "Production contains an in-memory session implementation:" \
   'InMemory(Session|.*Session)|session[[:space:]]*=[[:space:]]*\{\}'

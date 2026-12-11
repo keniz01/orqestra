@@ -8,7 +8,6 @@ dependencies = [
     "cryptography>=50,<51",
     "authlib[requests]>=1.3,<2",
     "psycopg[binary]>=3.2,<4",
-    "pyjwt>=2.10,<3",
     "redis>=5,<7",
     "sqlglot>=26,<27",
     "temporalio>=1.29,<2",

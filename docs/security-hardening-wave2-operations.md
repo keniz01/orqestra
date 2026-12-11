@@ -202,6 +202,15 @@ it is a plan-level follow-up outside Wave 2.
 
 ## Evidence required before deletion
 
+Workstream G removal gate: the custom workflow reliability code and tables
+(leases, idempotency, cancellations, checkpoints, reports) stay until the
+Temporal cutover evidence in this list exists — the repository ships the
+contracts, export preflight, and shadow verification, but the provisioned
+namespace, dual-run metrics, and caller switch are operator-owned. SQLite and
+in-memory authority paths are already excluded from production packaging and
+guarded by `scripts/check-security-baseline.sh`; they remain for tests and
+local development under the exception register (#73).
+
 Do not delete workflow tables, compatibility adapters, or legacy authority
 paths until the evidence bundle contains:
 

@@ -200,6 +200,7 @@ prerequisite is absent; there is no permissive fallback:
 | Immutable audit (WORM) | `ORQESTRA_ENVIRONMENT=production` requires `ORQESTRA_AUDIT_WORM_BUCKET` | Startup raises in production without a bucket |
 | Connector egress/secrets | Server-owned bindings only; egress denied before secret resolution at execution time | Startup has no connector credentials; requests fail closed |
 | Embeddings | Production requires a configured `ORQESTRA_EMBEDDING_PROVIDER` (`ollama`/`openai`) | Startup raises in production when unset/`none` |
+| Model planning | `ORQESTRA_MODEL_PROVIDER` defaults to the deterministic reference planner; electing `http` additionally requires `ORQESTRA_MODEL_ENDPOINT` | Startup raises on a non-allowlisted provider; every plan is policy-validated before execution in both modes |
 
 Secret values are read through `<NAME>_FILE` first and plain environment
 second (`control_api.settings`), so approved secret-file injectionations

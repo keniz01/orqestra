@@ -95,7 +95,14 @@ def csrf_failure_reason(
     cookie_token = _cookie(environ, configuration.csrf_cookie_name)
     header_token = environ.get("HTTP_X_CSRF_TOKEN")
     session_token = session.get("csrf_token")
-    if not all(isinstance(value, str) and value for value in (cookie_token, header_token, session_token)):
+    if not (
+        isinstance(cookie_token, str)
+        and cookie_token
+        and isinstance(header_token, str)
+        and header_token
+        and isinstance(session_token, str)
+        and session_token
+    ):
         return "csrf token"
     if not (
         secrets.compare_digest(cookie_token, header_token)

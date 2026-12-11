@@ -201,3 +201,28 @@ def test_production_oidc_configuration_accepts_https_urls(monkeypatch):
 
     assert configuration.issuer == "https://id.example.test/realms/orqestra"
     assert configuration.redirect_uri == "https://app.example.test/auth/callback"
+
+
+def test_oidc_configuration_defaults_claim_names_when_env_unset(monkeypatch):
+    _set_oidc_environment(
+        monkeypatch,
+        issuer="https://id.example.test/realms/orqestra",
+        redirect_uri="https://app.example.test/auth/callback",
+    )
+    monkeypatch.delenv("ORQESTRA_OIDC_TENANT_CLAIM", raising=False)
+    monkeypatch.delenv("ORQESTRA_OIDC_TENANT_CLAIM_FILE", raising=False)
+    monkeypatch.delenv("ORQESTRA_OIDC_ROLES_CLAIM", raising=False)
+    monkeypatch.delenv("ORQESTRA_OIDC_ROLES_CLAIM_FILE", raising=False)
+
+    configuration = OidcClientConfiguration.from_environment()
+
+    assert (
+        configuration.tenant_claim
+        == "https://app.secure-db-access-gateway.org/tenant_id"
+    )
+    assert (
+        configuration.roles_claim
+        == "https://app.read-only-database-explorer.org/roles"
+    )
+    assert isinstance(configuration.tenant_claim, str)
+    assert isinstance(configuration.roles_claim, str)

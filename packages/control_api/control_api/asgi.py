@@ -135,13 +135,17 @@ class AsgiGovernedReadApplication:
         send: Send,
         path: str,
     ) -> None:
+        auth_service = self._auth_service
+        if auth_service is None:
+            await self._send_json(send, 404, {"error": "Not found."})
+            return
         method = str(scope.get("method", "GET")).upper()
         if path == "/auth/login" and method == "GET":
-            authorization = self._auth_service.begin()
+            authorization = auth_service.begin()
             await self._send_redirect(
                 send,
                 authorization.url,
-                headers=[(b"set-cookie", self._auth_service.state_cookie_header(authorization.state).encode())],
+                headers=[(b"set-cookie", auth_service.state_cookie_header(authorization.state).encode())],
             )
             return
         if path == "/auth/callback" and method == "GET":
@@ -150,15 +154,15 @@ class AsgiGovernedReadApplication:
             code = query.get("code")
             state_cookie = cookie_value(
                 _header(scope, "cookie") or "",
-                self._auth_service.state_cookie_name,
+                auth_service.state_cookie_name,
             )
             if not state or not code:
                 await self._send_json(send, 400, {"error": "Invalid authentication callback."})
                 return
             try:
-                callback_url = self._auth_service.client.redirect_uri
+                callback_url = auth_service.client.redirect_uri
                 separator = "&" if "?" in callback_url else "?"
-                session_id, record = self._auth_service.complete(
+                session_id, record = auth_service.complete(
                     callback_url + separator + str(scope.get("query_string", b"",).decode("latin-1")),
                     state=state,
                     state_cookie=state_cookie,
@@ -166,17 +170,17 @@ class AsgiGovernedReadApplication:
             except (PermissionError, ValueError, RuntimeError):
                 await self._send_json(send, 400, {"error": "Authentication failed."})
                 return
-            session_cookie, csrf_cookie = self._auth_service.session_headers(
+            session_cookie, csrf_cookie = auth_service.session_headers(
                 session_id,
                 record,
             )
             await self._send_redirect(
                 send,
-                self._auth_service.configuration.post_login_path,
+                auth_service.configuration.post_login_path,
                 headers=[
                     (b"set-cookie", session_cookie.encode()),
                     (b"set-cookie", csrf_cookie.encode()),
-                    (b"set-cookie", self._auth_service.clear_state_cookie_header().encode()),
+                    (b"set-cookie", auth_service.clear_state_cookie_header().encode()),
                 ],
             )
             return
@@ -187,12 +191,12 @@ class AsgiGovernedReadApplication:
                 max_body_bytes=self._max_body_bytes,
             )
             try:
-                self._auth_service.session_resolver.resolve(environ)
+                auth_service.session_resolver.resolve(environ)
             except PermissionError:
                 await self._send_json(send, 403, {"error": "Request not authorized."})
                 return
-            self._auth_service.logout(session_id_from_environ(environ, self._auth_service.security))
-            session_cookie, csrf_cookie = self._auth_service.clear_session_headers()
+            auth_service.logout(session_id_from_environ(environ, auth_service.security))
+            session_cookie, csrf_cookie = auth_service.clear_session_headers()
             await self._send_response(
                 send,
                 204,

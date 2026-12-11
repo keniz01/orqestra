@@ -41,8 +41,8 @@ class GovernedReadWorkflow:
         status = "completed"
         try:
             for step in request.steps:
-                outcome = await workflow.execute_activity(
-                    GovernedActivities.execute_step,
+                outcome: StepOutcome = await workflow.execute_activity(
+                    GovernedActivities.execute_step,  # type: ignore[call-overload]  # instance-method activity resolves by defn name at runtime
                     StepExecutionRequest(
                         org_id=request.org_id,
                         user_id=request.user_id,
@@ -76,7 +76,7 @@ class GovernedReadWorkflow:
         self, request: GovernedWorkflowRequest, status: str, steps_completed: int
     ) -> None:
         await workflow.execute_activity(
-            GovernedActivities.record_terminal_state,
+            GovernedActivities.record_terminal_state,  # type: ignore[arg-type]  # instance-method activity resolves by defn name at runtime
             TerminalStateRequest(
                 org_id=request.org_id,
                 actor_user_id=request.user_id,

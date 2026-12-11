@@ -72,7 +72,7 @@ class MetadataIngestionService:
         if any(source.tenant_id != principal.org_id for source in sources):
             raise CatalogScopeError("collector returned metadata for another tenant")
         for source in sources:
-            _require_provenance(source)
+            provenance = _require_provenance(source)
             self._repository.upsert(principal, source)
             if self._ledger is not None:
                 self._ledger.append(
@@ -87,24 +87,26 @@ class MetadataIngestionService:
                         payload={
                             "source_id": source.source_id,
                             "source_kind": source.kind.value,
-                            "source_system": source.provenance.source_system,
-                            "source_object": source.provenance.source_object,
-                            "collector": source.provenance.collector,
+                            "source_system": provenance.source_system,
+                            "source_object": provenance.source_object,
+                            "collector": provenance.collector,
                         },
                     )
                 )
         return sources
 
 
-def _require_provenance(source: DataSourceMetadata) -> None:
+def _require_provenance(source: DataSourceMetadata) -> Provenance:
     if source.provenance is None:
         raise ValueError("source provenance is required for ingestion")
+    provenance = source.provenance
     for table in source.tables:
         if table.provenance is None:
             raise ValueError("table provenance is required for ingestion")
         for column in table.columns:
             if column.provenance is None:
                 raise ValueError("column provenance is required for ingestion")
+    return provenance
 
 
 def _require_write_scope(principal: Principal, source: DataSourceMetadata) -> None:

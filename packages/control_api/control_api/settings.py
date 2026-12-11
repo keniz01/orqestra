@@ -25,11 +25,11 @@ def read_setting(name: str) -> str:
     """Read a setting, preferring its secret file over the environment."""
     file_name = os.getenv(f"{name}_FILE")
     if file_name:
-        value = Path(file_name).read_text(encoding="utf-8").strip()
-        if value:
-            return value
-    value = os.getenv(name)
-    return value.strip() if value is not None and value.strip() else ""
+        file_value = Path(file_name).read_text(encoding="utf-8").strip()
+        if file_value:
+            return file_value
+    env_value = os.getenv(name)
+    return env_value.strip() if env_value is not None and env_value.strip() else ""
 
 
 def required_setting(name: str, *, default: str | None = None) -> str:

@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 
@@ -41,7 +41,7 @@ class SecretsManagerUnavailableError(RuntimeError):
 class Boto3SecretsManagerResolver:
     """Resolve JSON connector credentials from AWS Secrets Manager."""
 
-    def __init__(self, *, client: object | None = None) -> None:
+    def __init__(self, *, client: Any | None = None) -> None:
         self._client = client
 
     async def resolve(self, reference: SecretReference) -> Mapping[str, str]:
@@ -101,7 +101,7 @@ class Boto3SecretsManagerResolver:
         return response
 
     @staticmethod
-    def _build_client() -> object:
+    def _build_client() -> Any:
         try:
             import boto3
         except ImportError as exc:

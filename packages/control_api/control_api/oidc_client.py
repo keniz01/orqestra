@@ -16,6 +16,10 @@ from .settings import read_setting as _read_setting
 from .settings import required_setting as _required_setting
 
 
+_DEFAULT_TENANT_CLAIM = "https://app.secure-db-access-gateway.org/tenant_id"
+_DEFAULT_ROLES_CLAIM = "https://app.read-only-database-explorer.org/roles"
+
+
 @dataclass(frozen=True, slots=True)
 class OidcClientConfiguration:
     """Server-owned OIDC client settings."""
@@ -25,8 +29,8 @@ class OidcClientConfiguration:
     client_secret: str
     redirect_uri: str
     scope: str = "openid profile email"
-    tenant_claim: str = "https://app.secure-db-access-gateway.org/tenant_id"
-    roles_claim: str = "https://app.read-only-database-explorer.org/roles"
+    tenant_claim: str = _DEFAULT_TENANT_CLAIM
+    roles_claim: str = _DEFAULT_ROLES_CLAIM
 
     @classmethod
     def from_environment(cls) -> OidcClientConfiguration:
@@ -38,11 +42,11 @@ class OidcClientConfiguration:
             scope=_read_setting("ORQESTRA_OIDC_SCOPE") or "openid profile email",
             tenant_claim=(
                 _read_setting("ORQESTRA_OIDC_TENANT_CLAIM")
-                or cls.tenant_claim
+                or _DEFAULT_TENANT_CLAIM
             ),
             roles_claim=(
                 _read_setting("ORQESTRA_OIDC_ROLES_CLAIM")
-                or cls.roles_claim
+                or _DEFAULT_ROLES_CLAIM
             ),
         )
         if _read_setting("ORQESTRA_ENVIRONMENT").lower() in {"prod", "production"}:
@@ -214,7 +218,12 @@ def _principal_from_claims(
 ) -> Principal | None:
     user_id = claims.get("sub")
     org_id = _claim_value(claims, configuration.tenant_claim)
-    if not all(isinstance(value, str) and value.strip() for value in (user_id, org_id)):
+    if (
+        not isinstance(user_id, str)
+        or not isinstance(org_id, str)
+        or not user_id.strip()
+        or not org_id.strip()
+    ):
         return None
     roles = claims.get("roles") or _claim_value(claims, configuration.roles_claim) or []
     if isinstance(roles, str):

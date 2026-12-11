@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from execution_kernel import validate_read_query
 
@@ -178,15 +178,20 @@ class _PsycopgConnectionFactory:
             raise ValueError("Connector secret contains an unsupported field.")
         if any(not isinstance(value, str) or not value for value in credentials.values()):
             raise ValueError("Connector secret values must be non-empty strings.")
-        return await AsyncConnection.connect(
-            target,
-            connect_timeout=connect_timeout,
-            row_factory=_dict_row_factory(),
-            **dict(credentials),
+        connect_kwargs: dict[str, Any] = {
+            "connect_timeout": connect_timeout,
+            "row_factory": _dict_row_factory(),
+        }
+        connect_kwargs.update(credentials)
+        # psycopg stubs type connect_timeout as int|str and credential kwargs
+        # narrowly; both are runtime-valid psycopg usage here.
+        return cast(
+            AsyncPostgresConnection,
+            await AsyncConnection.connect(target, **connect_kwargs),  # type: ignore[arg-type]
         )
 
 
-def _dict_row_factory() -> object:
+def _dict_row_factory() -> Any:
     try:
         from psycopg.rows import dict_row
     except ImportError as exc:

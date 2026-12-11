@@ -337,10 +337,14 @@ def _parse_provider_plan(
         arguments = raw_step.get("arguments", {})
         if not isinstance(arguments, Mapping):
             raise ModelProviderResponseError("Model provider step arguments are invalid.")
+        step_id = raw_step.get("step_id")
+        capability = raw_step.get("capability")
+        if not isinstance(step_id, str) or not isinstance(capability, str):
+            raise ModelProviderResponseError("Model provider step identity is invalid.")
         steps.append(
             ReadPlanStep(
-                raw_step.get("step_id"),
-                raw_step.get("capability"),
+                step_id,
+                capability,
                 arguments,
             )
         )

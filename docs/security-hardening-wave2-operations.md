@@ -163,6 +163,7 @@ services.
 |---|---|---|
 | Unit and contract tests | `python -m pytest -q` (CI job `python`) | `pyproject.toml` `testpaths` for all packages plus `tests/integration` |
 | Python lint | `ruff check --select F packages tests` (CI job `python-lint`) | undefined names, unused imports, and unused variables in `packages/` and `tests/` |
+| Python type checking | `mypy packages/*/` (CI job `python-typecheck`, config in `pyproject.toml` `[tool.mypy]`) | production packages under `packages/` (tests excluded by config); full cross-package resolution |
 | Dependency audit | `pip-audit --skip-editable` (CI job `python`) | installed runtime dependencies |
 | Frontend lint and build | `npm ci && npm run lint && npm run build` (CI job `frontend`) | `apps/experience-web` |
 | Compose and image build | `./scripts/validate-compose.sh`, `./scripts/validate-wave2-compose.sh`, `docker build` of `Dockerfile.control` and `Dockerfile.web` (CI job `compose`) | every Compose overlay and production Dockerfile |
@@ -196,9 +197,9 @@ Negative-test inventory required by the Wave 2 handoff:
 
 Deferred: OWASP ZAP may only run against an isolated test deployment with
 non-production credentials (Wave 2 handoff). No such deployment exists yet;
-do not enable it against staging or production. Python type checking is not
-yet a required gate because no deterministic clean baseline exists; enabling
-it is a plan-level follow-up outside Wave 2.
+do not enable it against staging or production. Python type checking became
+a required gate in Wave 3 (workstream C): clean on all production packages
+with tests excluded by config; enabling it for test code is future work.
 
 ## Evidence required before deletion
 

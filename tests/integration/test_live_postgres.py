@@ -143,6 +143,52 @@ def test_real_postgres_connector_rejects_mutation():
         )
 
 
+def test_provisioned_readonly_role_fails_closed_for_tenant_access():
+    """Acceptance check for the deployment-provisioned, least-privilege role."""
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    source_id = f"role-acceptance-{os.getpid()}-{datetime.now(timezone.utc).timestamp()}"
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            """
+            INSERT INTO catalog_sources
+                (org_id, source_id, metadata_json, classification, created_at, updated_at)
+            VALUES ('org-1', %s, '{}'::jsonb, 0, now(), now())
+            """,
+            (source_id,),
+        )
+        # This role must already have been provisioned by the deployment script.
+        connection.execute("SET LOCAL ROLE orqestra_tenant_readonly")
+        connection.execute("RESET app.org_id")
+        assert connection.execute(
+            "SELECT count(*) FROM catalog_sources WHERE source_id = %s",
+            (source_id,),
+        ).fetchone()[0] == 0
+
+        connection.execute("SELECT set_config('app.org_id', 'org-1', true)")
+        assert connection.execute(
+            "SELECT count(*) FROM catalog_sources WHERE source_id = %s",
+            (source_id,),
+        ).fetchone()[0] == 1
+        connection.execute("SELECT set_config('app.org_id', 'org-2', true)")
+        assert connection.execute(
+            "SELECT count(*) FROM catalog_sources WHERE source_id = %s",
+            (source_id,),
+        ).fetchone()[0] == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with connection.transaction():
+                connection.execute(
+                    """
+                    INSERT INTO catalog_sources
+                        (org_id, source_id, metadata_json, classification, created_at, updated_at)
+                    VALUES ('org-1', %s, '{}'::jsonb, 0, now(), now())
+                    """,
+                    (f"{source_id}-write",),
+                )
+        connection.execute("RESET ROLE")
+        connection.execute("DELETE FROM catalog_sources WHERE source_id = %s", (source_id,))
+
+
 def test_pgvector_tables_require_matching_tenant_context():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)

@@ -1,11 +1,40 @@
 # Temporal Migration Design
 
-**Status:** Wave 1 design baseline
-**As of:** 2026-12-05
+**Status:** Contracts implemented; production cutover pending operator evidence
+**As of:** 2026-12-11
 
 Temporal will replace the custom workflow reliability implementation. The
 current PostgreSQL tables remain a bounded migration surface, not a second
 long-term workflow engine.
+
+## Implemented repository contracts
+
+- **Export preflight** (`packages/workflow_reliability/workflow_reliability/export.py`):
+  deterministic manifest with per-table row counts and SHA-256 checksums over
+  `workflow_leases`, `workflow_idempotency`, `workflow_cancellations`, and
+  `workflow_checkpoints`; rows without explicit `org_id` ownership and
+  duplicate composite primary keys are rejected.
+- **Workflow contracts** (`packages/temporal_workflows/`):
+  `temporal_workflow_id` derives `orqestra:<org_id>:<workflow_id>` from the
+  existing tenant and workflow identity (separators rejected inside either
+  part); `GovernedReadWorkflow` executes steps in order with bounded activity
+  retries/timeouts; `execute_step` is keyed by tenant/workflow/step in the
+  idempotency store so retries and replays return the recorded outcome
+  instead of repeating side effects; cancellation and failure record an
+  auditable terminal governance event before the workflow exits;
+  `shadow_verify` compares legacy and Temporal step outcomes explicitly for
+  the dual-run window. Behavior is proven by time-skipping Temporal tests
+  (happy path, lost-response idempotency, transient retry, exhausted-retry
+  failure, cancellation terminal state).
+
+## Remaining operator evidence
+
+- Provisioned production Temporal namespace, worker identity, TLS/auth, and
+  persistence/backup (wave2-operations action 6).
+- Dual-run/shadow metrics during the bounded migration window, then caller
+  cutover and historical-state verification.
+- Removal of legacy tables and custom reliability code only after that
+  evidence exists (workstream G).
 
 ## Ownership split
 

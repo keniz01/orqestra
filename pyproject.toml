@@ -11,6 +11,7 @@ dependencies = [
     "pyjwt>=2.10,<3",
     "redis>=5,<7",
     "sqlglot>=26,<27",
+    "temporalio>=1.29,<2",
     "uvicorn[standard]>=0.34,<1",
 ]
 
@@ -30,6 +31,7 @@ pythonpath = [
     "packages/workflow_reliability",
     "packages/semantic_catalog",
     "packages/governed_orchestrator",
+    "packages/temporal_workflows",
 ]
 testpaths = [
     "packages/execution_kernel/tests",
@@ -44,4 +46,5 @@ testpaths = [
     "packages/semantic_catalog/tests",
     "tests/integration",
     "packages/governed_orchestrator/tests",
+    "packages/temporal_workflows/tests",
 ]

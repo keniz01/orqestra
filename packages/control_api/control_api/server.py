@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from collections.abc import Mapping
@@ -22,7 +21,8 @@ from control_api.auth_flow import OidcSessionAuth
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
 from control_api.session_auth import SessionPrincipalResolver, SessionSecurityConfiguration
 from control_api.session_store import OpaqueSessionStore
-from connector_execution import Boto3SecretsManagerResolver, SecretReference, SecretResolver
+from control_api.query_executor import PostgresQueryExecutor
+from connector_execution import Boto3SecretsManagerResolver
 from execution_kernel import (
     ExecutionKernel,
     OpaPolicyEvaluator,
@@ -59,59 +59,6 @@ from read_workflows import (
     ReferenceTypedPlanGenerator,
 )
 from semantic_catalog import PostgresSemanticCatalog
-
-
-class _PostgresQueryExecutor:
-    """Synchronous read-only PostgreSQL executor used behind ASGI worker threads."""
-
-    def __init__(self, secret_resolver: SecretResolver) -> None:
-        self._secret_resolver = secret_resolver
-
-    def execute(self, binding, query, params):
-        try:
-            import psycopg
-            from psycopg.rows import dict_row
-        except ImportError as exc:
-            raise RuntimeError("psycopg is required for PostgreSQL execution.") from exc
-
-        if binding.secret_ref is None:
-            raise RuntimeError("Tenant database binding has no secret reference.")
-        if not binding.allows_target():
-            raise PermissionError("Tenant database target is not allowlisted for egress.")
-        credentials = asyncio.run(
-            self._secret_resolver.resolve(SecretReference(binding.secret_ref))
-        )
-        allowed_credentials = {
-            "dbname",
-            "host",
-            "port",
-            "user",
-            "password",
-            "sslmode",
-            "sslrootcert",
-            "sslcert",
-            "sslkey",
-        }
-        if any(key not in allowed_credentials for key in credentials):
-            raise ValueError("Connector secret contains an unsupported field.")
-        if any(not isinstance(value, str) or not value for value in credentials.values()):
-            raise ValueError("Connector secret values must be non-empty strings.")
-        with psycopg.connect(
-            binding.target,
-            connect_timeout=float(os.getenv("ORQESTRA_DB_CONNECT_TIMEOUT", "5")),
-            row_factory=dict_row,
-            **dict(credentials),
-        ) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT set_config('app.org_id', %s, true)",
-                    (binding.org_id,),
-                )
-                cursor.execute("SET TRANSACTION READ ONLY")
-                timeout_ms = int(float(os.getenv("ORQESTRA_DB_TIMEOUT", "30")) * 1000)
-                cursor.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms'")
-                cursor.execute(query.sql, params)
-                return tuple(cursor.fetchmany(5001))
 
 
 class _ServerOwnedQueryBuilder:
@@ -170,7 +117,7 @@ def create_application() -> AsgiGovernedReadApplication:
     kernel = ExecutionKernel(
         tenants=TenantBindingRegistry(tenant_bindings),
         policy=policy,
-        executor=_PostgresQueryExecutor(secret_resolver),
+        executor=PostgresQueryExecutor(secret_resolver),
         audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
     )
     capability_executor = KernelCapabilityExecutor(

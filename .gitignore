@@ -12,3 +12,4 @@ build/
 secrets/
 .local/
 .DS_Store
+.mypy_cache/

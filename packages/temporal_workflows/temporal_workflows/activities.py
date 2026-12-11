@@ -97,26 +97,26 @@ class GovernedActivities:
         self._audit_sink = audit_sink
 
     @activity.defn(name=STEP_ACTIVITY_NAME)
-    def execute_step(self, request: StepExecutionRequest) -> StepOutcome:
+    def execute_step(self, execution: StepExecutionRequest) -> StepOutcome:
         principal = Principal(
-            user_id=request.user_id,
-            org_id=request.org_id,
-            roles=frozenset(request.roles),
+            user_id=execution.user_id,
+            org_id=execution.org_id,
+            roles=frozenset(execution.roles),
         )
         step = ReadPlanStep(
-            step_id=request.step.step_id,
-            capability=request.step.capability,
-            arguments=dict(request.step.arguments),
+            step_id=execution.step.step_id,
+            capability=execution.step.capability,
+            arguments=dict(execution.step.arguments),
         )
-        key = f"{request.workflow_id}:{request.step.step_id}"
+        key = f"{execution.workflow_id}:{execution.step.step_id}"
         request_hash = _step_request_hash(step.capability, step.arguments)
         try:
             return self._idempotency.execute(
-                request.org_id,
+                execution.org_id,
                 key,
                 request_hash,
                 lambda: _outcome_of(
-                    self._executor.execute(principal, request.workflow_id, step)
+                    self._executor.execute(principal, execution.workflow_id, step)
                 ),
             )
         except IdempotencyConflict as exc:

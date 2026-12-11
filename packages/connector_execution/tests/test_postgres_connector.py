@@ -5,11 +5,14 @@ import asyncio
 import pytest
 
 from connector_execution import (
+    AsyncConnectorRunner,
     AsyncPostgresConnector,
     CancellationToken,
     ConnectorBinding,
+    ConnectorBindingRegistry,
     ConnectorIdentity,
     EgressPolicy,
+    ExecutionTimeout,
     SecretReference,
 )
 from connector_execution.contracts import BoundExecutionRequest, ExecutionRequest
@@ -136,4 +139,37 @@ def test_postgres_connector_rejects_non_read_query_before_connecting():
 
     with pytest.raises(ValueError):
         asyncio.run(connector.execute(bound, CancellationToken()))
+    assert factory.target is None
+
+
+def test_denied_egress_precedes_secret_resolution_and_connection_attempt():
+    connection = Connection()
+    factory = Factory(connection)
+
+    class CountingResolver:
+        called = False
+
+        async def resolve(self, reference):
+            self.called = True
+            return {"user": "readonly"}
+
+    resolver = CountingResolver()
+    connector = AsyncPostgresConnector(factory, secret_resolver=resolver)
+    request = ExecutionRequest(
+        Principal("user-1", "org-1"), "analytics", "SELECT amount FROM revenue"
+    )
+    binding = ConnectorBinding(
+        ConnectorIdentity("org-1", "analytics", "postgres"),
+        "postgresql://not-allowlisted",
+        SecretReference("connectors/org-1/analytics"),
+        EgressPolicy(frozenset({"postgresql://approved-only"})),
+    )
+    runner = AsyncConnectorRunner(
+        ConnectorBindingRegistry({("org-1", "analytics"): binding})
+    )
+
+    with pytest.raises(PermissionError, match="egress"):
+        asyncio.run(runner.run(request, connector, timeout=ExecutionTimeout(1)))
+
+    assert resolver.called is False
     assert factory.target is None

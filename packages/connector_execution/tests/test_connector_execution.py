@@ -16,6 +16,7 @@ from connector_execution import (
     ConnectorResolutionError,
     ConnectorTimeoutError,
     Boto3SecretsManagerResolver,
+    SecretsManagerUnavailableError,
     EgressPolicy,
     ExecutionRequest,
     ExecutionTimeout,
@@ -214,6 +215,50 @@ def test_secret_manager_resolver_rejects_malformed_secret_payload():
                 SecretReference("connectors/org-1/analytics")
             )
         )
+
+
+def test_secret_manager_unavailable_response_is_sanitized():
+    from botocore.exceptions import ClientError
+
+    class Client:
+        def get_secret_value(self, **request):
+            raise ClientError(
+                {"Error": {"Code": "AccessDeniedException", "Message": "private detail"}},
+                "GetSecretValue",
+            )
+
+    with pytest.raises(SecretsManagerUnavailableError) as error:
+        asyncio.run(
+            Boto3SecretsManagerResolver(client=Client()).resolve(
+                SecretReference("connectors/org-1/analytics")
+            )
+        )
+    assert str(error.value) == "Connector secret is unavailable."
+    assert "private detail" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"SecretBinary": b"\xff"},
+        {"SecretString": "not-json"},
+        {"SecretString": '{"password": 42}'},
+        [],
+    ],
+)
+def test_secret_manager_invalid_responses_fail_closed_without_payload_details(response):
+    class Client:
+        def get_secret_value(self, **request):
+            return response
+
+    with pytest.raises(SecretsManagerUnavailableError) as error:
+        asyncio.run(
+            Boto3SecretsManagerResolver(client=Client()).resolve(
+                SecretReference("connectors/org-1/analytics")
+            )
+        )
+    assert "private" not in str(error.value)
+    assert "password" not in str(error.value)
 
 
 @pytest.mark.parametrize(

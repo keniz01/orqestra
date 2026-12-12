@@ -109,6 +109,11 @@ services:
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
       AWS_ACCESS_KEY_ID: ${ORQESTRA_AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${ORQESTRA_AWS_SECRET_ACCESS_KEY:-}
+      ORQESTRA_WORKFLOW_BACKEND: ${ORQESTRA_WORKFLOW_BACKEND:-legacy}
+      ORQESTRA_TEMPORAL_ADDRESS: ${ORQESTRA_TEMPORAL_ADDRESS:-temporal:7233}
+      ORQESTRA_TEMPORAL_NAMESPACE: ${ORQESTRA_TEMPORAL_NAMESPACE:-default}
+      ORQESTRA_TEMPORAL_TASK_QUEUE: ${ORQESTRA_TEMPORAL_TASK_QUEUE:-orqestra-governed-read}
+      ORQESTRA_TEMPORAL_TLS: ${ORQESTRA_TEMPORAL_TLS:-false}
     secrets:
       - oidc_issuer
       - oidc_client_id
@@ -121,6 +126,7 @@ services:
     networks:
       - frontend
       - backend
+      - temporal_api
     depends_on:
       postgres:
         condition: service_healthy
@@ -165,6 +171,52 @@ services:
       - backend
     depends_on:
       postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  temporal-worker:
+    profiles:
+      - temporal-worker
+    build:
+      context: .
+      dockerfile: Dockerfile.control
+    command: ["python", "-m", "control_api.worker_main"]
+    environment:
+      ORQESTRA_CONTROL_DATABASE_DSN_FILE: /run/secrets/control_database_dsn
+      ORQESTRA_TENANT_DATABASES_FILE: /run/secrets/tenant_databases
+      ORQESTRA_DATABASE_ID: ${ORQESTRA_DATABASE_ID:-analytics}
+      ORQESTRA_OPA_URL: http://opa:8181
+      ORQESTRA_OPA_TIMEOUT: ${ORQESTRA_OPA_TIMEOUT:-1.0}
+      ORQESTRA_AUDIT_WORM_ENDPOINT: ${ORQESTRA_AUDIT_WORM_ENDPOINT:-}
+      ORQESTRA_AUDIT_WORM_BUCKET: ${ORQESTRA_AUDIT_WORM_BUCKET:-}
+      ORQESTRA_AUDIT_WORM_PREFIX: ${ORQESTRA_AUDIT_WORM_PREFIX:-orqestra-audit}
+      ORQESTRA_AUDIT_WORM_REGION: ${ORQESTRA_AUDIT_WORM_REGION:-us-east-1}
+      ORQESTRA_AUDIT_WORM_RETENTION_DAYS: ${ORQESTRA_AUDIT_WORM_RETENTION_DAYS:-2555}
+      ORQESTRA_WORKFLOW_BACKEND: ${ORQESTRA_WORKFLOW_BACKEND:-temporal}
+      ORQESTRA_TEMPORAL_ADDRESS: ${ORQESTRA_TEMPORAL_ADDRESS:-temporal:7233}
+      ORQESTRA_TEMPORAL_NAMESPACE: ${ORQESTRA_TEMPORAL_NAMESPACE:-default}
+      ORQESTRA_TEMPORAL_TASK_QUEUE: ${ORQESTRA_TEMPORAL_TASK_QUEUE:-orqestra-governed-read}
+      ORQESTRA_TEMPORAL_TLS: ${ORQESTRA_TEMPORAL_TLS:-false}
+      AWS_ENDPOINT_URL: ${ORQESTRA_AWS_ENDPOINT_URL:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${ORQESTRA_AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${ORQESTRA_AWS_SECRET_ACCESS_KEY:-}
+    secrets:
+      - tenant_databases
+      - control_database_dsn
+    networks:
+      - backend
+      - temporal_api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      opa:
         condition: service_healthy
     read_only: true
     tmpfs:
@@ -259,6 +311,7 @@ networks:
   frontend:
   backend:
     internal: true
+  temporal_api:
 
 volumes:
   postgres_data:

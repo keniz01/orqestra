@@ -1,0 +1,511 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+from execution_kernel import Principal
+from governance import InMemoryGovernanceLedger
+from governed_orchestrator import InMemoryWorkflowReportStore
+from read_workflows import (
+    CapabilityResultState,
+    DeterministicReadWorkflowPlanner,
+    Evidence,
+    GovernedCapabilityResult,
+    GovernedContext,
+    ReadPlanStep,
+    WorkflowResultState,
+    serialize_governed_capability_result,
+)
+from task_runtime import InMemoryTaskStore, PlanStep, TaskStatus
+from temporal_workflows import StepOutcome
+from workflow_reliability import IdempotencyRecord
+from workflow_reliability.store import InMemoryIdempotencyStore
+
+from control_api.settings import TemporalSettings, temporal_settings_from_environment
+from control_api.temporal_runtime import (
+    TemporalRuntime,
+    TemporalRuntimeUnavailableError,
+)
+from control_api.temporal_service import WorkflowBackendService
+
+
+def principal() -> Principal:
+    return Principal(user_id="user-1", org_id="org-1", roles=frozenset({"viewer"}))
+
+
+def succeeded(step: ReadPlanStep, value: object = {"rows": 1}) -> GovernedCapabilityResult:
+    return GovernedCapabilityResult(
+        step_id=step.step_id,
+        capability=step.capability,
+        state=CapabilityResultState.SUCCEEDED,
+        value=value,
+        evidence=(
+            Evidence(
+                source="warehouse",
+                reference="table:revenue",
+                capability=step.capability,
+                observed_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                query_hash=f"hash-{step.step_id}",
+            ),
+        ),
+        confidence=0.9,
+        query_hash=f"hash-{step.step_id}",
+    )
+
+
+class FakeExecutor:
+    def __init__(self, *, deny: bool = False) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.deny = deny
+
+    def execute(self, principal, task_id, step):
+        self.calls.append((task_id, step.step_id))
+        if self.deny:
+            raise PermissionError("denied by policy")
+        return succeeded(step)
+
+
+class FakeStepResults:
+    def __init__(self) -> None:
+        self.records: dict[tuple[str, str], IdempotencyRecord] = {}
+
+    def put(self, org_id: str, workflow_id: str, result: GovernedCapabilityResult) -> None:
+        key = f"{workflow_id}:{result.step_id}"
+        self.records[(org_id, key)] = IdempotencyRecord(
+            key=key,
+            request_hash="hash-request",
+            response=serialize_governed_capability_result(result),
+        )
+
+    def get(self, org_id: str, key: str) -> IdempotencyRecord | None:
+        return self.records.get((org_id, key))
+
+
+class FakeRuntime:
+    def __init__(
+        self,
+        step_results: FakeStepResults,
+        *,
+        available: bool = True,
+        temporal_state: str = "succeeded",
+        fail: bool = False,
+    ) -> None:
+        self.step_results = step_results
+        self.available = available
+        self.temporal_state = temporal_state
+        self.fail = fail
+        self.cancelled: list[tuple[str, str]] = []
+        self.runs: list[str] = []
+
+    def run_workflow(self, principal, workflow_id, steps):
+        self.runs.append(workflow_id)
+        if self.fail or not self.available:
+            raise RuntimeError("temporal unavailable")
+        outcomes = []
+        for step in steps:
+            result = succeeded(step, value={"source": "temporal"})
+            self.step_results.put(principal.org_id, workflow_id, result)
+            outcomes.append(
+                StepOutcome(
+                    step_id=step.step_id,
+                    capability=step.capability,
+                    state=self.temporal_state,
+                    query_hash=result.query_hash,
+                )
+            )
+        from temporal_workflows import GovernedWorkflowOutcome
+
+        return GovernedWorkflowOutcome(
+            workflow_id=workflow_id,
+            steps=tuple(outcomes),
+            terminal_status="completed",
+        )
+
+    def cancel(self, org_id: str, workflow_id: str) -> None:
+        self.cancelled.append((org_id, workflow_id))
+
+
+def make_service(
+    *,
+    backend: str,
+    runtime: FakeRuntime,
+    step_results: FakeStepResults,
+    executor: FakeExecutor,
+    ledger: InMemoryGovernanceLedger,
+    recorder: list[tuple[bool, tuple[str, ...]]] | None = None,
+) -> tuple[WorkflowBackendService, InMemoryTaskStore, InMemoryWorkflowReportStore]:
+    tasks = InMemoryTaskStore()
+    reports = InMemoryWorkflowReportStore()
+    service = WorkflowBackendService(
+        backend=backend,
+        planner=DeterministicReadWorkflowPlanner(),
+        runtime=runtime,  # type: ignore[arg-type]
+        tasks=tasks,
+        reports=reports,
+        step_results=step_results,
+        ledger=ledger,
+        executor=executor,
+        shadow_recorder=(
+            (lambda matched, diffs: recorder.append((matched, diffs)))
+            if recorder is not None
+            else None
+        ),
+    )
+    return service, tasks, reports
+
+
+def test_temporal_mode_returns_temporal_assembled_report() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results)
+    executor = FakeExecutor()
+    service, tasks, _reports = make_service(
+        backend="temporal",
+        runtime=runtime,
+        step_results=step_results,
+        executor=executor,
+        ledger=InMemoryGovernanceLedger(),
+    )
+
+    outcome = service.run_goal(
+        principal(), "show revenue", GovernedContext("org-1", ())
+    )
+
+    assert outcome.report is not None
+    assert outcome.report.state is WorkflowResultState.COMPLETED
+    assert outcome.report.values == {"discover": {"source": "temporal"}}
+    assert executor.calls == []  # temporal worker executed, not process-local
+    assert tasks.get(principal(), outcome.task.task_id).status is TaskStatus.COMPLETED
+
+
+def test_shadow_mode_returns_legacy_result_and_records_match() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results)
+    recorder: list[tuple[bool, tuple[str, ...]]] = []
+    ledger = InMemoryGovernanceLedger()
+    service, _tasks, _reports = make_service(
+        backend="shadow",
+        runtime=runtime,
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=ledger,
+        recorder=recorder,
+    )
+
+    outcome = service.run_goal(
+        principal(), "show revenue", GovernedContext("org-1", ())
+    )
+
+    assert outcome.report is not None
+    assert outcome.report.state is WorkflowResultState.COMPLETED
+    assert outcome.report.values == {"discover": {"rows": 1}}  # legacy authoritative
+    assert recorder == [(True, ())]
+    assert any(
+        e.event_type == "workflow.shadow_verified"
+        for e in ledger.events_for(principal())
+    )
+
+
+def test_shadow_mode_records_divergence_and_still_returns_legacy() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results, temporal_state="failed")
+    recorder: list[tuple[bool, tuple[str, ...]]] = []
+    ledger = InMemoryGovernanceLedger()
+    service, _tasks, _reports = make_service(
+        backend="shadow",
+        runtime=runtime,
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=ledger,
+        recorder=recorder,
+    )
+
+    outcome = service.run_goal(
+        principal(), "show revenue", GovernedContext("org-1", ())
+    )
+
+    assert outcome.report is not None
+    assert outcome.report.state is WorkflowResultState.COMPLETED
+    assert recorder and recorder[0][0] is False
+    assert any(
+        e.event_type == "workflow.shadow_diverged"
+        for e in ledger.events_for(principal())
+    )
+
+
+def test_temporal_failure_produces_failed_report_not_success_shape() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results, fail=True)
+    service, tasks, _reports = make_service(
+        backend="temporal",
+        runtime=runtime,
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=InMemoryGovernanceLedger(),
+    )
+
+    outcome = service.run_goal(
+        principal(), "show revenue", GovernedContext("org-1", ())
+    )
+
+    assert outcome.report is not None
+    assert outcome.report.state is WorkflowResultState.FAILED
+    assert tasks.get(principal(), outcome.task.task_id).status is TaskStatus.FAILED
+
+
+def test_backend_cancel_delegates_with_principal_tenant() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results)
+    service, tasks, _reports = make_service(
+        backend="temporal",
+        runtime=runtime,
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=InMemoryGovernanceLedger(),
+    )
+    task = tasks.create(
+        principal(),
+        "goal",
+        [PlanStep("s1", "catalog.search_semantic_metadata", {})],
+    )
+    task = tasks.transition(
+        principal(), task.task_id, TaskStatus.RUNNING, expected_version=task.version
+    )
+
+    service.cancel(principal(), task.task_id)
+
+    assert runtime.cancelled == [("org-1", task.task_id)]
+    assert tasks.get(principal(), task.task_id).status is TaskStatus.CANCELLED
+
+
+# -- settings -----------------------------------------------------------------
+
+
+def _clear_temporal_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "ORQESTRA_WORKFLOW_BACKEND",
+        "ORQESTRA_TEMPORAL_ADDRESS",
+        "ORQESTRA_TEMPORAL_NAMESPACE",
+        "ORQESTRA_TEMPORAL_TASK_QUEUE",
+        "ORQESTRA_TEMPORAL_TLS",
+        "ORQESTRA_TEMPORAL_API_KEY",
+        "ORQESTRA_TEMPORAL_API_KEY_FILE",
+        "ORQESTRA_ENVIRONMENT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_workflow_backend_defaults_to_legacy(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_temporal_env(monkeypatch)
+    settings = temporal_settings_from_environment()
+    assert settings.backend == "legacy"
+    assert settings.enabled is False
+
+
+def test_unknown_workflow_backend_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_temporal_env(monkeypatch)
+    monkeypatch.setenv("ORQESTRA_WORKFLOW_BACKEND", "carrier-pigeon")
+    with pytest.raises(ValueError, match="not allowlisted"):
+        temporal_settings_from_environment()
+
+
+def test_production_temporal_requires_tls_or_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_temporal_env(monkeypatch)
+    monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "production")
+    monkeypatch.setenv("ORQESTRA_WORKFLOW_BACKEND", "temporal")
+    with pytest.raises(ValueError, match="required in production"):
+        temporal_settings_from_environment()
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS", "true")
+    assert temporal_settings_from_environment().tls is True
+
+
+# -- runtime bridge -------------------------------------------------------------
+
+
+class _FakeHandle:
+    def __init__(self, outcome, cancelled: list[str]) -> None:
+        self._outcome = outcome
+        self._cancelled = cancelled
+
+    async def result(self):
+        return self._outcome
+
+    async def cancel(self) -> None:
+        self._cancelled.append("cancelled")
+
+
+class _FakeClient:
+    def __init__(self) -> None:
+        self.started: list[str] = []
+        self.cancelled: list[str] = []
+
+    async def start_workflow(self, fn, request, *, id, task_queue):
+        self.started.append(id)
+        from temporal_workflows import GovernedWorkflowOutcome
+
+        outcome = GovernedWorkflowOutcome(
+            workflow_id=request.workflow_id,
+            steps=tuple(
+                StepOutcome(
+                    step_id=s.step_id, capability=s.capability, state="succeeded"
+                )
+                for s in request.steps
+            ),
+            terminal_status="completed",
+        )
+        return _FakeHandle(outcome, self.cancelled)
+
+    def get_workflow_handle(self, workflow_id):
+        return _FakeHandle(None, self.cancelled)
+
+
+def test_temporal_runtime_bridges_sync_calls_over_event_loop_thread() -> None:
+    fake = _FakeClient()
+
+    async def factory():
+        return fake
+
+    runtime = TemporalRuntime(
+        TemporalSettings(backend="temporal", address="x:7233", namespace="default"),
+        client_factory=factory,
+    )
+    try:
+        assert runtime.ready() is True
+        step = ReadPlanStep("s1", "analytics.read", {})
+        outcome = runtime.run_workflow(principal(), "task-9", [step])
+        assert outcome.workflow_id == "task-9"
+        assert fake.started == ["orqestra:org-1:task-9"]
+        runtime.cancel("org-1", "task-9")
+        assert fake.cancelled == ["cancelled"]
+    finally:
+        runtime.close()
+
+
+def test_temporal_runtime_connection_failure_is_not_ready() -> None:
+    async def factory():
+        raise OSError("no temporal")
+
+    runtime = TemporalRuntime(
+        TemporalSettings(backend="shadow", address="x:7233", namespace="default"),
+        client_factory=factory,
+    )
+    try:
+        assert runtime.ready() is False
+        with pytest.raises(TemporalRuntimeUnavailableError):
+            runtime.run_workflow(
+                principal(), "task-1", [ReadPlanStep("s1", "analytics.read", {})]
+            )
+    finally:
+        runtime.close()
+
+
+# -- HTTP cancel route ---------------------------------------------------------
+
+
+def test_http_cancel_route_delegates_tenant_scoped() -> None:
+    import json as _json
+
+    from control_api import GovernedReadControl
+    from control_api.http import WsgiGovernedReadApplication
+
+    class _Resolver:
+        def resolve(self, environ):
+            return principal()
+
+    class _StubService:
+        def run_goal(self, principal, goal, context):  # pragma: no cover
+            raise AssertionError("not used")
+
+        def report_for(self, principal, trace_id):
+            return None
+
+        def reports_for(self, principal, *, limit=20):
+            return ()
+
+    class _Context:
+        def build(self, principal, goal):
+            return GovernedContext("org-1", ())
+
+    cancelled: list[tuple[str, str]] = []
+
+    def canceller(p: Principal, trace_id: str) -> None:
+        if trace_id == "missing":
+            raise LookupError(trace_id)
+        cancelled.append((p.org_id, trace_id))
+
+    control = GovernedReadControl(
+        _StubService(), _Context(), canceller=canceller  # type: ignore[arg-type]
+    )
+    app = WsgiGovernedReadApplication(control, _Resolver())
+
+    def call(path: str):
+        status: dict[str, str] = {}
+
+        def start_response(s, headers):
+            status["code"] = s
+
+        body = b"".join(
+            app(
+                {
+                    "REQUEST_METHOD": "POST",
+                    "PATH_INFO": path,
+                    "CONTENT_LENGTH": "0",
+                    "wsgi.input": __import__("io").BytesIO(b""),
+                },
+                start_response,
+            )
+        )
+        return status["code"], _json.loads(body)
+
+    code, payload = call("/api/workflows/task-9/cancel")
+    assert code.startswith("202")
+    assert payload == {"status": "cancellation_requested", "trace_id": "task-9"}
+    assert cancelled == [("org-1", "task-9")]
+
+    code, _payload = call("/api/workflows/missing/cancel")
+    assert code.startswith("404")
+
+
+# -- activities persistence ------------------------------------------------------
+
+
+def test_activity_persists_serialized_result_and_denied_mapping() -> None:
+    from temporal_workflows import GovernedActivities, StepExecutionRequest, StepRequest
+
+    store = InMemoryIdempotencyStore()
+    ledger = InMemoryGovernanceLedger()
+
+    denying = GovernedActivities(
+        executor=FakeExecutor(deny=True), idempotency=store, audit_sink=ledger
+    )
+    request = StepExecutionRequest(
+        org_id="org-1",
+        user_id="user-1",
+        roles=("viewer",),
+        workflow_id="task-1",
+        step=StepRequest(step_id="s1", capability="analytics.read"),
+    )
+    outcome = denying.execute_step(request)
+    assert outcome.state == "denied"
+    record = store.get("org-1", "task-1:s1")
+    assert record is not None
+    assert record.response["state"] == "denied"
+
+    allowing = GovernedActivities(
+        executor=FakeExecutor(), idempotency=store, audit_sink=ledger
+    )
+    outcome = allowing.execute_step(
+        StepExecutionRequest(
+            org_id="org-1",
+            user_id="user-1",
+            roles=("viewer",),
+            workflow_id="task-2",
+            step=StepRequest(step_id="s1", capability="analytics.read"),
+        )
+    )
+    assert outcome.state == "succeeded"
+    record = store.get("org-1", "task-2:s1")
+    assert record is not None
+    assert record.response["value"] == {"rows": 1}
+    assert record.response["evidence"][0]["reference"] == "table:revenue"

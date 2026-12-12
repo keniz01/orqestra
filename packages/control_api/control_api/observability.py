@@ -21,6 +21,12 @@ class RequestMetrics:
             self._counts[key] += 1
             self._durations[route] = self._durations.get(route, 0.0) + duration_seconds
 
+    def record_shadow(self, matched: bool) -> None:
+        """Count one dual-run shadow comparison outcome."""
+        key = "shadow:matched" if matched else "shadow:diverged"
+        with self._lock:
+            self._counts[key] += 1
+
     def snapshot(self) -> dict[str, object]:
         with self._lock:
             return {

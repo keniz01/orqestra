@@ -66,9 +66,11 @@ class RecordingTransport:
         )
         self.error = error
         self.calls: list[tuple[str, dict, bytes, float]] = []
+        self.methods: list[str] = []
 
-    def send(self, endpoint, headers, body, timeout):
+    def send(self, endpoint, headers, body, timeout, *, method="POST"):
         self.calls.append((endpoint, dict(headers), body, timeout))
+        self.methods.append(method)
         if self.error is not None:
             raise self.error
         return self.status, self.response
@@ -275,3 +277,58 @@ def test_submission_rejects_invalid_endpoints_and_limits():
     )
     with pytest.raises(ValueError, match="limit"):
         submit(client, description="too long for the limit")
+
+
+def test_submission_sends_bearer_token_when_configured():
+    transport = RecordingTransport()
+    client = OpenMetadataSubmissionClient(
+        ENDPOINT,
+        redactor=RecordingRedactor(),
+        api_token="test-token",
+        transport=transport,
+    )
+    submit(client)
+    assert transport.calls[0][1]["Authorization"] == "Bearer test-token"
+
+
+def test_submit_table_puts_redacted_openmetadata_table_entity():
+    transport = RecordingTransport()
+    ledger = _FakeLedger()
+    client = OpenMetadataSubmissionClient(
+        ENDPOINT,
+        redactor=RecordingRedactor(result="[REDACTED]"),
+        audit_sink=ledger,
+        api_token="test-token",
+        transport=transport,
+    )
+
+    client.submit_table(
+        principal(),
+        org_id="org-1",
+        database="orqestra",
+        schema="warehouse",
+        table="orders",
+        columns=[("id", "uuid"), ("total", "numeric(10,2)"), ("misc", "weirdtype")],
+        description="Orders table contact ada@example.com",
+    )
+
+    endpoint, headers, body, _timeout = transport.calls[0]
+    assert endpoint == ENDPOINT.rstrip("/") + "/api/v1/tables"
+    assert transport.methods == ["PUT"]
+    assert headers["Authorization"] == "Bearer test-token"
+    sent = json.loads(body)
+    assert sent["name"] == "orders"
+    assert sent["description"] == "[REDACTED]"
+    assert sent["databaseSchema"] == {
+        "name": "warehouse",
+        "database": {"name": "orqestra"},
+    }
+    assert sent["columns"] == [
+        {"name": "id", "dataType": "UUID"},
+        {"name": "total", "dataType": "NUMERIC"},
+        {"name": "misc", "dataType": "TEXT"},
+    ]
+    assert "ada@example.com" not in body.decode("utf-8")
+    events = ledger.events_for(principal())
+    assert [e.event_type for e in events] == ["governance.submitted"]
+    assert events[0].payload["entity_id"] == "orqestra.warehouse.orders"

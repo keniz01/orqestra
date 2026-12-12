@@ -13,10 +13,13 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from governance import GovernanceEventAppender, OpenMetadataSubmissionClient
 from memory_service import (
     EmbeddingProvider,
     OllamaEmbeddingProvider,
     OpenAIEmbeddingProvider,
+    PresidioRedactionProvider,
+    TenantScopedRedactionBoundary,
 )
 
 _PRODUCTION_ENVIRONMENTS = frozenset({"prod", "production"})
@@ -96,6 +99,45 @@ def temporal_settings_from_environment() -> TemporalSettings:
         ),
         api_key=api_key,
         tls=tls,
+    )
+
+
+def governance_submission_client_from_environment(
+    audit_sink: GovernanceEventAppender | None = None,
+) -> OpenMetadataSubmissionClient | None:
+    """Build the OpenMetadata submission client, or None when unconfigured.
+
+    Catalog-to-OpenMetadata sync is opt-in via ``ORQESTRA_OPENMETADATA_ENDPOINT``;
+    when configured, every submission is redacted by Presidio behind the
+    tenant-scoped boundary before any bytes leave the process, and the API
+    token (secret-file preferred) is sent as a bearer token.
+    """
+    endpoint = read_setting("ORQESTRA_OPENMETADATA_ENDPOINT")
+    if not endpoint:
+        return None
+    redactor = TenantScopedRedactionBoundary(
+        PresidioRedactionProvider(
+            required_setting(
+                "ORQESTRA_PRESIDIO_ANALYZER_ENDPOINT",
+                default="http://presidio-analyzer:3000/analyze",
+            ),
+            required_setting(
+                "ORQESTRA_PRESIDIO_ANONYMIZER_ENDPOINT",
+                default="http://presidio-anonymizer:3000/anonymize",
+            ),
+            timeout_seconds=float(
+                required_setting("ORQESTRA_PRESIDIO_TIMEOUT", default="5")
+            ),
+        )
+    )
+    return OpenMetadataSubmissionClient(
+        endpoint,
+        redactor=redactor,
+        audit_sink=audit_sink,
+        api_token=read_setting("ORQESTRA_OPENMETADATA_API_TOKEN") or None,
+        timeout_seconds=float(
+            required_setting("ORQESTRA_GOVERNANCE_TIMEOUT", default="5")
+        ),
     )
 
 

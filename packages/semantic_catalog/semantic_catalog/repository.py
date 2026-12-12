@@ -51,6 +51,13 @@ class MetadataCollector(Protocol):
         ...
 
 
+class TableSync(Protocol):
+    """Post-upsert catalog sync hook (e.g. OpenMetadata ownership transfer)."""
+
+    def sync_source(self, principal: Principal, source: DataSourceMetadata) -> int:
+        ...
+
+
 class MetadataIngestionService:
     """Persist metadata collected for the trusted tenant principal."""
 
@@ -58,9 +65,12 @@ class MetadataIngestionService:
         self,
         repository: CatalogRepository,
         ledger: GovernanceLedger | None = None,
+        *,
+        table_sync: TableSync | None = None,
     ) -> None:
         self._repository = repository
         self._ledger = ledger
+        self._table_sync = table_sync
 
     def ingest(
         self,
@@ -92,6 +102,10 @@ class MetadataIngestionService:
                         },
                     )
                 )
+            if self._table_sync is not None:
+                # Fail-closed: a sync failure propagates (audited by the
+                # submission client) instead of reporting a clean ingest.
+                self._table_sync.sync_source(principal, source)
         return sources
 
 

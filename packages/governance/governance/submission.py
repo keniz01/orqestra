@@ -45,6 +45,8 @@ class SubmissionTransport(Protocol):
         headers: Mapping[str, str],
         body: bytes,
         timeout: float,
+        *,
+        method: str = "POST",
     ) -> tuple[int, bytes]:
         ...
 
@@ -54,8 +56,10 @@ def _urlopen_transport(
     headers: Mapping[str, str],
     body: bytes,
     timeout: float,
+    *,
+    method: str = "POST",
 ) -> tuple[int, bytes]:
-    request = Request(endpoint, data=body, headers=dict(headers), method="POST")
+    request = Request(endpoint, data=body, headers=dict(headers), method=method)
     try:
         with urlopen(request, timeout=timeout) as response:
             return response.status, response.read()
@@ -74,8 +78,23 @@ class _FunctionHttpTransport:
         headers: Mapping[str, str],
         body: bytes,
         timeout: float,
+        *,
+        method: str = "POST",
     ) -> tuple[int, bytes]:
-        return _urlopen_transport(endpoint, headers, body, timeout)
+        return _urlopen_transport(endpoint, headers, body, timeout, method=method)
+
+
+
+_OPENMETADATA_DATA_TYPES = {
+    "UUID", "TEXT", "VARCHAR", "CHAR", "STRING", "INTEGER", "INT", "BIGINT",
+    "SMALLINT", "FLOAT", "DOUBLE", "DECIMAL", "NUMERIC", "BOOLEAN", "DATE",
+    "TIME", "TIMESTAMP", "JSON", "BYTEINT", "BYTES",
+}
+
+
+def _openmetadata_data_type(data_type: object) -> str:
+    candidate = str(data_type).strip().upper().split("(")[0].strip()
+    return candidate if candidate in _OPENMETADATA_DATA_TYPES else "TEXT"
 
 
 class OpenMetadataSubmissionClient:
@@ -94,6 +113,7 @@ class OpenMetadataSubmissionClient:
         *,
         redactor: TextRedactor,
         audit_sink: GovernanceEventAppender | None = None,
+        api_token: str | None = None,
         timeout_seconds: float = 5.0,
         max_description_chars: int = 12_000,
         transport: SubmissionTransport | None = None,
@@ -112,9 +132,12 @@ class OpenMetadataSubmissionClient:
             raise ValueError("timeout_seconds must be positive")
         if max_description_chars < 1:
             raise ValueError("max_description_chars must be positive")
+        if api_token is not None and not api_token.strip():
+            raise ValueError("api_token must be non-empty when configured")
         self._endpoint = endpoint
         self._redactor = redactor
         self._audit_sink = audit_sink
+        self._api_token = api_token.strip() if api_token else None
         self._timeout_seconds = timeout_seconds
         self._max_description_chars = max_description_chars
         self._transport = transport or _FunctionHttpTransport()
@@ -144,76 +167,141 @@ class OpenMetadataSubmissionClient:
         if len(description) > self._max_description_chars:
             raise ValueError("description exceeds the configured submission limit")
 
+        redacted = self._redact(
+            principal, org_id=org_id, entity_type=entity_type,
+            entity_id=entity_id, description=description,
+        )
+        self._deliver(
+            principal,
+            org_id=org_id,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            payload={
+                "orgId": org_id,
+                "entityType": entity_type,
+                "entityId": entity_id,
+                "description": redacted,
+            },
+        )
+
+    def submit_table(
+        self,
+        principal: Principal,
+        *,
+        org_id: str,
+        database: str,
+        schema: str,
+        table: str,
+        columns: list[tuple[str, str]],
+        description: str,
+    ) -> None:
+        """Create/update one OpenMetadata table entity (PUT /api/v1/tables).
+
+        The description is redacted before submission like every other
+        free-text field; column names/types are schema metadata supplied by
+        the server-owned catalog, never by the submitting user.
+        """
+        for value, name in ((org_id, "org_id"), (database, "database"),
+                            (schema, "schema"), (table, "table")):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        org_id = org_id.strip()
+        if principal.org_id != org_id:
+            raise PermissionError("Submission is not authorized for this tenant.")
+        if not isinstance(description, str) or not description.strip():
+            raise ValueError("description must be a non-empty string")
+        if len(description) > self._max_description_chars:
+            raise ValueError("description exceeds the configured submission limit")
+        entity_id = f"{database.strip()}.{schema.strip()}.{table.strip()}"
+        redacted = self._redact(
+            principal, org_id=org_id, entity_type="table",
+            entity_id=entity_id, description=description,
+        )
+        self._deliver(
+            principal,
+            org_id=org_id,
+            entity_type="table",
+            entity_id=entity_id,
+            payload={
+                "name": table.strip(),
+                "displayName": table.strip(),
+                "description": redacted,
+                "databaseSchema": {
+                    "name": schema.strip(),
+                    "database": {"name": database.strip()},
+                },
+                "columns": [
+                    {"name": name.strip(), "dataType": _openmetadata_data_type(dtype)}
+                    for name, dtype in columns
+                    if isinstance(name, str) and name.strip()
+                ],
+            },
+            path="/api/v1/tables",
+            method="PUT",
+        )
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"content-type": "application/json"}
+        if self._api_token:
+            headers["Authorization"] = f"Bearer {self._api_token}"
+        return headers
+
+    def _redact(
+        self, principal: Principal, *, org_id: str, entity_type: str,
+        entity_id: str, description: str,
+    ) -> str:
         try:
             redacted = self._redactor.redact(principal, org_id=org_id, text=description)
         except PermissionError:
             raise
         except Exception as exc:
             self._record_failure(
-                principal,
-                org_id=org_id,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                category="redaction",
+                principal, org_id=org_id, entity_type=entity_type,
+                entity_id=entity_id, category="redaction",
             )
             raise SubmissionError(
                 "Redaction is unavailable; submission aborted."
             ) from exc
         if not isinstance(redacted, str) or not redacted.strip():
             self._record_failure(
-                principal,
-                org_id=org_id,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                category="redaction",
+                principal, org_id=org_id, entity_type=entity_type,
+                entity_id=entity_id, category="redaction",
             )
             raise SubmissionError(
                 "Redaction returned no usable result; submission aborted."
             )
+        return redacted
 
-        body = json.dumps(
-            {
-                "orgId": org_id,
-                "entityType": entity_type,
-                "entityId": entity_id,
-                "description": redacted,
-            },
-            separators=(",", ":"),
-        ).encode("utf-8")
+    def _deliver(
+        self, principal: Principal, *, org_id: str, entity_type: str,
+        entity_id: str, payload: Mapping[str, object],
+        path: str | None = None, method: str = "POST",
+    ) -> None:
+        endpoint = self._endpoint if path is None else self._endpoint.rstrip("/") + path
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         try:
             status, raw = self._transport.send(
-                self._endpoint,
-                {"content-type": "application/json"},
-                body,
-                self._timeout_seconds,
+                endpoint, self._headers(), body, self._timeout_seconds,
+                method=method,
             )
         except SubmissionError:
             self._record_failure(
-                principal,
-                org_id=org_id,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                category="transport",
+                principal, org_id=org_id, entity_type=entity_type,
+                entity_id=entity_id, category="transport",
             )
             raise
         except Exception as exc:
             self._record_failure(
-                principal,
-                org_id=org_id,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                category="transport",
+                principal, org_id=org_id, entity_type=entity_type,
+                entity_id=entity_id, category="transport",
             )
             raise SubmissionError(
                 "Governance endpoint is unreachable."
             ) from exc
         if not 200 <= status < 300:
             self._record_failure(
-                principal,
-                org_id=org_id,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                category="response",
+                principal, org_id=org_id, entity_type=entity_type,
+                entity_id=entity_id, category="response",
             )
             raise SubmissionError(
                 f"Governance endpoint rejected the submission with HTTP {status}."
@@ -222,23 +310,21 @@ class OpenMetadataSubmissionClient:
             response = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             self._record_failure(
-                principal,
-                org_id=org_id,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                category="response",
+                principal, org_id=org_id, entity_type=entity_type,
+                entity_id=entity_id, category="response",
             )
             raise SubmissionError("Governance endpoint returned a malformed response.") from exc
         if not isinstance(response, Mapping):
             self._record_failure(
-                principal,
-                org_id=org_id,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                category="response",
+                principal, org_id=org_id, entity_type=entity_type,
+                entity_id=entity_id, category="response",
             )
             raise SubmissionError("Governance endpoint returned a malformed response.")
+        self._record_success(principal, org_id=org_id, entity_type=entity_type, entity_id=entity_id)
 
+    def _record_success(
+        self, principal: Principal, *, org_id: str, entity_type: str, entity_id: str,
+    ) -> None:
         if self._audit_sink is not None:
             try:
                 self._audit_sink.append(

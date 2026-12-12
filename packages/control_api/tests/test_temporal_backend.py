@@ -514,6 +514,37 @@ def test_temporal_runtime_connection_failure_is_not_ready() -> None:
         runtime.close()
 
 
+# -- governance submission settings --------------------------------------------
+
+
+def test_governance_client_disabled_without_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from control_api.settings import governance_submission_client_from_environment
+
+    monkeypatch.delenv("ORQESTRA_OPENMETADATA_ENDPOINT", raising=False)
+    monkeypatch.delenv("ORQESTRA_OPENMETADATA_ENDPOINT_FILE", raising=False)
+    assert governance_submission_client_from_environment() is None
+
+
+def test_governance_client_built_with_defaults_and_token_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from control_api.settings import governance_submission_client_from_environment
+
+    token_file = tmp_path / "token.txt"
+    token_file.write_text("secret-token\n", encoding="utf-8")
+    monkeypatch.setenv("ORQESTRA_OPENMETADATA_ENDPOINT", "http://openmetadata:8585")
+    monkeypatch.delenv("ORQESTRA_PRESIDIO_ANALYZER_ENDPOINT", raising=False)
+    monkeypatch.delenv("ORQESTRA_PRESIDIO_ANONYMIZER_ENDPOINT", raising=False)
+    monkeypatch.setenv("ORQESTRA_OPENMETADATA_API_TOKEN_FILE", str(token_file))
+    monkeypatch.delenv("ORQESTRA_OPENMETADATA_API_TOKEN", raising=False)
+
+    client = governance_submission_client_from_environment()
+    assert client is not None
+    assert client._api_token == "secret-token"  # noqa: SLF001 - composition check
+
+
 # -- HTTP cancel route ---------------------------------------------------------
 
 

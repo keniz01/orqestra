@@ -114,6 +114,10 @@ services:
       ORQESTRA_TEMPORAL_NAMESPACE: ${ORQESTRA_TEMPORAL_NAMESPACE:-default}
       ORQESTRA_TEMPORAL_TASK_QUEUE: ${ORQESTRA_TEMPORAL_TASK_QUEUE:-orqestra-governed-read}
       ORQESTRA_TEMPORAL_TLS: ${ORQESTRA_TEMPORAL_TLS:-false}
+      ORQESTRA_OPENMETADATA_ENDPOINT: ${ORQESTRA_OPENMETADATA_ENDPOINT:-}
+      ORQESTRA_OPENMETADATA_API_TOKEN_FILE: ${ORQESTRA_OPENMETADATA_API_TOKEN_FILE:-}
+      ORQESTRA_PRESIDIO_ANALYZER_ENDPOINT: ${ORQESTRA_PRESIDIO_ANALYZER_ENDPOINT:-http://presidio-analyzer:3000/analyze}
+      ORQESTRA_PRESIDIO_ANONYMIZER_ENDPOINT: ${ORQESTRA_PRESIDIO_ANONYMIZER_ENDPOINT:-http://presidio-anonymizer:3000/anonymize}
     secrets:
       - oidc_issuer
       - oidc_client_id
@@ -127,6 +131,8 @@ services:
       - frontend
       - backend
       - temporal_api
+      - governance
+      - governance_api
     depends_on:
       postgres:
         condition: service_healthy
@@ -312,6 +318,9 @@ networks:
   backend:
     internal: true
   temporal_api:
+  governance:
+    internal: true
+  governance_api:
 
 volumes:
   postgres_data:

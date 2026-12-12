@@ -16,7 +16,7 @@ make_secret() {
     umask 077
     openssl rand -hex 32 >"$path"
   fi
-  chmod 600 "$path"
+  chmod 644 "$path"
 }
 
 admin_password_file="${ORQESTRA_KEYCLOAK_ADMIN_PASSWORD_FILE:-$state_dir/admin-password}"
@@ -80,7 +80,7 @@ else
       kcadm get "clients/$existing_client_id/client-secret" -r orqestra |
         jq -r '.value' >"$client_secret_file"
     done
-  chmod 600 "$client_secret_file"
+  chmod 644 "$client_secret_file"
 fi
 
 client_id="$(

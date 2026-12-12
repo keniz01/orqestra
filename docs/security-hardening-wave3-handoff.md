@@ -1,7 +1,7 @@
 # Security Hardening Wave 3 Handoff
 
 **Status:** Active; repository foundations ready, production cutover evidence pending
-**As of:** 2026-12-11
+**As of:** 2026-12-12
 **Repository:** `keniz01/orqestra`
 **Baseline:** `main` at `360ffc7` (Wave 2 status report, PR #132)
 
@@ -33,19 +33,25 @@ The worktree is clean. The full validation checklist below passes on `main`.
 
 ## Session status — remaining work (2026-12-12)
 
-Wave 3A is complete and merged; 3C-G is implemented and in final CI
-verification. The remaining workstreams are evidence-gated as noted.
+Wave 3A is complete and merged; 3C-G is complete and CI-verified (dispatch
+run 48949063959, see below). The remaining workstreams are evidence-gated
+as noted.
 
 **Completed**
 
 - **3A-A Container hardening** (#135): postgres `cap_drop/security_opt` + uid-scoped socket tmpfs (was a latent boot failure); redis runs as `redis` user; drift guard asserts hardening directives on every main-compose service.
 - **3A-B Dependency pruning** (#134): `pyjwt` removed (zero importers); all other deps audited as live.
 - **3A-C Type checking** (#136): `mypy packages/*/` clean (84 production files, tests excluded by config) as required CI job `python-typecheck`. Fixed 115 errors incl. a real OIDC slots-claims bug (`cls.<attr>` on a slots dataclass returns a descriptor — default claim names were broken when env vars unset; regression test in `test_oidc_client.py`).
-- **3C-G ZAP gate (repository side)** (#137, #138, #140, #141, #142): nginx security headers added (ZAP-found, now PASS); control `redis_password` mount bug fixed; `scripts/run-zap-baseline.sh` + `scripts/zap-baseline.conf` + weekly workflow `.github/workflows/zap-baseline.yml` booting an isolated stack with generated credentials. Verified locally end-to-end (0 FAIL, 2 INFO, exit 0).
+- **3C-G ZAP gate (repository side)** (#137, #138, #140, #141, #142): nginx security headers added (ZAP-found, now PASS); control `redis_password` mount bug fixed; `scripts/run-zap-baseline.sh` + `scripts/zap-baseline.conf` + weekly workflow `.github/workflows/zap-baseline.yml` booting an isolated stack with generated credentials. Verified locally end-to-end (0 FAIL, 2 INFO, exit 0) and in CI: dispatch run 48949063959 on `main` at `070964d` completed `success` (all steps green; scan `FAIL-NEW: 0 WARN-NEW: 0 INFO: 2 PASS: 66`). Main at `31e3c96` (docs-only since) is green on CI and security-gates.
 
 **Immediate next action**
 
-- Check the ZAP verification dispatch **run 48949063959**: it was `in_progress` at handoff time. If it completes green, G is done; if it fails, read the failed-step logs (the workflow dumps Keycloak/stack diagnostics on failure). Known CI pitfalls already fixed: secret files must be mode 644 for container uids on Linux; scan needs host networking (`ZAP_NETWORK=host`) to reach the loopback-published port.
+- None unblocked. 3C-G verification is closed (run 48949063959 above).
+  Progress on 3B-D/3C-H requires operator evidence for actions 6/7 (see
+  Remaining); E and F must not start before D evidence exists. CI pitfalls
+  already fixed for ZAP reruns: secret files must be mode 644 for container
+  uids on Linux; scan needs host networking (`ZAP_NETWORK=host`) to reach
+  the loopback-published port.
 
 **Remaining (evidence-gated)**
 
@@ -300,8 +306,12 @@ git diff --check
 git status --short --branch
 ```
 
-Add the type-check command (workstream C) and the ZAP command (workstream G)
-here as each gate lands.
+The type-check command (workstream C, #136) is in the checklist above. The
+ZAP gate (workstream G, #137–#142, verified by run 48949063959) is not a
+plain local command: it runs as the `zap-baseline` workflow (weekly +
+manual dispatch) against an isolated stack — `./scripts/run-zap-baseline.sh`
+with the workflow's generated-credential environment; see
+`.github/workflows/zap-baseline.yml`.
 
 ## Handoff risks
 

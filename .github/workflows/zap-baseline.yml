@@ -60,9 +60,13 @@ jobs:
         env:
           ORQESTRA_KEYCLOAK_STATE_DIR: ${{ runner.temp }}/keycloak-state
           ORQESTRA_KEYCLOAK_PORT: "8180"
-          ORQESTRA_KEYCLOAK_WAIT_ATTEMPTS: "240"
+          ORQESTRA_KEYCLOAK_WAIT_ATTEMPTS: "600"
         run: |
-          ./scripts/setup-local-keycloak.sh
+          ./scripts/setup-local-keycloak.sh || {
+            docker compose -p orqestra-keycloak -f docker-compose.keycloak.yml ps
+            docker compose -p orqestra-keycloak -f docker-compose.keycloak.yml logs --tail=100 keycloak
+            exit 1
+          }
           cp "$ORQESTRA_KEYCLOAK_STATE_DIR/client-secret" \
             "$RUNNER_TEMP/zap-secrets/oidc_client_secret.txt"
 

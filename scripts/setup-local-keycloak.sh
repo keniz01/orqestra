@@ -35,7 +35,8 @@ compose() {
 
 compose config --quiet
 compose up -d --force-recreate keycloak
-for _ in $(seq 1 60); do
+wait_attempts="${ORQESTRA_KEYCLOAK_WAIT_ATTEMPTS:-60}"
+for _ in $(seq 1 "$wait_attempts"); do
   if curl --fail --silent \
     "http://127.0.0.1:${keycloak_port}/realms/orqestra/.well-known/openid-configuration" \
     >/dev/null; then

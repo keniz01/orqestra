@@ -60,6 +60,7 @@ jobs:
         env:
           ORQESTRA_KEYCLOAK_STATE_DIR: ${{ runner.temp }}/keycloak-state
           ORQESTRA_KEYCLOAK_PORT: "8180"
+          ORQESTRA_KEYCLOAK_WAIT_ATTEMPTS: "240"
         run: |
           ./scripts/setup-local-keycloak.sh
           cp "$ORQESTRA_KEYCLOAK_STATE_DIR/client-secret" \
@@ -96,6 +97,8 @@ jobs:
 
       - name: Tear down isolated stacks
         if: always()
+        env:
+          ORQESTRA_KEYCLOAK_ADMIN_PASSWORD_FILE: ${{ runner.temp }}/keycloak-state/admin-password
         run: |
           docker compose -p orqestra-zap --env-file "$RUNNER_TEMP/zap.env" \
             -f docker-compose.yml -f "$RUNNER_TEMP/zap-override.yml" \

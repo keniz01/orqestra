@@ -5,10 +5,16 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from execution_kernel import Principal
-from governance import InMemoryGovernanceLedger
+import os
+
+import psycopg
+
+from governed_orchestrator import (
+    PostgresControlPlaneStore,
+    PostgresGovernanceLedger,
+)
 from memory_service import (
-    InMemoryMemoryStore,
-    MemoryAuthorizationError,
+    PostgresMemoryStore,
     MemoryClassification,
     MemoryLifecycleService,
     MemoryNotFound,
@@ -18,7 +24,6 @@ from memory_service import (
     MemoryScope,
     RetentionClass,
 )
-from memory_service.sqlite_store import SQLiteMemoryStore
 
 NOW = datetime.now(timezone.utc)
 
@@ -68,11 +73,28 @@ def expired(
     )
 
 
+def _dsn() -> str:
+    value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not value:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    return value
+
+
+def _store() -> PostgresMemoryStore:
+    dsn = _dsn()
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            "TRUNCATE memory_records, governance_events RESTART IDENTITY CASCADE"
+        )
+    return PostgresMemoryStore(dsn)
+
+
+def _ledger() -> PostgresGovernanceLedger:
+    return PostgresGovernanceLedger(PostgresControlPlaneStore(_dsn()))
+
+
 def stores() -> list:
-    return [
-        pytest.param(lambda: InMemoryMemoryStore(), id="inmemory"),
-        pytest.param(lambda: SQLiteMemoryStore(":memory:"), id="sqlite"),
-    ]
+    return [pytest.param(_store, id="postgres")]
 
 
 @pytest.mark.parametrize("build", stores())
@@ -87,7 +109,7 @@ def test_delete_removes_the_record_and_fails_closed_elsewhere(build):
         store.delete(principal(), kept.memory_id, scope_id="org-1")
 
     other = store.write(principal(), record())
-    with pytest.raises(MemoryAuthorizationError):
+    with pytest.raises(MemoryNotFound):
         store.delete(principal("intruder", "org-2"), other.memory_id, scope_id="org-1")
     assert store.get(principal(), other.memory_id, scope_id="org-1") == other
 
@@ -132,8 +154,8 @@ def test_purge_expired_is_tenant_and_ownership_scoped(build):
 
 
 def test_lifecycle_service_records_identifier_only_audit_events():
-    store = InMemoryMemoryStore()
-    ledger = InMemoryGovernanceLedger()
+    store = _store()
+    ledger = _ledger()
     service = MemoryLifecycleService(store, audit_sink=ledger)
     victim = store.write(principal(), record())
     store.write(principal(), expired())
@@ -158,16 +180,16 @@ def test_lifecycle_service_records_identifier_only_audit_events():
 
 
 def test_lifecycle_service_skips_audit_when_nothing_was_purged():
-    ledger = InMemoryGovernanceLedger()
-    service = MemoryLifecycleService(InMemoryMemoryStore(), audit_sink=ledger)
+    ledger = _ledger()
+    service = MemoryLifecycleService(_store(), audit_sink=ledger)
 
     assert service.purge_expired(principal(), scope_id="org-1") == 0
     assert ledger.events_for(principal()) == ()
 
 
 def test_lifecycle_service_propagates_store_failure_without_audit_event():
-    ledger = InMemoryGovernanceLedger()
-    service = MemoryLifecycleService(InMemoryMemoryStore(), audit_sink=ledger)
+    ledger = _ledger()
+    service = MemoryLifecycleService(_store(), audit_sink=ledger)
 
     with pytest.raises(MemoryNotFound):
         service.delete(principal(), "missing-record", scope_id="org-1")
@@ -176,6 +198,6 @@ def test_lifecycle_service_propagates_store_failure_without_audit_event():
 
 def test_lifecycle_service_requires_store_and_audit_sink():
     with pytest.raises(ValueError, match="store"):
-        MemoryLifecycleService(None, audit_sink=InMemoryGovernanceLedger())
+        MemoryLifecycleService(None, audit_sink=_ledger())
     with pytest.raises(ValueError, match="audit_sink"):
-        MemoryLifecycleService(InMemoryMemoryStore(), audit_sink=None)
+        MemoryLifecycleService(_store(), audit_sink=None)

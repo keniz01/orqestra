@@ -5,12 +5,35 @@ import json
 import pytest
 from execution_kernel import Principal
 from governance import (
-    InMemoryGovernanceLedger,
+    LedgerConflict,
     OpenMetadataSubmissionClient,
     SubmissionError,
 )
 
 ENDPOINT = "https://metadata.example.test/api/v1/governance"
+
+# Explicit test fixture (Wave 3-C): recording governance-event sink for
+# submission-logic tests. Ledger authority itself is covered by live
+# PostgreSQL tests in test_ledger.py.
+class _FakeLedger:
+    def __init__(self) -> None:
+        self._events: list = []
+
+    def append(self, event) -> None:
+        existing = next((e for e in self._events if e.event_id == event.event_id), None)
+        if existing is not None:
+            if existing != event:
+                raise LedgerConflict("Event ID is already bound to different data.")
+            return
+        self._events.append(event)
+
+    def events_for(self, principal, *, task_id=None):
+        return tuple(
+            e for e in self._events
+            if e.org_id == principal.org_id and (task_id is None or e.task_id == task_id)
+        )
+
+
 
 
 def principal(org_id: str = "org-1") -> Principal:
@@ -70,7 +93,7 @@ def submit(
 def test_submission_redacts_before_send_and_records_idempotent_event():
     redactor = RecordingRedactor(result="contact [REDACTED]")
     transport = RecordingTransport()
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
     client = OpenMetadataSubmissionClient(
         ENDPOINT, redactor=redactor, audit_sink=ledger, transport=transport
     )
@@ -106,7 +129,7 @@ def test_submission_redacts_before_send_and_records_idempotent_event():
 def test_submission_rejects_cross_tenant_principal_before_any_io():
     redactor = RecordingRedactor()
     transport = RecordingTransport()
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
     client = OpenMetadataSubmissionClient(
         ENDPOINT, redactor=redactor, audit_sink=ledger
     )
@@ -122,7 +145,7 @@ def test_submission_rejects_cross_tenant_principal_before_any_io():
 def test_submission_fails_closed_when_redaction_is_unavailable():
     redactor = RecordingRedactor(error=RuntimeError("provider exploded"))
     transport = RecordingTransport()
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
     client = OpenMetadataSubmissionClient(
         ENDPOINT, redactor=redactor, audit_sink=ledger
     )
@@ -151,7 +174,7 @@ def test_submission_propagates_tenant_denial_from_redactor():
 def test_submission_rejects_empty_redaction_result():
     redactor = RecordingRedactor(result="   ")
     transport = RecordingTransport()
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
     client = OpenMetadataSubmissionClient(
         ENDPOINT, redactor=redactor, audit_sink=ledger
     )
@@ -166,7 +189,7 @@ def test_submission_rejects_empty_redaction_result():
 def test_submission_transport_failure_is_sanitized_and_audited():
     redactor = RecordingRedactor()
     transport = RecordingTransport(error=OSError("connection refused"))
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
     client = OpenMetadataSubmissionClient(
         ENDPOINT, redactor=redactor, audit_sink=ledger, transport=transport
     )
@@ -183,7 +206,7 @@ def test_submission_transport_failure_is_sanitized_and_audited():
 def test_submission_rejects_non_success_status_without_echoing_payload():
     redactor = RecordingRedactor()
     transport = RecordingTransport(status=403, response=b"forbidden detail")
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
     client = OpenMetadataSubmissionClient(
         ENDPOINT, redactor=redactor, audit_sink=ledger, transport=transport
     )

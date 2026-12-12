@@ -29,7 +29,7 @@ from read_workflows import (
     CritiqueState,
     GovernedCapabilityResult,
     GovernedContext,
-    InMemoryReadWorkflowRunner,
+    ResultAssemblingReadWorkflowRunner,
     ReadPlanStep,
     ReadWorkflowPlan,
     ReadWorkflowReport,
@@ -77,7 +77,7 @@ class WorkflowBackendService:
         step_results: _StepResultReader,
         ledger: GovernanceLedger,
         executor: GovernedCapabilityExecutor,
-        runner: InMemoryReadWorkflowRunner | None = None,
+        runner: ResultAssemblingReadWorkflowRunner | None = None,
         critic: ReadWorkflowCritic | None = None,
         shadow_recorder: ShadowRecorder | None = None,
         replanner: ReadWorkflowReplanner | None = None,
@@ -97,7 +97,7 @@ class WorkflowBackendService:
         self._step_results = step_results
         self._ledger = ledger
         self._executor = executor
-        self._runner = runner or InMemoryReadWorkflowRunner()
+        self._runner = runner or ResultAssemblingReadWorkflowRunner()
         self._critic = critic
         self._shadow_recorder = shadow_recorder
 

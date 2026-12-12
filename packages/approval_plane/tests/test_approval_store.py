@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -10,18 +11,26 @@ from approval_plane import (
     ApprovalRepository,
     ApprovalScopeError,
     ApprovalStatus,
-    ApprovalStore,
-    InMemoryApprovalRepository,
+    PostgresApprovalRepository,
 )
 from execution_kernel import Principal
-from approval_plane.sqlite_store import SQLiteApprovalRepository
+
+
+pytestmark = pytest.mark.live
+
+
+def _dsn() -> str:
+    value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not value:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    return value
 
 
 def principal(user_id: str, org_id: str = "org-1") -> Principal:
     return Principal(user_id=user_id, org_id=org_id, roles=frozenset({"admin"}))
 
 
-def create_request(store: ApprovalStore):
+def create_request(store: PostgresApprovalRepository):
     return store.create(
         principal("requester"),
         task_id="task-1",
@@ -32,7 +41,7 @@ def create_request(store: ApprovalStore):
 
 
 def test_approval_requires_different_principal_and_is_tenant_scoped():
-    store = ApprovalStore()
+    store = PostgresApprovalRepository(_dsn())
     request = create_request(store)
 
     with pytest.raises(ApprovalScopeError, match="own request"):
@@ -63,7 +72,7 @@ def test_approval_requires_different_principal_and_is_tenant_scoped():
 
 
 def test_stale_and_expired_approvals_cannot_be_used():
-    store = ApprovalStore()
+    store = PostgresApprovalRepository(_dsn())
     request = create_request(store)
 
     with pytest.raises(ApprovalConflict):
@@ -93,7 +102,7 @@ def test_stale_and_expired_approvals_cannot_be_used():
 
 def test_approval_store_emits_governance_events():
     events = []
-    store = ApprovalStore(event_sink=events.append)
+    store = PostgresApprovalRepository(_dsn(), event_sink=events.append)
     request = create_request(store)
 
     store.decide(
@@ -110,16 +119,15 @@ def test_approval_store_emits_governance_events():
     assert all(event.org_id == "org-1" for event in events)
 
 
-def test_in_memory_approval_adapter_satisfies_repository_contract():
-    store = InMemoryApprovalRepository()
+def test_postgres_approval_adapter_satisfies_repository_contract():
+    store = PostgresApprovalRepository(_dsn())
 
     assert isinstance(store, ApprovalRepository)
-    assert isinstance(store, ApprovalStore)
 
 
-def test_sqlite_approval_repository_preserves_decisions_after_reopen(tmp_path):
-    database = tmp_path / "approvals.sqlite"
-    first_store = SQLiteApprovalRepository(str(database))
+def test_postgres_approval_repository_preserves_decisions_after_reopen():
+    dsn = _dsn()
+    first_store = PostgresApprovalRepository(dsn)
     request = create_request(first_store)
     approved = first_store.decide(
         principal("approver"),
@@ -127,9 +135,8 @@ def test_sqlite_approval_repository_preserves_decisions_after_reopen(tmp_path):
         ApprovalDecision.APPROVE,
         expected_version=request.version,
     )
-    first_store.close()
 
-    second_store = SQLiteApprovalRepository(str(database))
+    second_store = PostgresApprovalRepository(dsn)
     restored = second_store.get(principal("requester"), request.approval_id)
     assert restored.status is ApprovalStatus.APPROVED
     assert restored.version == approved.version
@@ -139,4 +146,3 @@ def test_sqlite_approval_repository_preserves_decisions_after_reopen(tmp_path):
         task_id="task-1",
         capability="data.export_result",
     )
-    second_store.close()

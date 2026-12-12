@@ -1,12 +1,16 @@
+import os
 from datetime import datetime, timedelta, timezone
+
+import psycopg
 
 import pytest
 
 from execution_kernel import Principal
 from memory_service import (
-    InMemoryMemoryStore,
+    PostgresMemoryStore,
     MemoryAuthorizationError,
     MemoryClassification,
+    MemoryNotFound,
     MemoryProvenance,
     MemoryRecord,
     MemoryRetention,
@@ -17,7 +21,15 @@ from memory_service import (
     RedactionUnavailableError,
     TenantScopedRedactionBoundary,
 )
-from memory_service.sqlite_store import SQLiteMemoryStore
+
+
+def _store(max_results: int = 100) -> PostgresMemoryStore:
+    dsn = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not dsn:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    with psycopg.connect(dsn) as connection:
+        connection.execute("TRUNCATE memory_records RESTART IDENTITY CASCADE")
+    return PostgresMemoryStore(dsn, max_results=max_results)
 
 
 def principal(user_id: str, org_id: str = "org-1") -> Principal:
@@ -51,7 +63,7 @@ def record(
 
 
 def test_memory_writes_and_reads_are_tenant_and_scope_isolated():
-    store = InMemoryMemoryStore()
+    store = _store()
     tenant_memory = store.write(principal("writer"), record())
     private_memory = store.write(
         principal("writer"),
@@ -60,7 +72,7 @@ def test_memory_writes_and_reads_are_tenant_and_scope_isolated():
 
     assert store.get(principal("reader"), tenant_memory.memory_id, scope_id="org-1") == tenant_memory
     assert store.retrieve(principal("reader"), scope_id="org-1") == (tenant_memory,)
-    with pytest.raises(MemoryAuthorizationError):
+    with pytest.raises(MemoryNotFound):
         store.get(principal("other", "org-2"), tenant_memory.memory_id, scope_id="org-1")
     with pytest.raises(MemoryAuthorizationError):
         store.get(principal("reader"), private_memory.memory_id, scope_id="writer")
@@ -227,7 +239,7 @@ def test_presidio_provider_hides_transport_and_malformed_failures(monkeypatch):
 
 
 def test_retrieval_is_bounded_and_excludes_expired_records():
-    store = InMemoryMemoryStore(max_results=2)
+    store = _store(max_results=2)
     for _ in range(3):
         store.write(principal("writer"), record())
     expired = record(
@@ -246,14 +258,13 @@ def test_retrieval_is_bounded_and_excludes_expired_records():
         store.retrieve(principal("reader"), scope_id="org-1", limit=3)
 
 
-def test_sqlite_memory_store_preserves_tenant_scope_after_reopen(tmp_path):
-    database = tmp_path / "memory.sqlite"
-    first_store = SQLiteMemoryStore(str(database))
+def test_postgres_memory_store_preserves_tenant_scope_after_reopen():
+    first_store = _store()
     tenant_memory = first_store.write(principal("writer"), record())
-    first_store.close()
 
-    second_store = SQLiteMemoryStore(str(database))
+    second_store = PostgresMemoryStore(
+        os.environ["ORQESTRA_TEST_POSTGRES_DSN"]
+    )
     assert second_store.get(principal("reader"), tenant_memory.memory_id, scope_id="org-1") == tenant_memory
-    with pytest.raises(MemoryAuthorizationError):
+    with pytest.raises(MemoryNotFound):
         second_store.get(principal("other", "org-2"), tenant_memory.memory_id, scope_id="org-1")
-    second_store.close()

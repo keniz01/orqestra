@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from approval_plane import ApprovalDecision, ApprovalStore
+from approval_plane import (
+    ApprovalDecision,
+    ApprovalRequest,
+    ApprovalStatus,
+)
 from execution_kernel import (
     CancellationToken,
     CapabilityRegistry,
@@ -22,6 +26,50 @@ from execution_kernel import (
 )
 from tests.policy_fixtures import StaticPolicyEvaluator
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+
+# Explicit test fixture (Wave 3-C): kernel approval-gating tests drive the
+# kernel through this double. Approval authority semantics themselves are
+# covered against PostgreSQL in approval_plane's live tests.
+class _FakeApprovalChecker:
+    def __init__(self) -> None:
+        self._requests: dict[str, ApprovalRequest] = {}
+
+    def create(self, requester, *, task_id, capability, reason, expires_at):
+        request = ApprovalRequest(
+            approval_id=str(uuid4()),
+            org_id=requester.org_id,
+            task_id=task_id,
+            capability=capability,
+            requester_id=requester.user_id,
+            reason=reason,
+            expires_at=expires_at,
+        )
+        self._requests[request.approval_id] = request
+        return request
+
+    def decide(self, approver, approval_id, decision, *, expected_version):
+        request = self._requests[approval_id]
+        assert request.version == expected_version
+        status = (
+            ApprovalStatus.APPROVED
+            if decision is ApprovalDecision.APPROVE
+            else ApprovalStatus.REJECTED
+        )
+        updated = request.decided(status, approver.user_id)
+        self._requests[approval_id] = updated
+        return updated
+
+    def is_approved(self, principal, approval_id, *, task_id, capability):
+        request = self._requests.get(approval_id)
+        return (
+            request is not None
+            and request.org_id == principal.org_id
+            and request.task_id == task_id
+            and request.capability == capability
+            and request.is_active()
+        )
 
 
 class FakeExecutor:
@@ -269,7 +317,7 @@ def test_expired_delegation_cannot_execute():
 
 def test_approval_required_capability_validates_approval_before_execution():
     events = []
-    approvals = ApprovalStore()
+    approvals = _FakeApprovalChecker()
     kernel, executor = make_approval_kernel(events, approvals)
     request = approvals.create(
         make_principal(),
@@ -305,7 +353,7 @@ def test_approval_required_capability_validates_approval_before_execution():
 
 def test_approval_required_capability_fails_closed_without_checker():
     events = []
-    approvals = ApprovalStore()
+    approvals = _FakeApprovalChecker()
     kernel, executor = make_approval_kernel(events)
     request = approvals.create(
         make_principal(),
@@ -430,7 +478,7 @@ def test_approval_required_capability_denies_missing_or_mismatched_approval(
     task_id, approval_id, expected_message
 ):
     events = []
-    approvals = ApprovalStore()
+    approvals = _FakeApprovalChecker()
     kernel, executor = make_approval_kernel(events, approvals)
     if approval_id == "approved":
         request = approvals.create(

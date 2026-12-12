@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import os
+
+import psycopg
 import pytest
 
 from execution_kernel import Principal
+from governed_orchestrator import PostgresControlPlaneStore, PostgresTaskRepository
 from task_runtime import (
-    InMemoryTaskStore,
-    InMemoryTaskRepository,
     InvalidTaskTransition,
     PlanStep,
     TaskConflict,
@@ -13,14 +15,33 @@ from task_runtime import (
     TaskScopeError,
     TaskStatus,
 )
-from task_runtime.sqlite_store import SQLiteTaskRepository
+
+
+pytestmark = pytest.mark.live
+
+
+def _dsn() -> str:
+    value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not value:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    return value
+
+
+def _store(events: list | None = None) -> PostgresTaskRepository:
+    dsn = _dsn()
+    with psycopg.connect(dsn) as connection:
+        connection.execute("TRUNCATE control_tasks RESTART IDENTITY CASCADE")
+    control_store = PostgresControlPlaneStore(dsn)
+    if events is not None:
+        control_store.set_event_sink(events.append)
+    return PostgresTaskRepository(control_store)
 
 
 def principal(user_id: str = "user-1", org_id: str = "org-1") -> Principal:
     return Principal(user_id=user_id, org_id=org_id, roles=frozenset({"viewer"}))
 
 
-def create_task(store: InMemoryTaskStore):
+def create_task(store: PostgresTaskRepository):
     return store.create(
         principal(),
         "Investigate customer retention",
@@ -29,7 +50,7 @@ def create_task(store: InMemoryTaskStore):
 
 
 def test_task_transitions_are_versioned_and_tenant_scoped():
-    store = InMemoryTaskStore()
+    store = _store()
     task = create_task(store)
 
     running = store.transition(
@@ -53,7 +74,7 @@ def test_task_transitions_are_versioned_and_tenant_scoped():
 
 
 def test_stale_and_invalid_transitions_are_rejected():
-    store = InMemoryTaskStore()
+    store = _store()
     task = create_task(store)
 
     store.transition(
@@ -81,8 +102,8 @@ def test_stale_and_invalid_transitions_are_rejected():
 
 
 def test_task_store_emits_governance_events_for_state_changes():
-    events = []
-    store = InMemoryTaskStore(event_sink=events.append)
+    events: list = []
+    store = _store(events)
 
     task = create_task(store)
     store.transition(
@@ -99,16 +120,15 @@ def test_task_store_emits_governance_events_for_state_changes():
     assert all(event.org_id == "org-1" for event in events)
 
 
-def test_in_memory_task_adapter_satisfies_repository_contract():
-    store = InMemoryTaskRepository()
+def test_postgres_task_adapter_satisfies_repository_contract():
+    store = _store()
 
     assert isinstance(store, TaskRepository)
-    assert isinstance(store, InMemoryTaskStore)
 
 
-def test_sqlite_task_repository_preserves_state_and_scope_after_reopen(tmp_path):
-    database = tmp_path / "tasks.sqlite"
-    first_store = SQLiteTaskRepository(str(database))
+def test_postgres_task_repository_preserves_state_and_scope_after_reopen():
+    dsn = _dsn()
+    first_store = _store()
     task = first_store.create(
         principal(),
         "Investigate customer retention",
@@ -120,12 +140,10 @@ def test_sqlite_task_repository_preserves_state_and_scope_after_reopen(tmp_path)
         TaskStatus.RUNNING,
         expected_version=task.version,
     )
-    first_store.close()
 
-    second_store = SQLiteTaskRepository(str(database))
+    second_store = PostgresTaskRepository(PostgresControlPlaneStore(dsn))
     restored = second_store.get(principal(), task.task_id)
     assert restored.status is TaskStatus.RUNNING
     assert restored.version == running.version
     with pytest.raises(TaskScopeError):
         second_store.get(principal(user_id="other-user"), task.task_id)
-    second_store.close()

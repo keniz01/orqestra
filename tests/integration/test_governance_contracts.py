@@ -211,7 +211,7 @@ def test_catalog_and_memory_reads_are_tenant_and_policy_filtered(
             ),
         ),
     )
-    governance_harness.catalog.register(source)
+    governance_harness.catalog.upsert(governance_harness.actor, source)
     visible = governance_harness.catalog.read(
         governance_harness.actor,
         CatalogPolicy(max_classification=Classification.PUBLIC),

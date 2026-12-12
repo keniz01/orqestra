@@ -39,6 +39,7 @@ SELECT format(
 GRANT USAGE ON SCHEMA public TO orqestra_control_runtime;
 GRANT SELECT, INSERT, UPDATE ON
     control_tasks,
+    approval_requests,
     temporal_step_results,
     workflow_reports,
     memory_records,

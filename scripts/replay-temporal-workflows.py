@@ -32,7 +32,6 @@ for _pkg in sorted((_REPO_ROOT / "packages").iterdir()):
         sys.path.insert(0, str(_pkg))
 
 from execution_kernel import Principal  # noqa: E402
-from governance import InMemoryGovernanceLedger  # noqa: E402
 from read_workflows import (  # noqa: E402
     GovernedCapabilityResult,
     ReadPlanStep,
@@ -47,6 +46,14 @@ from temporal_workflows import (  # noqa: E402
     shadow_verify,
     start_governed_read_workflow,
 )
+
+
+class _FakeLedger:
+    def __init__(self) -> None:
+        self.events: list = []
+
+    def append(self, event) -> None:
+        self.events.append(event)
 
 
 class _InMemoryIdempotencyStore:
@@ -129,7 +136,7 @@ async def _replay(workflow: dict, recorded) -> tuple[bool, tuple[str, ...]]:
         activities = GovernedActivities(
             executor=_RecordedExecutor(recorded),
             idempotency=_InMemoryIdempotencyStore(),
-            audit_sink=InMemoryGovernanceLedger(),
+            audit_sink=_FakeLedger(),
         )
         async with create_governed_worker(env.client, activities=activities):
             handle = await start_governed_read_workflow(

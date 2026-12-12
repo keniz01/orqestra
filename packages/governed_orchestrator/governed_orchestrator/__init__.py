@@ -6,7 +6,7 @@ contracts and the PostgreSQL business/audit/report stores.
 """
 
 from .orchestrator import GovernedCapabilityExecutor, GovernedReadOutcome
-from .report_store import InMemoryWorkflowReportStore, WorkflowReportStore
+from .report_store import WorkflowReportStore
 from .postgres_store import (
     PostgresControlPlaneStore,
     PostgresGovernanceLedger,
@@ -18,7 +18,6 @@ from .postgres_store import (
 __all__ = [
     "GovernedCapabilityExecutor",
     "GovernedReadOutcome",
-    "InMemoryWorkflowReportStore",
     "PostgresControlPlaneStore",
     "PostgresGovernanceLedger",
     "PostgresIdempotencyStore",

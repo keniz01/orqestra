@@ -6,16 +6,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from execution_kernel import Principal
-from memory_service import (
-    InMemoryMemoryStore,
-    MemoryClassification,
-    MemoryRecord,
-)
-from semantic_catalog import (
-    CatalogPolicy,
-    DataSourceMetadata,
-    InMemorySemanticCatalog,
-)
+from memory_service import MemoryClassification, MemoryRecord
+from semantic_catalog import CatalogPolicy, DataSourceMetadata
 
 
 class ContextScopeError(PermissionError):
@@ -102,8 +94,8 @@ class ContextAssembler:
 
     def __init__(
         self,
-        catalog: CatalogReader | InMemorySemanticCatalog,
-        memory: MemoryReader | InMemoryMemoryStore,
+        catalog: CatalogReader,
+        memory: MemoryReader,
     ) -> None:
         self._catalog = catalog
         self._memory = memory

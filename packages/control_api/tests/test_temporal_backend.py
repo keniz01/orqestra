@@ -4,8 +4,6 @@ from datetime import datetime, timezone
 
 import pytest
 from execution_kernel import Principal
-from governance import InMemoryGovernanceLedger
-from governed_orchestrator import InMemoryWorkflowReportStore
 from read_workflows import (
     CapabilityResultState,
     DeterministicReadWorkflowPlanner,
@@ -16,11 +14,18 @@ from read_workflows import (
     WorkflowResultState,
     serialize_governed_capability_result,
 )
-from task_runtime import InMemoryTaskStore, PlanStep, TaskStatus
+from task_runtime import PlanStep, Task, TaskStatus
+from task_runtime.store import (
+    InvalidTaskTransition,
+    TaskConflict,
+    TaskNotFound,
+    TaskScopeError,
+)
+from uuid import uuid4
 from temporal_workflows import IdempotencyRecord, StepOutcome
 
 
-class InMemoryIdempotencyStore:
+class _FakeIdempotencyStore:
     """Test fake implementing the StepIdempotencyStore protocol."""
 
     def __init__(self) -> None:
@@ -54,6 +59,87 @@ from control_api.temporal_runtime import (
     TemporalRuntimeUnavailableError,
 )
 from control_api.temporal_service import WorkflowBackendService
+
+
+
+# Explicit test fixture (Wave 3-C): recording governance-event sink.
+# Ledger authority is covered by live PostgreSQL tests in governance/.
+class _FakeLedger:
+    def __init__(self) -> None:
+        self._events: list = []
+
+    def append(self, event) -> None:
+        self._events.append(event)
+
+    def events_for(self, principal, *, task_id=None):
+        return tuple(
+            e for e in self._events
+            if e.org_id == principal.org_id and (task_id is None or e.task_id == task_id)
+        )
+
+
+# Explicit test fixtures (Wave 3-C): minimal TaskRepository/WorkflowReportStore
+# doubles for adapter-logic tests. Persistence authority is covered by live
+# PostgreSQL tests (governed_orchestrator/tests/test_postgres_store.py).
+_TRANSITIONS = {
+    TaskStatus.PENDING: frozenset({TaskStatus.RUNNING, TaskStatus.CANCELLED}),
+    TaskStatus.RUNNING: frozenset({
+        TaskStatus.WAITING_APPROVAL, TaskStatus.COMPLETED,
+        TaskStatus.FAILED, TaskStatus.CANCELLED,
+    }),
+    TaskStatus.WAITING_APPROVAL: frozenset({TaskStatus.RUNNING, TaskStatus.CANCELLED}),
+    TaskStatus.FAILED: frozenset({TaskStatus.RUNNING, TaskStatus.CANCELLED}),
+    TaskStatus.COMPLETED: frozenset(),
+    TaskStatus.CANCELLED: frozenset(),
+}
+
+
+class _FakeTaskStore:
+    def __init__(self) -> None:
+        self._tasks: dict[str, Task] = {}
+
+    def create(self, principal, goal, steps):
+        task = Task(
+            task_id=str(uuid4()), owner=principal, goal=goal, steps=tuple(steps)
+        )
+        self._tasks[task.task_id] = task
+        return task
+
+    def get(self, principal, task_id):
+        task = self._tasks.get(task_id)
+        if task is None:
+            raise TaskNotFound("Task was not found.")
+        if task.owner.org_id != principal.org_id or task.owner.user_id != principal.user_id:
+            raise TaskScopeError("Task is not available to this principal.")
+        return task
+
+    def transition(self, principal, task_id, target, *, expected_version):
+        current = self.get(principal, task_id)
+        if current.version != expected_version:
+            raise TaskConflict("Task version is stale.")
+        if target not in _TRANSITIONS[current.status]:
+            raise InvalidTaskTransition(
+                f"Cannot transition task from {current.status} to {target}."
+            )
+        updated = current.with_status(target)
+        self._tasks[task_id] = updated
+        return updated
+
+
+class _FakeReportStore:
+    def __init__(self) -> None:
+        self._reports: dict[tuple[str, str], object] = {}
+
+    def save(self, org_id, report) -> None:
+        self._reports[(org_id, report.trace_id)] = report
+
+    def get(self, org_id, trace_id):
+        return self._reports.get((org_id, trace_id))
+
+    def list(self, org_id, *, limit=20):
+        return tuple(
+            r for (org, _), r in self._reports.items() if org == org_id
+        )[:limit]
 
 
 def principal() -> Principal:
@@ -158,11 +244,11 @@ def make_service(
     runtime: FakeRuntime,
     step_results: FakeStepResults,
     executor: FakeExecutor,
-    ledger: InMemoryGovernanceLedger,
+    ledger: _FakeLedger,
     recorder: list[tuple[bool, tuple[str, ...]]] | None = None,
-) -> tuple[WorkflowBackendService, InMemoryTaskStore, InMemoryWorkflowReportStore]:
-    tasks = InMemoryTaskStore()
-    reports = InMemoryWorkflowReportStore()
+) -> tuple[WorkflowBackendService, _FakeTaskStore, _FakeReportStore]:
+    tasks = _FakeTaskStore()
+    reports = _FakeReportStore()
     service = WorkflowBackendService(
         backend=backend,
         planner=DeterministicReadWorkflowPlanner(),
@@ -190,7 +276,7 @@ def test_temporal_mode_returns_temporal_assembled_report() -> None:
         runtime=runtime,
         step_results=step_results,
         executor=executor,
-        ledger=InMemoryGovernanceLedger(),
+        ledger=_FakeLedger(),
     )
 
     outcome = service.run_goal(
@@ -208,7 +294,7 @@ def test_shadow_mode_returns_legacy_result_and_records_match() -> None:
     step_results = FakeStepResults()
     runtime = FakeRuntime(step_results)
     recorder: list[tuple[bool, tuple[str, ...]]] = []
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
     service, _tasks, _reports = make_service(
         backend="shadow",
         runtime=runtime,
@@ -236,7 +322,7 @@ def test_shadow_mode_records_divergence_and_still_returns_legacy() -> None:
     step_results = FakeStepResults()
     runtime = FakeRuntime(step_results, temporal_state="failed")
     recorder: list[tuple[bool, tuple[str, ...]]] = []
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
     service, _tasks, _reports = make_service(
         backend="shadow",
         runtime=runtime,
@@ -267,7 +353,7 @@ def test_temporal_failure_produces_failed_report_not_success_shape() -> None:
         runtime=runtime,
         step_results=step_results,
         executor=FakeExecutor(),
-        ledger=InMemoryGovernanceLedger(),
+        ledger=_FakeLedger(),
     )
 
     outcome = service.run_goal(
@@ -287,7 +373,7 @@ def test_backend_cancel_delegates_with_principal_tenant() -> None:
         runtime=runtime,
         step_results=step_results,
         executor=FakeExecutor(),
-        ledger=InMemoryGovernanceLedger(),
+        ledger=_FakeLedger(),
     )
     task = tasks.create(
         principal(),
@@ -501,8 +587,8 @@ def test_http_cancel_route_delegates_tenant_scoped() -> None:
 def test_activity_persists_serialized_result_and_denied_mapping() -> None:
     from temporal_workflows import GovernedActivities, StepExecutionRequest, StepRequest
 
-    store = InMemoryIdempotencyStore()
-    ledger = InMemoryGovernanceLedger()
+    store = _FakeIdempotencyStore()
+    ledger = _FakeLedger()
 
     denying = GovernedActivities(
         executor=FakeExecutor(deny=True), idempotency=store, audit_sink=ledger

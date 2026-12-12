@@ -1,4 +1,4 @@
-"""Tenant-scoped memory contracts and bounded reference store."""
+"""Tenant-scoped memory contracts and PostgreSQL store."""
 
 from .models import (
     MemoryAuthorizer,
@@ -9,7 +9,7 @@ from .models import (
     MemoryScope,
     RetentionClass,
 )
-from .store import InMemoryMemoryStore, MemoryAuthorizationError, MemoryNotFound
+from .store import MemoryAuthorizationError, MemoryNotFound
 from .postgres_store import EmbeddingProvider, PostgresMemoryStore
 from .openai_embedding import (
     OllamaEmbeddingProvider,
@@ -27,7 +27,6 @@ from .redaction import (
 from .lifecycle import MemoryLifecycleService, MemoryLifecycleStore
 
 __all__ = [
-    "InMemoryMemoryStore",
     "MemoryAuthorizationError",
     "MemoryAuthorizer",
     "MemoryClassification",

@@ -1,18 +1,36 @@
 from __future__ import annotations
 
-import pytest
+import os
 from datetime import datetime
+
+import psycopg
+import pytest
 
 from execution_kernel import Principal
 from governance import (
     GovernanceEvent,
     GovernanceEventBus,
     GovernanceRepository,
-    InMemoryGovernanceLedger,
-    InMemoryGovernanceRepository,
     LedgerConflict,
 )
-from governance.sqlite_ledger import SQLiteGovernanceLedger
+from governed_orchestrator import PostgresControlPlaneStore, PostgresGovernanceLedger
+
+
+pytestmark = pytest.mark.live
+
+
+def _dsn() -> str:
+    value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not value:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    return value
+
+
+def _ledger() -> PostgresGovernanceLedger:
+    dsn = _dsn()
+    with psycopg.connect(dsn) as connection:
+        connection.execute("TRUNCATE governance_events RESTART IDENTITY CASCADE")
+    return PostgresGovernanceLedger(PostgresControlPlaneStore(dsn))
 
 
 def principal(org_id: str = "org-1") -> Principal:
@@ -32,7 +50,7 @@ def event(event_id: str = "event-1", org_id: str = "org-1") -> GovernanceEvent:
 
 
 def test_ledger_is_idempotent_and_filters_events_by_tenant_and_task():
-    ledger = InMemoryGovernanceLedger()
+    ledger = _ledger()
     first = event()
     ledger.append(first)
     ledger.append(first)
@@ -44,7 +62,7 @@ def test_ledger_is_idempotent_and_filters_events_by_tenant_and_task():
 
 
 def test_ledger_rejects_event_id_reuse_with_different_data():
-    ledger = InMemoryGovernanceLedger()
+    ledger = _ledger()
     ledger.append(event())
 
     with pytest.raises(LedgerConflict):
@@ -86,29 +104,26 @@ def test_event_payload_is_copied_and_timestamps_require_timezone():
         )
 
 
-def test_in_memory_governance_adapter_satisfies_repository_contract():
-    ledger = InMemoryGovernanceRepository()
+def test_postgres_governance_adapter_satisfies_repository_contract():
+    ledger = _ledger()
 
     assert isinstance(ledger, GovernanceRepository)
-    assert isinstance(ledger, InMemoryGovernanceLedger)
 
 
-def test_sqlite_governance_ledger_is_idempotent_and_tenant_scoped(tmp_path):
-    database = tmp_path / "governance.sqlite"
-    first_ledger = SQLiteGovernanceLedger(str(database))
+def test_postgres_governance_ledger_is_idempotent_and_tenant_scoped():
+    dsn = _dsn()
+    first_ledger = _ledger()
     first = event()
     first_ledger.append(first)
     first_ledger.append(first)
-    first_ledger.close()
 
-    second_ledger = SQLiteGovernanceLedger(str(database))
+    second_ledger = PostgresGovernanceLedger(PostgresControlPlaneStore(dsn))
     assert second_ledger.events_for(principal()) == (first,)
     assert second_ledger.events_for(Principal(user_id="other", org_id="org-2")) == ()
-    second_ledger.close()
 
 
 def test_event_bus_persists_before_delivering_to_subscribers():
-    ledger = InMemoryGovernanceLedger()
+    ledger = _ledger()
     received = []
     bus = GovernanceEventBus(ledger)
     bus.subscribe("task.created", received.append)

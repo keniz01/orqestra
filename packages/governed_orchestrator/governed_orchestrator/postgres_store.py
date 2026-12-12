@@ -167,14 +167,13 @@ class PostgresControlPlaneStore:
         return psycopg.connect(self._dsn, row_factory=dict_row)
 
     def _initialize(self, migration_path: Path) -> None:
-        migration = migration_path.read_text(encoding="utf-8")
-        follow_up = migration_path.with_name(
-            "002_drop_legacy_workflow_engine.sql"
-        )
+        # Apply the migration chain in filename order (001, 002, 003, ...).
+        paths = sorted(migration_path.parent.glob("00*.sql"))
+        if migration_path not in paths:
+            paths = [migration_path, *paths]
         with self._connect() as connection:
-            connection.execute(migration)
-            if follow_up.exists():
-                connection.execute(follow_up.read_text(encoding="utf-8"))
+            for path in paths:
+                connection.execute(path.read_text(encoding="utf-8"))
 
     def set_event_sink(self, event_sink: Callable[[GovernanceEvent], None]) -> None:
         self._event_sink = event_sink

@@ -5,7 +5,6 @@ import threading
 
 import pytest
 from execution_kernel import Principal
-from governance import InMemoryGovernanceLedger
 from read_workflows import (
     CapabilityResultState,
     GovernedCapabilityResult,
@@ -24,7 +23,7 @@ from temporal_workflows import (
 )
 
 
-class InMemoryIdempotencyStore:
+class _FakeIdempotencyStore:
     """Test fake implementing the StepIdempotencyStore protocol."""
 
     def __init__(self) -> None:
@@ -52,6 +51,22 @@ class InMemoryIdempotencyStore:
 
 RESULT_TIMEOUT = 60
 
+# Explicit test fixture (Wave 3-C): recording governance-event sink.
+# Ledger authority is covered by live PostgreSQL tests in governance/.
+class _FakeLedger:
+    def __init__(self) -> None:
+        self._events: list = []
+
+    def append(self, event) -> None:
+        self._events.append(event)
+
+    def events_for(self, principal, *, task_id=None):
+        return tuple(
+            e for e in self._events
+            if e.org_id == principal.org_id and (task_id is None or e.task_id == task_id)
+        )
+
+
 
 class FakeExecutor:
     def __init__(self, *, failures_before_success: int = 0, block: threading.Event | None = None):
@@ -76,7 +91,7 @@ class FakeExecutor:
         )
 
 
-class CrashAfterRecordStore(InMemoryIdempotencyStore):
+class CrashAfterRecordStore(_FakeIdempotencyStore):
     """Records the operation, then loses the response once (simulated crash)."""
 
     def __init__(self) -> None:
@@ -105,8 +120,8 @@ def principal() -> Principal:
 async def run_workflow(
     *,
     executor: FakeExecutor,
-    idempotency: InMemoryIdempotencyStore,
-    ledger: InMemoryGovernanceLedger,
+    idempotency: _FakeIdempotencyStore,
+    ledger: _FakeLedger,
     step_ids: tuple[str, ...] = ("s1", "s2"),
 ):
     env = await WorkflowEnvironment.start_time_skipping()
@@ -127,7 +142,7 @@ async def run_workflow(
         await env.shutdown()
 
 
-def terminal_events(ledger: InMemoryGovernanceLedger):
+def terminal_events(ledger: _FakeLedger):
     return [
         event
         for event in ledger.events_for(principal())
@@ -137,12 +152,12 @@ def terminal_events(ledger: InMemoryGovernanceLedger):
 
 def test_workflow_executes_steps_in_order_and_records_completion():
     executor = FakeExecutor()
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
 
     outcome = asyncio.run(
         run_workflow(
             executor=executor,
-            idempotency=InMemoryIdempotencyStore(),
+            idempotency=_FakeIdempotencyStore(),
             ledger=ledger,
         )
     )
@@ -163,7 +178,7 @@ def test_workflow_executes_steps_in_order_and_records_completion():
 
 def test_activity_retry_after_lost_response_does_not_repeat_side_effect():
     executor = FakeExecutor()
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
 
     outcome = asyncio.run(
         run_workflow(
@@ -180,12 +195,12 @@ def test_activity_retry_after_lost_response_does_not_repeat_side_effect():
 
 def test_transient_activity_failure_retries_within_bound():
     executor = FakeExecutor(failures_before_success=1)
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
 
     outcome = asyncio.run(
         run_workflow(
             executor=executor,
-            idempotency=InMemoryIdempotencyStore(),
+            idempotency=_FakeIdempotencyStore(),
             ledger=ledger,
             step_ids=("s1",),
         )
@@ -200,14 +215,14 @@ def test_transient_activity_failure_retries_within_bound():
 
 def test_exhausted_retries_record_failed_terminal_state():
     executor = FakeExecutor(failures_before_success=99)
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
 
     async def scenario():
         env = await WorkflowEnvironment.start_time_skipping()
         try:
             activities = GovernedActivities(
                 executor=executor,
-                idempotency=InMemoryIdempotencyStore(),
+                idempotency=_FakeIdempotencyStore(),
                 audit_sink=ledger,
             )
             async with create_governed_worker(env.client, activities=activities):
@@ -238,14 +253,14 @@ def test_exhausted_retries_record_failed_terminal_state():
 def test_cancellation_records_terminal_state_and_propagates():
     release = threading.Event()
     executor = FakeExecutor(block=release)
-    ledger = InMemoryGovernanceLedger()
+    ledger = _FakeLedger()
 
     async def scenario():
         env = await WorkflowEnvironment.start_time_skipping()
         try:
             activities = GovernedActivities(
                 executor=executor,
-                idempotency=InMemoryIdempotencyStore(),
+                idempotency=_FakeIdempotencyStore(),
                 audit_sink=ledger,
             )
             async with create_governed_worker(env.client, activities=activities):

@@ -39,7 +39,7 @@ from .planner import (
     TypedPlanGenerator,
 )
 from .execution import KernelCapabilityExecutor, KernelReadRequest, ReadQueryBuilder
-from .runner import InMemoryReadWorkflowRunner
+from .runner import ResultAssemblingReadWorkflowRunner
 from .serialization import (
     deserialize_governed_capability_result,
     serialize_governed_capability_result,
@@ -60,7 +60,7 @@ __all__ = [
     "Evidence",
     "GovernedCapabilityResult",
     "GovernedContext",
-    "InMemoryReadWorkflowRunner",
+    "ResultAssemblingReadWorkflowRunner",
     "KernelCapabilityExecutor",
     "KernelReadRequest",
     "ReadPlanStep",

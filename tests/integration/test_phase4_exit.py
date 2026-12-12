@@ -10,8 +10,17 @@ from execution_kernel import (
     TenantBinding,
     TenantBindingRegistry,
 )
-from governed_orchestrator import InMemoryWorkflowReportStore
-from governance import InMemoryGovernanceLedger
+import os
+
+import psycopg
+import pytest
+
+from governed_orchestrator import (
+    PostgresControlPlaneStore,
+    PostgresGovernanceLedger,
+    PostgresTaskRepository,
+    PostgresWorkflowReportStore,
+)
 from read_workflows import (
     DeterministicReadWorkflowPlanner,
     GovernedContext,
@@ -20,12 +29,14 @@ from read_workflows import (
     serialize_governed_capability_result,
 )
 from semantic_catalog import DataSourceMetadata, SourceKind
-from task_runtime import InMemoryTaskStore
 from temporal_workflows import (
     GovernedWorkflowOutcome,
     IdempotencyRecord,
     StepOutcome,
 )
+
+
+pytestmark = pytest.mark.live
 
 
 class Connector:
@@ -141,16 +152,25 @@ def test_phase4_read_workflow_completes_with_governance_and_replay():
             "data.plan_read_query": ServerOwnedQueryBuilder(),
         },
     )
-    report_store = InMemoryWorkflowReportStore()
+    dsn = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not dsn:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            "TRUNCATE control_tasks, workflow_reports, governance_events, "
+            "temporal_step_results RESTART IDENTITY CASCADE"
+        )
+    store = PostgresControlPlaneStore(dsn)
+    report_store = PostgresWorkflowReportStore(store)
     step_results = _StepResults()
     service = WorkflowBackendService(
         backend="temporal",
         planner=DeterministicReadWorkflowPlanner(),
         runtime=_WorkerRuntime(capability_executor, step_results),  # type: ignore[arg-type]
-        tasks=InMemoryTaskStore(),
+        tasks=PostgresTaskRepository(store),
         reports=report_store,
         step_results=step_results,
-        ledger=InMemoryGovernanceLedger(),
+        ledger=PostgresGovernanceLedger(store),
         executor=capability_executor,
     )
     control = GovernedReadControl(service, ContextProvider())

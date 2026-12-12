@@ -1,6 +1,6 @@
-"""Tenant-scoped semantic catalog contracts and reference implementation."""
+"""Tenant-scoped semantic catalog contracts and PostgreSQL repositories."""
 
-from .catalog import CatalogConflict, CatalogPolicy, CatalogScopeError, InMemorySemanticCatalog
+from .catalog import CatalogConflict, CatalogPolicy, CatalogScopeError
 from .models import (
     Classification,
     Column,
@@ -41,7 +41,6 @@ __all__ = [
     "DataSource",
     "DataSourceMetadata",
     "Freshness",
-    "InMemorySemanticCatalog",
     "MetadataCollector",
     "MetadataIngestionService",
     "Provenance",

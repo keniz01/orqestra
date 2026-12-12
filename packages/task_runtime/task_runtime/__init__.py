@@ -2,8 +2,6 @@
 
 from .models import PlanStep, StepStatus, Task, TaskStatus
 from .store import (
-    InMemoryTaskStore,
-    InMemoryTaskRepository,
     InvalidTaskTransition,
     TaskRepository,
     TaskConflict,
@@ -11,8 +9,6 @@ from .store import (
     TaskScopeError,
 )
 __all__ = [
-    "InMemoryTaskStore",
-    "InMemoryTaskRepository",
     "InvalidTaskTransition",
     "PlanStep",
     "StepStatus",

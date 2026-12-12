@@ -10,7 +10,7 @@ from read_workflows import (
     HttpTypedPlanGenerator,
     Evidence,
     GovernedCapabilityResult,
-    InMemoryReadWorkflowRunner,
+    ResultAssemblingReadWorkflowRunner,
     ReadPlanStep,
     ReadWorkflowPlan,
     ReadWorkflowReport,
@@ -50,7 +50,7 @@ def test_plan_rejects_direct_sql_and_credential_inputs(arguments):
 
 
 def test_runner_only_assembles_injected_governed_results():
-    result = InMemoryReadWorkflowRunner().run(
+    result = ResultAssemblingReadWorkflowRunner().run(
         plan(),
         (
             GovernedCapabilityResult(
@@ -90,7 +90,7 @@ def test_completion_requires_evidence_and_confidence():
             ),
         )
 
-    incomplete = InMemoryReadWorkflowRunner().run(
+    incomplete = ResultAssemblingReadWorkflowRunner().run(
         plan(),
         (
             GovernedCapabilityResult(
@@ -109,7 +109,7 @@ def test_plan_budget_and_report_preserve_replay_metadata():
         steps=(ReadPlanStep("aggregate", "catalog.metric"),),
         budget=WorkflowBudget(max_steps=1, max_evidence=1),
     )
-    result = InMemoryReadWorkflowRunner().run(
+    result = ResultAssemblingReadWorkflowRunner().run(
         bounded,
         (
             GovernedCapabilityResult(

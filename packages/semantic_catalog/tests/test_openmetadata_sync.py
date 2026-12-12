@@ -63,7 +63,7 @@ class _RecordingClient:
         self.calls: list[dict] = []
         self.fail = fail
 
-    def submit_table(self, principal, *, org_id, database, schema, table, columns, description):
+    def submit_table(self, principal, *, org_id, database, schema, table, columns, description, service=None):
         self.calls.append(
             {
                 "org_id": org_id,
@@ -72,6 +72,7 @@ class _RecordingClient:
                 "table": table,
                 "columns": columns,
                 "description": description,
+                "service": service,
             }
         )
         if self.fail:
@@ -80,7 +81,7 @@ class _RecordingClient:
 
 def test_sync_submits_each_table_scoped_to_the_principal_tenant():
     client = _RecordingClient()
-    sync = CatalogOpenMetadataSync(client, database="orqestra")  # type: ignore[arg-type]
+    sync = CatalogOpenMetadataSync(client, database="orqestra", service="svc")  # type: ignore[arg-type]
 
     assert sync.sync_source(principal(), source()) == 1
 
@@ -92,6 +93,7 @@ def test_sync_submits_each_table_scoped_to_the_principal_tenant():
             "table": "orders",
             "columns": [("id", "uuid")],
             "description": client.calls[0]["description"],
+            "service": "svc",
         }
     ]
     description = client.calls[0]["description"]

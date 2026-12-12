@@ -194,6 +194,7 @@ class OpenMetadataSubmissionClient:
         table: str,
         columns: list[tuple[str, str]],
         description: str,
+        service: str | None = None,
     ) -> None:
         """Create/update one OpenMetadata table entity (PUT /api/v1/tables).
 
@@ -226,10 +227,14 @@ class OpenMetadataSubmissionClient:
                 "name": table.strip(),
                 "displayName": table.strip(),
                 "description": redacted,
-                "databaseSchema": {
-                    "name": schema.strip(),
-                    "database": {"name": database.strip()},
-                },
+                # CreateTable.databaseSchema is the parent schema FQN string:
+                # "<service>.<database>.<schema>" (service optional for
+                # deployments addressing schemas by database-relative FQN).
+                "databaseSchema": (
+                    f"{service.strip()}.{database.strip()}.{schema.strip()}"
+                    if service and service.strip()
+                    else f"{database.strip()}.{schema.strip()}"
+                ),
                 "columns": [
                     {"name": name.strip(), "dataType": _openmetadata_data_type(dtype)}
                     for name, dtype in columns

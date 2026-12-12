@@ -103,13 +103,16 @@ records in the live systems (operator action 7 above).
 
 Local-staging findings (2026-12-12, Wave 3 close-out): Presidio compose
 verified live (analyze/anonymize round-trip redacts PII; cross-tenant denied).
-The OpenMetadata overlay does not bootstrap itself: the server JVM needs a
-writable GC-log dir (tmpfs added), the former `verify-ssl` default is not a
-valid OM enum (changed to `no-ssl`), and OM/Flowable schema migrations are
-never applied by the overlay (`act_ge_property` missing at startup). Live
-backfill read-back therefore remains unverified until a one-off
-migrate/bootstrap step joins the overlay; `scripts/sync-catalog-to-openmetadata.py`
-is unit-verified only.
+The OpenMetadata overlay now bootstraps correctly: a one-shot
+`openmetadata-migrate` service (`./bootstrap/openmetadata-ops.sh migrate`)
+runs before the server (`service_completed_successfully`); the GC-log tmpfs
+and `no-ssl` pipeline default are fixed. Verified end-to-end locally:
+migrate exit 0, server healthy, `scripts/sync-catalog-to-openmetadata.py`
+synced a seeded catalog table and the entity read back via
+`GET /api/v1/tables/name/<fqn>` with `governance.submitted` audit events.
+OM 2.1 create payloads use string FQNs (`service` on databases,
+`database` on schemas, `databaseSchema` on tables) and reject a plain
+`password` field in stored connection configs.
 
 ## Local Compose acceptance
 

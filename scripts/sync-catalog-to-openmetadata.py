@@ -75,6 +75,9 @@ def _om_request(method: str, path: str, payload: dict | None = None) -> tuple[in
 
 
 def _ensure_structure(service: str, database: str, schemas: set[str]) -> None:
+    # OM 2.1 rejects a plain `password` field in the stored connection
+    # config (secret encryption expects a managed secret ref); the
+    # connection is only structural metadata here, so omit credentials.
     status, _ = _om_request(
         "PUT",
         "/api/v1/services/databaseServices",
@@ -85,8 +88,8 @@ def _ensure_structure(service: str, database: str, schemas: set[str]) -> None:
                 "config": {
                     "type": "Postgres",
                     "username": read_setting("ORQESTRA_OPENMETADATA_SERVICE_USERNAME") or "orqestra",
-                    "password": read_setting("ORQESTRA_OPENMETADATA_SERVICE_PASSWORD") or "",
                     "hostPort": read_setting("ORQESTRA_OPENMETADATA_SERVICE_HOSTPORT") or "postgres:5432",
+                    "database": read_setting("ORQESTRA_OPENMETADATA_SERVICE_DATABASE") or "orqestra",
                 }
             },
         },
@@ -94,15 +97,15 @@ def _ensure_structure(service: str, database: str, schemas: set[str]) -> None:
     if status >= 300:
         raise RuntimeError(f"OpenMetadata service ensure failed with HTTP {status}.")
     status, _ = _om_request(
-        "PUT", "/api/v1/databases", {"name": database, "service": {"name": service}}
+        "PUT", "/api/v1/databases", {"name": database, "service": service}
     )
     if status >= 300:
         raise RuntimeError(f"OpenMetadata database ensure failed with HTTP {status}.")
     for schema in sorted(schemas):
         status, _ = _om_request(
             "PUT",
-            f"/api/v1/databases/{database}/schemas",
-            {"name": schema, "database": {"name": database}},
+            "/api/v1/databaseSchemas",
+            {"name": schema, "database": f"{service}.{database}"},
         )
         if status >= 300:
             raise RuntimeError(
@@ -141,7 +144,9 @@ def main(argv: list[str] | None = None) -> int:
         schemas.update(s.source_id for s in sources)
 
     _ensure_structure(args.service, args.database, schemas)
-    sync = CatalogOpenMetadataSync(client, database=args.database)
+    sync = CatalogOpenMetadataSync(
+        client, database=args.database, service=args.service
+    )
 
     failures = 0
     total_tables = 0

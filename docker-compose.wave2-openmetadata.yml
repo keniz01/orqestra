@@ -1,3 +1,24 @@
+x-openmetadata-env: &openmetadata-env
+  SERVER_PORT: 8585
+  DB_DRIVER_CLASS: org.postgresql.Driver
+  DB_SCHEME: postgresql
+  DB_PARAMS: ${OPENMETADATA_DB_PARAMS:-sslmode=require}
+  DB_USER: ${OPENMETADATA_DB_USER:?Set OPENMETADATA_DB_USER}
+  DB_USER_PASSWORD: ${OPENMETADATA_DB_PASSWORD:?Set OPENMETADATA_DB_PASSWORD outside version control}
+  DB_HOST: ${OPENMETADATA_DB_HOST:?Set OPENMETADATA_DB_HOST}
+  DB_PORT: ${OPENMETADATA_DB_PORT:-5432}
+  OM_DATABASE: ${OPENMETADATA_DB_NAME:-openmetadata_db}
+  SEARCH_TYPE: ${OPENMETADATA_SEARCH_TYPE:-opensearch}
+  ELASTICSEARCH_HOST: ${OPENMETADATA_SEARCH_HOST:-opensearch}
+  ELASTICSEARCH_PORT: ${OPENMETADATA_SEARCH_PORT:-9200}
+  ELASTICSEARCH_SCHEME: ${OPENMETADATA_SEARCH_SCHEME:-http}
+  ELASTICSEARCH_USER: ${OPENMETADATA_SEARCH_USER:-}
+  ELASTICSEARCH_PASSWORD: ${OPENMETADATA_SEARCH_PASSWORD:-}
+  ELASTICSEARCH_CLUSTER_ALIAS: ${OPENMETADATA_SEARCH_CLUSTER_ALIAS:-orqestra}
+  ELASTICSEARCH_REQUEST_COMPRESSION_ENABLED: ${OPENMETADATA_SEARCH_COMPRESSION:-false}
+  PIPELINE_SERVICE_CLIENT_ENDPOINT: ${OPENMETADATA_PIPELINE_ENDPOINT:?Set OPENMETADATA_PIPELINE_ENDPOINT}
+  PIPELINE_SERVICE_CLIENT_VERIFY_SSL: ${OPENMETADATA_PIPELINE_VERIFY_SSL:-no-ssl}
+
 services:
   opensearch:
     image: opensearchproject/opensearch:2.19.1@sha256:72fe2fc84be8295906b8efca020b46c58ed45c8da60cd9b8b49e1991e38e89a4
@@ -29,28 +50,32 @@ services:
       retries: 20
       start_period: 30s
 
+  # One-shot schema bootstrap. The server image does NOT migrate on boot:
+  # without this the server exits on missing OM/Flowable tables
+  # (openmetadata_settings, act_ge_property). Idempotent: re-running on an
+  # already-migrated database is a no-op. The server waits for completion.
+  openmetadata-migrate:
+    image: openmetadata/server:2.1.1@sha256:ea4869d6f36129ede1d33f2090c011bd436181718d70e8bbc061c075dd61d0bc
+    entrypoint: ["/bin/bash", "./bootstrap/openmetadata-ops.sh", "migrate"]
+    environment: *openmetadata-env
+    networks:
+      - governance
+      - governance_api
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /opt/openmetadata/logs:mode=1777,size=100m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
   openmetadata:
     image: openmetadata/server:2.1.1@sha256:ea4869d6f36129ede1d33f2090c011bd436181718d70e8bbc061c075dd61d0bc
-    environment:
-      SERVER_PORT: 8585
-      DB_DRIVER_CLASS: org.postgresql.Driver
-      DB_SCHEME: postgresql
-      DB_PARAMS: ${OPENMETADATA_DB_PARAMS:-sslmode=require}
-      DB_USER: ${OPENMETADATA_DB_USER:?Set OPENMETADATA_DB_USER}
-      DB_USER_PASSWORD: ${OPENMETADATA_DB_PASSWORD:?Set OPENMETADATA_DB_PASSWORD outside version control}
-      DB_HOST: ${OPENMETADATA_DB_HOST:?Set OPENMETADATA_DB_HOST}
-      DB_PORT: ${OPENMETADATA_DB_PORT:-5432}
-      OM_DATABASE: ${OPENMETADATA_DB_NAME:-openmetadata_db}
-      SEARCH_TYPE: ${OPENMETADATA_SEARCH_TYPE:-opensearch}
-      ELASTICSEARCH_HOST: ${OPENMETADATA_SEARCH_HOST:-opensearch}
-      ELASTICSEARCH_PORT: ${OPENMETADATA_SEARCH_PORT:-9200}
-      ELASTICSEARCH_SCHEME: ${OPENMETADATA_SEARCH_SCHEME:-http}
-      ELASTICSEARCH_USER: ${OPENMETADATA_SEARCH_USER:-}
-      ELASTICSEARCH_PASSWORD: ${OPENMETADATA_SEARCH_PASSWORD:-}
-      ELASTICSEARCH_CLUSTER_ALIAS: ${OPENMETADATA_SEARCH_CLUSTER_ALIAS:-orqestra}
-      ELASTICSEARCH_REQUEST_COMPRESSION_ENABLED: ${OPENMETADATA_SEARCH_COMPRESSION:-false}
-      PIPELINE_SERVICE_CLIENT_ENDPOINT: ${OPENMETADATA_PIPELINE_ENDPOINT:?Set OPENMETADATA_PIPELINE_ENDPOINT}
-      PIPELINE_SERVICE_CLIENT_VERIFY_SSL: ${OPENMETADATA_PIPELINE_VERIFY_SSL:-no-ssl}
+    environment: *openmetadata-env
+    depends_on:
+      openmetadata-migrate:
+        condition: service_completed_successfully
     networks:
       - governance
       - governance_api

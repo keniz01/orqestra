@@ -31,6 +31,36 @@ map). It delivered:
 
 The worktree is clean. The full validation checklist below passes on `main`.
 
+## Session status — remaining work (2026-12-12)
+
+Wave 3A is complete and merged; 3C-G is implemented and in final CI
+verification. The remaining workstreams are evidence-gated as noted.
+
+**Completed**
+
+- **3A-A Container hardening** (#135): postgres `cap_drop/security_opt` + uid-scoped socket tmpfs (was a latent boot failure); redis runs as `redis` user; drift guard asserts hardening directives on every main-compose service.
+- **3A-B Dependency pruning** (#134): `pyjwt` removed (zero importers); all other deps audited as live.
+- **3A-C Type checking** (#136): `mypy packages/*/` clean (84 production files, tests excluded by config) as required CI job `python-typecheck`. Fixed 115 errors incl. a real OIDC slots-claims bug (`cls.<attr>` on a slots dataclass returns a descriptor — default claim names were broken when env vars unset; regression test in `test_oidc_client.py`).
+- **3C-G ZAP gate (repository side)** (#137, #138, #140, #141, #142): nginx security headers added (ZAP-found, now PASS); control `redis_password` mount bug fixed; `scripts/run-zap-baseline.sh` + `scripts/zap-baseline.conf` + weekly workflow `.github/workflows/zap-baseline.yml` booting an isolated stack with generated credentials. Verified locally end-to-end (0 FAIL, 2 INFO, exit 0).
+
+**Immediate next action**
+
+- Check the ZAP verification dispatch **run 48949063959**: it was `in_progress` at handoff time. If it completes green, G is done; if it fails, read the failed-step logs (the workflow dumps Keycloak/stack diagnostics on failure). Known CI pitfalls already fixed: secret files must be mode 644 for container uids on Linux; scan needs host networking (`ZAP_NETWORK=host`) to reach the loopback-published port.
+
+**Remaining (evidence-gated)**
+
+- **3B-D Temporal cutover** — blocked on operator action 6 (provisioned namespace). First repo steps when unblocked: dual-run/shadow wiring in `control_api`, caller switch behind config, historical replay verification via `shadow_verify`.
+- **3B-E Custom engine removal** — blocked on D evidence. Delete reliability code/tables + migration; do not start early.
+- **3C-F SQLite/in-memory removal (#73)** — blocked on E. Migrate tests to PG/Temporal harnesses first.
+- **3C-H Catalog ownership → OpenMetadata** — blocked on operator action 7 (live endpoint evidence); submission boundary already shipped (#127).
+
+**Local state notes**
+
+- Operator `.env` predates the OIDC harness vars (stale AUTH0 keys); the isolated ZAP boot used a hermetic generated env file instead — replicate that pattern, do not edit operator secrets.
+- Keycloak harness and zap stacks were torn down after verification; `.local/zap/` test secrets were deleted. Re-running the boot requires `./scripts/setup-local-keycloak.sh` again.
+- `gh` API calls intermittently stall — wrap with `timeout -k 3` and redirect to a file. The `secrets` CI job wedged once; rerun via `gh api -X POST repos/keniz01/orqestra/actions/jobs/<id>/rerun`.
+- When mypy counts look wrong after edits, `rm -rf .mypy_cache` (stale-cache artifacts observed twice).
+
 ## Wave 3 objective
 
 Complete the plan's remaining phases: cut production workflow execution over

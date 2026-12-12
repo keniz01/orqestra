@@ -88,7 +88,8 @@ jobs:
 
       - name: Run ZAP baseline scan
         env:
-          ZAP_TARGET_URL: http://host.docker.internal:18080
+          ZAP_TARGET_URL: http://127.0.0.1:18080
+          ZAP_NETWORK: host
           ZAP_REPORT_DIR: ${{ runner.temp }}/zap-reports
         run: ./scripts/run-zap-baseline.sh
 

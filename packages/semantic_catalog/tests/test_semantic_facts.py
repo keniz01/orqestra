@@ -1,18 +1,35 @@
 from __future__ import annotations
 
-import sqlite3
+import os
+
+import psycopg
 
 import pytest
 from execution_kernel import Principal
 from semantic_catalog import (
     BusinessMetric,
     CatalogPolicy,
+    CatalogScopeError,
     Classification,
     LineageEdge,
     SemanticEntity,
     SemanticRelationship,
 )
-from semantic_catalog.semantic_repository import SQLiteSemanticFacts
+from semantic_catalog import PostgresSemanticFacts
+
+
+def _dsn() -> str:
+    value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not value:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    return value
+
+
+def _facts() -> PostgresSemanticFacts:
+    dsn = _dsn()
+    with psycopg.connect(dsn) as connection:
+        connection.execute("TRUNCATE semantic_facts RESTART IDENTITY CASCADE")
+    return PostgresSemanticFacts(dsn)
 
 
 def principal(org_id: str) -> Principal:
@@ -20,8 +37,7 @@ def principal(org_id: str) -> Principal:
 
 
 def test_semantic_facts_are_durable_and_policy_filtered():
-    connection = sqlite3.connect(":memory:")
-    facts = SQLiteSemanticFacts(connection)
+    facts = _facts()
     facts.put_entity(
         principal("org-1"),
         SemanticEntity("org-1", "customer", "Customer", classification=Classification.PUBLIC),
@@ -60,9 +76,9 @@ def test_semantic_facts_are_durable_and_policy_filtered():
 
 
 def test_semantic_fact_write_rejects_payload_tenant_mismatch():
-    facts = SQLiteSemanticFacts(":memory:")
+    facts = _facts()
 
-    with pytest.raises(ValueError, match="another tenant"):
+    with pytest.raises(CatalogScopeError, match="another tenant"):
         facts.put_entity(
             principal("org-1"),
             SemanticEntity("org-2", "customer", "Other"),

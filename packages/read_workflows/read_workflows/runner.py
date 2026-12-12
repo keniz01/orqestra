@@ -1,4 +1,4 @@
-"""In-memory reference runner for governed read workflow contracts."""
+"""Result assembly for governed read workflows (pure, stateless)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from .contracts import (
 )
 
 
-class InMemoryReadWorkflowRunner:
+class ResultAssemblingReadWorkflowRunner:
     """Assemble outcomes from injected results; never invokes capabilities."""
 
     def run(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -52,6 +51,13 @@ class MetadataCollector(Protocol):
         ...
 
 
+class TableSync(Protocol):
+    """Post-upsert catalog sync hook (e.g. OpenMetadata ownership transfer)."""
+
+    def sync_source(self, principal: Principal, source: DataSourceMetadata) -> int:
+        ...
+
+
 class MetadataIngestionService:
     """Persist metadata collected for the trusted tenant principal."""
 
@@ -59,9 +65,12 @@ class MetadataIngestionService:
         self,
         repository: CatalogRepository,
         ledger: GovernanceLedger | None = None,
+        *,
+        table_sync: TableSync | None = None,
     ) -> None:
         self._repository = repository
         self._ledger = ledger
+        self._table_sync = table_sync
 
     def ingest(
         self,
@@ -93,6 +102,10 @@ class MetadataIngestionService:
                         },
                     )
                 )
+            if self._table_sync is not None:
+                # Fail-closed: a sync failure propagates (audited by the
+                # submission client) instead of reporting a clean ingest.
+                self._table_sync.sync_source(principal, source)
         return sources
 
 
@@ -244,123 +257,3 @@ def _deserialize_source(value: str) -> DataSourceMetadata:
         freshness=_freshness(json.dumps(data["freshness"]) if data["freshness"] is not None else None),
         tables=tables,
     )
-
-
-class SQLiteSemanticCatalog:
-    """SQLite-backed implementation of the semantic catalog contract."""
-
-    def __init__(self, database: str | sqlite3.Connection) -> None:
-        self._connection = (
-            database
-            if isinstance(database, sqlite3.Connection)
-            else sqlite3.connect(database)
-        )
-        self._connection.row_factory = sqlite3.Row
-        self._connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS catalog_sources (
-                tenant_id TEXT NOT NULL,
-                source_id TEXT NOT NULL,
-                metadata_json TEXT NOT NULL,
-                PRIMARY KEY (tenant_id, source_id)
-            )
-            """
-        )
-        self._connection.commit()
-
-    def close(self) -> None:
-        self._connection.close()
-
-    def upsert(self, principal: Principal, source: DataSourceMetadata) -> None:
-        _require_write_scope(principal, source)
-        with self._connection:
-            self._connection.execute(
-                """
-                INSERT INTO catalog_sources (tenant_id, source_id, metadata_json)
-                VALUES (?, ?, ?)
-                ON CONFLICT (tenant_id, source_id) DO UPDATE SET
-                    metadata_json = excluded.metadata_json
-                """,
-                (source.tenant_id, source.source_id, _serialize_source(source)),
-            )
-
-    def read(
-        self,
-        principal: Principal,
-        policy: CatalogPolicy | None = None,
-    ) -> tuple[DataSourceMetadata, ...]:
-        active_policy = policy or CatalogPolicy()
-        rows = self._connection.execute(
-            """
-            SELECT metadata_json FROM catalog_sources
-            WHERE tenant_id = ?
-            ORDER BY source_id
-            """,
-            (principal.org_id,),
-        ).fetchall()
-        return tuple(
-            self._filter_source(_deserialize_source(row["metadata_json"]), active_policy)
-            for row in rows
-            if active_policy.allows_source(_deserialize_source(row["metadata_json"]))
-        )
-
-    def get_source(
-        self,
-        principal: Principal,
-        source_id: str,
-        policy: CatalogPolicy | None = None,
-    ) -> DataSourceMetadata:
-        row = self._connection.execute(
-            """
-            SELECT metadata_json FROM catalog_sources
-            WHERE tenant_id = ? AND source_id = ?
-            """,
-            (principal.org_id, source_id),
-        ).fetchone()
-        if row is None:
-            exists = self._connection.execute(
-                "SELECT 1 FROM catalog_sources WHERE source_id = ? LIMIT 1",
-                (source_id,),
-            ).fetchone()
-            if exists is not None:
-                raise CatalogScopeError("source is not available to this tenant")
-            raise KeyError(source_id)
-        source = _deserialize_source(row["metadata_json"])
-        active_policy = policy or CatalogPolicy()
-        if not active_policy.allows_source(source):
-            raise CatalogScopeError("source is not available under this policy")
-        return self._filter_source(source, active_policy)
-
-    @staticmethod
-    def _filter_source(
-        source: DataSourceMetadata,
-        policy: CatalogPolicy,
-    ) -> DataSourceMetadata:
-        tables = tuple(
-            TableMetadata(
-                tenant_id=table.tenant_id,
-                source_id=table.source_id,
-                table_id=table.table_id,
-                name=table.name,
-                classification=table.classification,
-                description=table.description,
-                provenance=table.provenance,
-                freshness=table.freshness,
-                columns=tuple(
-                    column for column in table.columns if policy.allows_column(column)
-                ),
-            )
-            for table in source.tables
-            if policy.allows_table(table)
-        )
-        return DataSourceMetadata(
-            tenant_id=source.tenant_id,
-            source_id=source.source_id,
-            name=source.name,
-            kind=source.kind,
-            classification=source.classification,
-            description=source.description,
-            provenance=source.provenance,
-            freshness=source.freshness,
-            tables=tables,
-        )

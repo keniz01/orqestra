@@ -13,7 +13,6 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlsplit
 
 from execution_kernel import Principal
-from workflow_reliability import RetryPolicy
 
 from .context import GovernedContext
 from .contracts import (
@@ -25,6 +24,39 @@ from .contracts import (
 
 MAX_GOAL_LENGTH = 4_096
 MAX_PROVIDER_RESPONSE_BYTES = 1_000_000
+
+
+@dataclass(frozen=True, slots=True)
+class RetryPolicy:
+    """Bounded exponential retry policy for plan generation calls."""
+
+    max_attempts: int = 3
+    initial_delay_seconds: float = 0.0
+    backoff_multiplier: float = 2.0
+    max_delay_seconds: float = 300.0
+
+    def __post_init__(self) -> None:
+        if self.max_attempts < 1:
+            raise ValueError("max_attempts must be at least one")
+        if self.initial_delay_seconds < 0:
+            raise ValueError("initial_delay_seconds must not be negative")
+        if self.backoff_multiplier < 1:
+            raise ValueError("backoff_multiplier must be at least one")
+        if self.max_delay_seconds < self.initial_delay_seconds:
+            raise ValueError(
+                "max_delay_seconds must not be less than initial_delay_seconds"
+            )
+
+    def can_retry(self, attempts: int) -> bool:
+        if attempts < 0:
+            raise ValueError("attempts must not be negative")
+        return attempts < self.max_attempts
+
+    def delay_for(self, attempts: int) -> float:
+        if attempts < 0:
+            raise ValueError("attempts must not be negative")
+        delay = self.initial_delay_seconds * (self.backoff_multiplier**attempts)
+        return min(delay, self.max_delay_seconds)
 
 
 @dataclass(frozen=True, slots=True)

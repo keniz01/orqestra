@@ -516,7 +516,7 @@ def test_governance_events_are_append_only_at_database_boundary():
         connection.execute("RESET ROLE")
 
 
-def test_workflow_reliability_tables_require_matching_tenant_context():
+def test_temporal_step_results_require_matching_tenant_context():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)
     with psycopg.connect(dsn) as connection:
@@ -524,7 +524,7 @@ def test_workflow_reliability_tables_require_matching_tenant_context():
             """
             DO $$
             BEGIN
-                CREATE ROLE orqestra_workflow_rls_test NOLOGIN;
+                CREATE ROLE orqestra_step_results_rls_test NOLOGIN;
             EXCEPTION
                 WHEN duplicate_object THEN NULL;
             END
@@ -534,76 +534,43 @@ def test_workflow_reliability_tables_require_matching_tenant_context():
         connection.execute(
             """
             GRANT SELECT, INSERT, UPDATE, DELETE
-            ON workflow_leases, workflow_idempotency,
-               workflow_cancellations, workflow_checkpoints
-            TO orqestra_workflow_rls_test
+            ON temporal_step_results
+            TO orqestra_step_results_rls_test
             """
         )
-        connection.execute("SET ROLE orqestra_workflow_rls_test")
+        connection.execute("SET ROLE orqestra_step_results_rls_test")
         connection.execute(
             "SELECT set_config('app.org_id', %s, true)",
-            ("org-workflow-1",),
+            ("org-step-1",),
         )
         connection.execute(
             """
-            INSERT INTO workflow_leases
-                (org_id, workflow_id, lease_id, owner_id, expires_at, version)
-            VALUES ('org-workflow-1', 'rls-workflow-1', 'lease-1', 'worker-1',
-                    now() + interval '1 minute', 0)
-            """
-        )
-        connection.execute(
-            """
-            INSERT INTO workflow_idempotency
+            INSERT INTO temporal_step_results
                 (org_id, key, request_hash, response_json, created_at)
-            VALUES ('org-workflow-1', 'rls-key-1', 'hash-1', '{}'::jsonb, now())
-            """
-        )
-        connection.execute(
-            """
-            INSERT INTO workflow_cancellations
-                (org_id, workflow_id, reason, requested_at, version)
-            VALUES ('org-workflow-1', 'rls-workflow-1', 'test', now(), 0)
-            """
-        )
-        connection.execute(
-            """
-            INSERT INTO workflow_checkpoints
-                (org_id, workflow_id, version, checkpoint_id, state_json, created_at)
-            VALUES ('org-workflow-1', 'rls-workflow-1', 1, 'checkpoint-1', '{}', now())
+            VALUES ('org-step-1', 'rls-key-1', 'hash-1', '{}'::jsonb, now())
             """
         )
         connection.commit()
 
         connection.execute(
             "SELECT set_config('app.org_id', %s, true)",
-            ("org-workflow-2",),
+            ("org-step-2",),
         )
-        for table, key in (
-            ("workflow_leases", "rls-workflow-1"),
-            ("workflow_cancellations", "rls-workflow-1"),
-            ("workflow_checkpoints", "rls-workflow-1"),
-        ):
-            assert connection.execute(
-                f"SELECT count(*) FROM {table} WHERE workflow_id = %s",
-                (key,),
-            ).fetchone()[0] == 0
         assert connection.execute(
-            "SELECT count(*) FROM workflow_idempotency WHERE key = %s",
+            "SELECT count(*) FROM temporal_step_results WHERE key = %s",
             ("rls-key-1",),
         ).fetchone()[0] == 0
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute(
                 """
-                INSERT INTO workflow_leases
-                    (org_id, workflow_id, lease_id, owner_id, expires_at, version)
-                VALUES ('org-workflow-1', 'rls-workflow-2', 'lease-2', 'worker-2',
-                        now() + interval '1 minute', 0)
+                INSERT INTO temporal_step_results
+                    (org_id, key, request_hash, response_json, created_at)
+                VALUES ('org-step-1', 'rls-key-2', 'hash-2', '{}'::jsonb, now())
                 """
             )
 
 
-def test_workflow_reliability_tables_fail_closed_without_tenant_context():
+def test_temporal_step_results_fail_closed_without_tenant_context():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)
     with psycopg.connect(dsn) as connection:
@@ -611,7 +578,7 @@ def test_workflow_reliability_tables_fail_closed_without_tenant_context():
             """
             DO $$
             BEGIN
-                CREATE ROLE orqestra_workflow_missing_context_test NOLOGIN;
+                CREATE ROLE orqestra_step_results_missing_ctx_test NOLOGIN;
             EXCEPTION
                 WHEN duplicate_object THEN NULL;
             END
@@ -621,27 +588,27 @@ def test_workflow_reliability_tables_fail_closed_without_tenant_context():
         connection.execute(
             """
             GRANT SELECT, INSERT
-            ON workflow_leases, workflow_idempotency,
-               workflow_cancellations, workflow_checkpoints
-            TO orqestra_workflow_missing_context_test
+            ON temporal_step_results
+            TO orqestra_step_results_missing_ctx_test
             """
         )
-        connection.execute("SET ROLE orqestra_workflow_missing_context_test")
+        connection.execute("SET ROLE orqestra_step_results_missing_ctx_test")
         connection.execute("RESET app.org_id")
 
-        assert connection.execute("SELECT count(*) FROM workflow_leases").fetchone()[0] == 0
+        assert connection.execute(
+            "SELECT count(*) FROM temporal_step_results"
+        ).fetchone()[0] == 0
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute(
                 """
-                INSERT INTO workflow_leases
-                    (org_id, workflow_id, lease_id, owner_id, expires_at, version)
-                VALUES ('org-missing-context', 'workflow-1', 'lease-1', 'worker-1',
-                        now() + interval '1 minute', 0)
+                INSERT INTO temporal_step_results
+                    (org_id, key, request_hash, response_json, created_at)
+                VALUES ('org-missing-context', 'k1', 'hash-1', '{}'::jsonb, now())
                 """
             )
 
 
-def test_workflow_reliability_keys_are_tenant_scoped():
+def test_temporal_step_result_keys_are_tenant_scoped():
     dsn = _dsn()
     PostgresControlPlaneStore(dsn)
     with psycopg.connect(dsn) as connection:
@@ -649,7 +616,7 @@ def test_workflow_reliability_keys_are_tenant_scoped():
             """
             DO $$
             BEGIN
-                CREATE ROLE orqestra_workflow_key_test NOLOGIN;
+                CREATE ROLE orqestra_step_results_key_test NOLOGIN;
             EXCEPTION
                 WHEN duplicate_object THEN NULL;
             END
@@ -659,50 +626,27 @@ def test_workflow_reliability_keys_are_tenant_scoped():
         connection.execute(
             """
             GRANT SELECT, INSERT
-            ON workflow_leases, workflow_idempotency,
-               workflow_cancellations, workflow_checkpoints
-            TO orqestra_workflow_key_test
+            ON temporal_step_results
+            TO orqestra_step_results_key_test
             """
         )
-        connection.execute("SET ROLE orqestra_workflow_key_test")
-        for org_id in ("org-key-1", "org-key-2"):
+        connection.execute("SET ROLE orqestra_step_results_key_test")
+        for org_id in ("org-step-key-1", "org-step-key-2"):
             connection.execute(
                 "SELECT set_config('app.org_id', %s, true)",
                 (org_id,),
             )
             connection.execute(
                 """
-                INSERT INTO workflow_leases
-                    (org_id, workflow_id, lease_id, owner_id, expires_at, version)
-                VALUES (%s, 'shared-workflow', %s, 'worker', now() + interval '1 minute', 0)
-                """,
-                (org_id, f"lease-{org_id}"),
-            )
-            connection.execute(
-                """
-                INSERT INTO workflow_idempotency
+                INSERT INTO temporal_step_results
                     (org_id, key, request_hash, response_json, created_at)
                 VALUES (%s, 'shared-key', 'hash', '{}'::jsonb, now())
                 """,
                 (org_id,),
             )
-            connection.execute(
-                """
-                INSERT INTO workflow_cancellations
-                    (org_id, workflow_id, reason, requested_at, version)
-                VALUES (%s, 'shared-workflow', 'test', now(), 0)
-                """,
-                (org_id,),
-            )
-            connection.execute(
-                """
-                INSERT INTO workflow_checkpoints
-                    (org_id, workflow_id, version, checkpoint_id, state_json, created_at)
-                VALUES (%s, 'shared-workflow', 1, %s, '{}'::jsonb, now())
-                """,
-                (org_id, f"checkpoint-{org_id}"),
-            )
         connection.commit()
+
+
 
 
 def test_postgres_memory_store_persists_and_retrieves_vectors():

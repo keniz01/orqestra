@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-import sqlite3
+import os
+
+import psycopg
 
 import pytest
 from execution_kernel import Principal
@@ -12,7 +14,24 @@ from semantic_catalog import (
     MetadataIngestionService,
     SourceKind,
 )
-from semantic_catalog.repository import SQLiteSemanticCatalog
+from semantic_catalog import PostgresSemanticCatalog
+
+
+def _dsn() -> str:
+    value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not value:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    return value
+
+
+def _catalog() -> PostgresSemanticCatalog:
+    dsn = _dsn()
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            "TRUNCATE catalog_embeddings, embedding_jobs, catalog_sources "
+            "RESTART IDENTITY CASCADE"
+        )
+    return PostgresSemanticCatalog(dsn)
 
 
 def principal(org_id: str) -> Principal:
@@ -29,21 +48,20 @@ def source(tenant_id: str, source_id: str = "warehouse") -> DataSourceMetadata:
     )
 
 
-def test_sqlite_catalog_survives_restart_and_filters_by_tenant():
-    connection = sqlite3.connect(":memory:")
-    catalog = SQLiteSemanticCatalog(connection)
+def test_postgres_catalog_survives_restart_and_filters_by_tenant():
+    catalog = _catalog()
     catalog.upsert(principal("org-1"), source("org-1"))
     catalog.upsert(principal("org-2"), source("org-2", "other"))
 
     assert [item.source_id for item in catalog.read(principal("org-1"))] == ["warehouse"]
     assert catalog.read(principal("org-2"))[0].source_id == "other"
 
-    restarted = SQLiteSemanticCatalog(connection)
+    restarted = PostgresSemanticCatalog(_dsn())
     assert restarted.get_source(principal("org-1"), "warehouse").tenant_id == "org-1"
 
 
-def test_sqlite_catalog_preserves_policy_filtering():
-    catalog = SQLiteSemanticCatalog(":memory:")
+def test_postgres_catalog_preserves_policy_filtering():
+    catalog = _catalog()
     catalog.upsert(
         principal("org-1"),
         DataSourceMetadata(
@@ -73,6 +91,6 @@ def test_ingestion_rejects_cross_tenant_collector_output():
             return (source("other"),)
 
     with pytest.raises(CatalogScopeError):
-        MetadataIngestionService(SQLiteSemanticCatalog(":memory:")).ingest(
+        MetadataIngestionService(_catalog()).ingest(
             principal("org-1"), Collector()
         )

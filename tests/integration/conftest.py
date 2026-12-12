@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+import psycopg
 import pytest
 
-from approval_plane import ApprovalStore
+from approval_plane import PostgresApprovalRepository
 from connector_execution import (
     AsyncConnectorRunner,
     ConnectorBinding,
@@ -23,15 +25,25 @@ from execution_kernel import (
     TenantBindingRegistry,
 )
 from tests.policy_fixtures import StaticPolicyEvaluator
-from governance import GovernanceEvent, InMemoryGovernanceLedger
-from memory_service import InMemoryMemoryStore
-from read_workflows import InMemoryReadWorkflowRunner
-from semantic_catalog import InMemorySemanticCatalog
-from task_runtime import InMemoryTaskStore
-from workflow_reliability import InMemoryCheckpointStore, InMemoryLeaseStore
+from governance import GovernanceEvent
+from governed_orchestrator import (
+    PostgresControlPlaneStore,
+    PostgresGovernanceLedger,
+    PostgresTaskRepository,
+)
+from memory_service import PostgresMemoryStore
+from read_workflows import ResultAssemblingReadWorkflowRunner
+from semantic_catalog import PostgresSemanticCatalog
 
 
 NOW = datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
+
+
+def _dsn() -> str:
+    value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not value:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    return value
 
 
 class FixtureQueryExecutor:
@@ -51,30 +63,39 @@ class GovernanceHarness:
     actor: Principal
     approver: Principal
     other_tenant: Principal
-    ledger: InMemoryGovernanceLedger
-    tasks: InMemoryTaskStore
-    approvals: ApprovalStore
+    ledger: PostgresGovernanceLedger
+    tasks: PostgresTaskRepository
+    approvals: PostgresApprovalRepository
     kernel: ExecutionKernel
     connectors: AsyncConnectorRunner
-    catalog: InMemorySemanticCatalog
-    memory: InMemoryMemoryStore
-    leases: InMemoryLeaseStore
-    checkpoints: InMemoryCheckpointStore
-    read_workflows: InMemoryReadWorkflowRunner
+    catalog: PostgresSemanticCatalog
+    memory: PostgresMemoryStore
+    read_workflows: ResultAssemblingReadWorkflowRunner
 
 
 @pytest.fixture
 def governance_harness() -> GovernanceHarness:
+    dsn = _dsn()
+    # Fresh tenant state per test (the pre-Phase-4 harness was in-memory).
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            "TRUNCATE approval_requests, control_tasks, temporal_step_results, "
+            "workflow_reports, governance_events, catalog_embeddings, "
+            "embedding_jobs, catalog_sources, semantic_facts, memory_records "
+            "RESTART IDENTITY CASCADE"
+        )
+    store = PostgresControlPlaneStore(dsn)
     actor = Principal("analyst-1", "org-1", frozenset({"analyst"}))
     approver = Principal("approver-1", "org-1", frozenset({"approver"}))
     other_tenant = Principal("analyst-2", "org-2", frozenset({"analyst"}))
-    ledger = InMemoryGovernanceLedger()
+    ledger = PostgresGovernanceLedger(store)
 
     def record(event: GovernanceEvent) -> None:
         ledger.append(event)
 
-    tasks = InMemoryTaskStore(event_sink=record)
-    approvals = ApprovalStore(event_sink=record)
+    store.set_event_sink(record)
+    tasks = PostgresTaskRepository(store)
+    approvals = PostgresApprovalRepository(dsn, event_sink=record)
 
     def record_audit(event: AuditEvent) -> None:
         record(
@@ -136,9 +157,7 @@ def governance_harness() -> GovernanceHarness:
         approvals=approvals,
         kernel=kernel,
         connectors=connectors,
-        catalog=InMemorySemanticCatalog(),
-        memory=InMemoryMemoryStore(),
-        leases=InMemoryLeaseStore(),
-        checkpoints=InMemoryCheckpointStore(),
-        read_workflows=InMemoryReadWorkflowRunner(),
+        catalog=PostgresSemanticCatalog(dsn),
+        memory=PostgresMemoryStore(dsn),
+        read_workflows=ResultAssemblingReadWorkflowRunner(),
     )

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs
 
 from .auth_flow import OidcSessionAuth
 from .http import PrincipalResolver, WsgiGovernedReadApplication
+from .observability import RequestMetrics
 from .session_auth import cookie_value, session_id_from_environ
 from .service import GovernedReadControl
 
@@ -30,6 +31,8 @@ class AsgiGovernedReadApplication:
         *,
         auth_service: OidcSessionAuth | None = None,
         readiness_check: ReadinessCheck | None = None,
+        shutdown_callback: Callable[[], None] | None = None,
+        metrics: RequestMetrics | None = None,
         max_concurrent_requests: int = 32,
         max_body_bytes: int = 16_384,
         max_goal_chars: int = 2_000,
@@ -41,8 +44,10 @@ class AsgiGovernedReadApplication:
             principal_resolver,
             max_body_bytes=max_body_bytes,
             max_goal_chars=max_goal_chars,
+            metrics=metrics,
         )
         self._readiness_check = readiness_check or (lambda: True)
+        self._shutdown_callback = shutdown_callback
         self._auth_service = auth_service
         self._concurrency = asyncio.Semaphore(max_concurrent_requests)
         self._max_body_bytes = max_body_bytes
@@ -215,6 +220,8 @@ class AsgiGovernedReadApplication:
             if message["type"] == "lifespan.startup":
                 await send({"type": "lifespan.startup.complete"})
             elif message["type"] == "lifespan.shutdown":
+                if self._shutdown_callback is not None:
+                    await asyncio.to_thread(self._shutdown_callback)
                 await send({"type": "lifespan.shutdown.complete"})
                 return
 

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone
+
+import psycopg
 
 import pytest
 from execution_kernel import Principal
@@ -11,7 +14,7 @@ from semantic_catalog import (
     ColumnMetadata,
     DataSourceMetadata,
     Freshness,
-    InMemorySemanticCatalog,
+    PostgresSemanticCatalog,
     Provenance,
     SourceKind,
     TableMetadata,
@@ -19,6 +22,21 @@ from semantic_catalog import (
 
 
 NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
+
+
+def _catalog_with(*sources: DataSourceMetadata) -> PostgresSemanticCatalog:
+    dsn = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not dsn:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            "TRUNCATE catalog_embeddings, embedding_jobs, catalog_sources "
+            "RESTART IDENTITY CASCADE"
+        )
+    catalog = PostgresSemanticCatalog(dsn)
+    for src in sources:
+        catalog.upsert(principal(src.tenant_id), src)
+    return catalog
 
 
 def principal(org_id: str) -> Principal:
@@ -65,7 +83,7 @@ def source(tenant_id: str = "org-1", source_id: str = "warehouse") -> DataSource
 
 
 def test_reads_are_tenant_isolated_and_policy_filtered():
-    catalog = InMemorySemanticCatalog((source(), source("org-2", "other")))
+    catalog = _catalog_with(source(), source("org-2", "other"))
 
     visible = catalog.read(
         principal("org-1"),
@@ -78,7 +96,7 @@ def test_reads_are_tenant_isolated_and_policy_filtered():
 
 
 def test_cross_tenant_source_access_never_leaks_metadata():
-    catalog = InMemorySemanticCatalog((source(),))
+    catalog = _catalog_with(source())
 
     with pytest.raises(CatalogScopeError):
         catalog.get_source(principal("org-2"), "warehouse")
@@ -103,6 +121,6 @@ def test_policy_can_hide_a_source_by_classification():
         kind=SourceKind.DATABASE,
         classification=Classification.RESTRICTED,
     )
-    catalog = InMemorySemanticCatalog((source(), restricted))
+    catalog = _catalog_with(source(), restricted)
 
     assert [item.source_id for item in catalog.read(principal("org-1"))] == ["warehouse"]

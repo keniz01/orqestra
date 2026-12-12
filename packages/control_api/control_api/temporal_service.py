@@ -1,0 +1,475 @@
+"""Backend-selecting governed read service for shadow/temporal modes.
+
+``shadow`` runs the Temporal workflow and a direct legacy-step execution for
+comparison, records divergence as a metric plus a governance event, and
+returns the legacy-assembled result (legacy stays authoritative).
+``temporal`` returns the Temporal-assembled result; the legacy path remains
+available by flipping ``ORQESTRA_WORKFLOW_BACKEND`` back to ``legacy``.
+
+Step execution is read-only and idempotency-keyed in both paths, so dual-run
+re-executes reads but never repeats a side effect under a retry.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from typing import Protocol
+
+from execution_kernel import Principal
+from governance import GovernanceEvent, GovernanceLedger
+from governed_orchestrator import (
+    GovernedCapabilityExecutor,
+    GovernedReadOutcome,
+)
+from governed_orchestrator.report_store import WorkflowReportStore
+from read_workflows import (
+    CapabilityResultState,
+    ContextAwareReadWorkflowPlanner,
+    CritiqueState,
+    GovernedCapabilityResult,
+    GovernedContext,
+    ResultAssemblingReadWorkflowRunner,
+    ReadPlanStep,
+    ReadWorkflowPlan,
+    ReadWorkflowReport,
+    ReadWorkflowReplanner,
+    ReadWorkflowResult,
+    ReadWorkflowCritic,
+    WorkflowCritique,
+    WorkflowResultState,
+    deserialize_governed_capability_result,
+)
+from task_runtime import PlanStep, Task, TaskRepository, TaskStatus
+from temporal_workflows import (
+    GovernedWorkflowOutcome,
+    IdempotencyRecord,
+    shadow_verify,
+)
+
+from .temporal_runtime import TemporalRuntime
+
+ShadowRecorder = Callable[[bool, tuple[str, ...]], None]
+
+
+class WorkflowReplanLimitError(PermissionError):
+    """Raised when a replacement plan broadens authority or budgets."""
+
+
+class _StepResultReader(Protocol):
+    """Protocol: read one persisted serialized step result by idempotency key."""
+
+    def get(self, org_id: str, key: str) -> IdempotencyRecord | None:
+        ...
+
+
+class WorkflowBackendService:
+    """Plan once, then execute via Temporal (authoritative or shadow)."""
+
+    def __init__(
+        self,
+        *,
+        backend: str,
+        planner: ContextAwareReadWorkflowPlanner,
+        runtime: TemporalRuntime,
+        tasks: TaskRepository,
+        reports: WorkflowReportStore,
+        step_results: _StepResultReader,
+        ledger: GovernanceLedger,
+        executor: GovernedCapabilityExecutor,
+        runner: ResultAssemblingReadWorkflowRunner | None = None,
+        critic: ReadWorkflowCritic | None = None,
+        shadow_recorder: ShadowRecorder | None = None,
+        replanner: ReadWorkflowReplanner | None = None,
+        max_replans: int = 1,
+    ) -> None:
+        if backend not in {"shadow", "temporal"}:
+            raise ValueError("WorkflowBackendService requires shadow or temporal")
+        if max_replans < 0:
+            raise ValueError("max_replans must not be negative")
+        self._replanner = replanner
+        self._max_replans = max_replans
+        self._backend = backend
+        self._planner = planner
+        self._runtime = runtime
+        self._tasks = tasks
+        self._reports = reports
+        self._step_results = step_results
+        self._ledger = ledger
+        self._executor = executor
+        self._runner = runner or ResultAssemblingReadWorkflowRunner()
+        self._critic = critic
+        self._shadow_recorder = shadow_recorder
+
+    # -- goal entry point (same shape GovernedReadControl expects) ----------
+
+    def run_goal(
+        self, principal: Principal, goal: str, context: GovernedContext
+    ) -> GovernedReadOutcome:
+        plan = self._planner.plan_for(principal, goal, context)
+        return self.run_plan(principal, plan)
+
+    def run_plan(
+        self, principal: Principal, plan: ReadWorkflowPlan
+    ) -> GovernedReadOutcome:
+        # Bounded replanning, mirroring the deleted GovernedReadWorkflowService:
+        # a replacement plan may narrow, never broaden, capabilities or budgets.
+        original_capabilities = {step.capability for step in plan.steps}
+        original_budget = plan.budget
+        for attempt in range(self._max_replans + 1):
+            outcome = self._run_once(principal, plan)
+            critique = outcome.result.critique
+            if (
+                critique is None
+                or outcome.result.state is not WorkflowResultState.PARTIAL
+                or self._replanner is None
+                or attempt >= self._max_replans
+            ):
+                return outcome
+            replacement = self._replanner.replan(
+                plan.goal, plan, outcome.result, attempt + 1
+            )
+            if replacement.budget.max_steps > original_budget.max_steps:
+                raise WorkflowReplanLimitError(
+                    "Replanning cannot increase the workflow step budget."
+                )
+            if replacement.budget.max_evidence > original_budget.max_evidence:
+                raise WorkflowReplanLimitError(
+                    "Replanning cannot increase the workflow evidence budget."
+                )
+            if not {
+                step.capability for step in replacement.steps
+            }.issubset(original_capabilities):
+                raise WorkflowReplanLimitError(
+                    "Replanning cannot broaden workflow capabilities."
+                )
+            plan = replacement
+        raise AssertionError("bounded replanning loop exhausted unexpectedly")
+
+    def _run_once(
+        self, principal: Principal, plan: ReadWorkflowPlan
+    ) -> GovernedReadOutcome:
+        task = self._tasks.create(
+            principal,
+            plan.goal,
+            (
+                PlanStep(step.step_id, step.capability, step.arguments)
+                for step in plan.steps
+            ),
+        )
+        task = self._tasks.transition(
+            principal,
+            task.task_id,
+            TaskStatus.RUNNING,
+            expected_version=task.version,
+        )
+        self._emit(
+            principal,
+            task.task_id,
+            "workflow.started",
+            "allow",
+            "Governed read workflow started.",
+            payload={"backend": self._backend, "plan_steps": len(plan.steps)},
+        )
+        if self._backend == "shadow":
+            return self._run_shadow(principal, task, plan)
+        return self._run_temporal(principal, task, plan)
+
+    def report_for(
+        self, principal: Principal, trace_id: str
+    ) -> ReadWorkflowReport | None:
+        return self._reports.get(principal.org_id, trace_id)
+
+    def reports_for(
+        self, principal: Principal, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        return self._reports.list(principal.org_id, limit=limit)
+
+    def cancel(self, principal: Principal, trace_id: str) -> None:
+        task = self._tasks.get(principal, trace_id)
+        self._runtime.cancel(principal.org_id, trace_id)
+        if task.status is TaskStatus.RUNNING:
+            self._tasks.transition(
+                principal,
+                trace_id,
+                TaskStatus.CANCELLED,
+                expected_version=task.version,
+            )
+
+    # -- backends ------------------------------------------------------------
+
+    def _run_temporal(
+        self, principal: Principal, task: Task, plan: ReadWorkflowPlan
+    ) -> GovernedReadOutcome:
+        try:
+            outcome = self._runtime.run_workflow(
+                principal, task.task_id, plan.steps
+            )
+            results = self._temporal_results(principal, task, plan, outcome)
+        except Exception as exc:
+            return self._finish_failure(principal, task, plan, exc)
+        return self._finish(principal, task, plan, results)
+
+    def _run_shadow(
+        self, principal: Principal, task: Task, plan: ReadWorkflowPlan
+    ) -> GovernedReadOutcome:
+        temporal_outcome: GovernedWorkflowOutcome | None = None
+        try:
+            temporal_outcome = self._runtime.run_workflow(
+                principal, task.task_id, plan.steps
+            )
+        except Exception:
+            temporal_outcome = None
+        legacy_results = [
+            self._execute_legacy_step(principal, task.task_id, step)
+            for step in plan.steps
+        ]
+        if temporal_outcome is None:
+            self._record_shadow(
+                principal,
+                task.task_id,
+                matched=False,
+                differences=("temporal unavailable or failed",),
+            )
+        else:
+            report = shadow_verify(
+                workflow_id=task.task_id,
+                legacy_steps=tuple(
+                    (item.step_id, item.state.value) for item in legacy_results
+                ),
+                temporal=temporal_outcome,
+            )
+            self._record_shadow(
+                principal,
+                task.task_id,
+                matched=report.matched,
+                differences=report.differences,
+            )
+        return self._finish(principal, task, plan, legacy_results)
+
+    # -- step execution ------------------------------------------------------
+
+    def _execute_legacy_step(
+        self, principal: Principal, task_id: str, step: ReadPlanStep
+    ) -> GovernedCapabilityResult:
+        self._emit(
+            principal,
+            task_id,
+            "capability.invocation_started",
+            "allow",
+            "Invoking injected governed capability.",
+            capability=step.capability,
+            payload={"step_id": step.step_id},
+        )
+        try:
+            result = self._executor.execute(principal, task_id, step)
+        except PermissionError as exc:
+            result = GovernedCapabilityResult(
+                step_id=step.step_id,
+                capability=step.capability,
+                state=CapabilityResultState.DENIED,
+                confidence=None,
+            )
+            self._emit(
+                principal,
+                task_id,
+                "capability.invocation_denied",
+                "deny",
+                str(exc) or "Governed capability denied.",
+                capability=step.capability,
+                payload={"step_id": step.step_id},
+            )
+            return result
+        except Exception as exc:
+            result = GovernedCapabilityResult(
+                step_id=step.step_id,
+                capability=step.capability,
+                state=CapabilityResultState.FAILED,
+            )
+            self._emit(
+                principal,
+                task_id,
+                "capability.invocation_failed",
+                "deny",
+                str(exc) or "Governed capability failed.",
+                capability=step.capability,
+                payload={"step_id": step.step_id},
+            )
+            return result
+        if result.step_id != step.step_id or result.capability != step.capability:
+            raise ValueError("Executor result does not match the planned step.")
+        return result
+
+    def _temporal_results(
+        self,
+        principal: Principal,
+        task: Task,
+        plan: ReadWorkflowPlan,
+        outcome: GovernedWorkflowOutcome,
+    ) -> list[GovernedCapabilityResult]:
+        results: list[GovernedCapabilityResult] = []
+        for step in plan.steps:
+            record = self._step_results.get(
+                principal.org_id, f"{task.task_id}:{step.step_id}"
+            )
+            if record is None or not isinstance(record.response, Mapping):
+                raise RuntimeError(
+                    "Temporal step result was not persisted for every step."
+                )
+            result = deserialize_governed_capability_result(record.response)
+            if result.step_id != step.step_id or result.capability != step.capability:
+                raise RuntimeError("Persisted step result does not match plan.")
+            results.append(result)
+        return results
+
+    # -- shared finish path (mirrors the legacy orchestrator's outcome) -----
+
+    def _finish(
+        self,
+        principal: Principal,
+        task: Task,
+        plan: ReadWorkflowPlan,
+        results: list[GovernedCapabilityResult],
+    ) -> GovernedReadOutcome:
+        result = self._review(plan, self._runner.run(plan, results))
+        return self._complete(principal, task, result)
+
+    def _finish_failure(
+        self,
+        principal: Principal,
+        task: Task,
+        plan: ReadWorkflowPlan,
+        exc: BaseException,
+    ) -> GovernedReadOutcome:
+        cancelled = _is_cancellation(exc)
+        result = ReadWorkflowResult(
+            state=(
+                WorkflowResultState.CANCELLED
+                if cancelled
+                else WorkflowResultState.FAILED
+            ),
+            reason="Temporal governed read workflow was cancelled."
+            if cancelled
+            else "Temporal governed read workflow failed.",
+        )
+        return self._complete(principal, task, result)
+
+    def _complete(
+        self, principal: Principal, task: Task, result: ReadWorkflowResult
+    ) -> GovernedReadOutcome:
+        updated = replace(result, trace_id=task.task_id)
+        report = ReadWorkflowReport.from_result(
+            task.goal, updated, trace_id=task.task_id
+        )
+        self._reports.save(task.owner.org_id, report)
+        status = (
+            TaskStatus.COMPLETED
+            if updated.state is WorkflowResultState.COMPLETED
+            else (
+                TaskStatus.CANCELLED
+                if updated.state is WorkflowResultState.CANCELLED
+                else TaskStatus.FAILED
+            )
+        )
+        finished = self._tasks.transition(
+            principal,
+            task.task_id,
+            status,
+            expected_version=task.version,
+        )
+        self._emit(
+            principal,
+            task.task_id,
+            "workflow.finished",
+            "allow" if updated.state is WorkflowResultState.COMPLETED else "deny",
+            updated.reason or "Governed read workflow completed.",
+            payload={"state": updated.state.value, "backend": self._backend},
+        )
+        return GovernedReadOutcome(finished, updated, report=report)
+
+    def _review(
+        self, plan: ReadWorkflowPlan, result: ReadWorkflowResult
+    ) -> ReadWorkflowResult:
+        # Mirrors GovernedReadOrchestrator._review: production wires no critic,
+        # so completed results receive an accepted synthetic critique.
+        if result.state is not WorkflowResultState.COMPLETED:
+            return result
+        critique = (
+            self._critic.critique(plan, result)
+            if self._critic is not None
+            else WorkflowCritique(
+                state=CritiqueState.ACCEPTED,
+                reason="Evidence and confidence requirements were satisfied.",
+                confidence=result.confidence,
+            )
+        )
+        if critique.state is CritiqueState.ACCEPTED:
+            return replace(result, critique=critique)
+        state = (
+            WorkflowResultState.BLOCKED
+            if critique.state is CritiqueState.REJECTED
+            else WorkflowResultState.PARTIAL
+        )
+        return replace(
+            result,
+            state=state,
+            critique=critique,
+            reason=critique.reason,
+        )
+
+    def _record_shadow(
+        self,
+        principal: Principal,
+        task_id: str,
+        *,
+        matched: bool,
+        differences: tuple[str, ...],
+    ) -> None:
+        if self._shadow_recorder is not None:
+            self._shadow_recorder(matched, differences)
+        self._emit(
+            principal,
+            task_id,
+            "workflow.shadow_verified" if matched else "workflow.shadow_diverged",
+            "allow" if matched else "deny",
+            "Shadow verification matched legacy outcomes."
+            if matched
+            else "Shadow verification diverged from legacy outcomes.",
+            capability="workflow.shadow",
+            payload={"differences": list(differences)},
+        )
+
+    def _emit(
+        self,
+        principal: Principal,
+        task_id: str,
+        event_type: str,
+        decision: str,
+        reason: str,
+        *,
+        capability: str | None = None,
+        payload: dict[str, object] | None = None,
+    ) -> None:
+        self._ledger.append(
+            GovernanceEvent(
+                org_id=principal.org_id,
+                event_type=event_type,
+                actor_user_id=principal.user_id,
+                decision=decision,
+                reason=reason,
+                task_id=task_id,
+                capability=capability,
+                payload=payload or {},
+            )
+        )
+
+
+def _is_cancellation(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if type(current).__name__ in {"CancelledError", "CanceledError"}:
+            return True
+        current = current.__cause__ or current.__context__
+    return False

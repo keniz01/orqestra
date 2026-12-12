@@ -1,15 +1,15 @@
-"""Tenant-scoped approval contracts and reference store."""
+"""Tenant-scoped approval contracts and PostgreSQL repository."""
 
 from .models import ApprovalDecision, ApprovalRequest, ApprovalStatus
+from .postgres_store import PostgresApprovalRepository
 from .store import (
     ApprovalConflict,
     ApprovalRepository,
     ApprovalNotFound,
     ApprovalScopeError,
-    ApprovalStore,
-    InMemoryApprovalRepository,
     InvalidApprovalDecision,
 )
+
 __all__ = [
     "ApprovalConflict",
     "ApprovalDecision",
@@ -18,7 +18,6 @@ __all__ = [
     "ApprovalRepository",
     "ApprovalScopeError",
     "ApprovalStatus",
-    "ApprovalStore",
-    "InMemoryApprovalRepository",
     "InvalidApprovalDecision",
+    "PostgresApprovalRepository",
 ]

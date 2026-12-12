@@ -3,9 +3,17 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from execution_kernel import Principal
-from governance import InMemoryGovernanceLedger
+import os
+
+import psycopg
+import pytest
+
+from governed_orchestrator import (
+    PostgresControlPlaneStore,
+    PostgresGovernanceLedger,
+)
 from memory_service import (
-    InMemoryMemoryStore,
+    PostgresMemoryStore,
     MemoryClassification,
     MemoryProvenance,
     MemoryRecord,
@@ -25,8 +33,7 @@ from semantic_catalog import (
     SourceKind,
     TableMetadata,
 )
-from semantic_catalog.repository import SQLiteSemanticCatalog
-from semantic_catalog.retrieval import SQLiteEmbeddingIndex
+from semantic_catalog import HashEmbeddingProvider, PostgresCatalogEmbeddingIndex, PostgresSemanticCatalog
 
 
 NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
@@ -94,9 +101,30 @@ def memory(org_id: str) -> MemoryRecord:
     )
 
 
+def _dsn() -> str:
+    value = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not value:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    return value
+
+
+def _reset(dsn: str) -> None:
+    with psycopg.connect(dsn) as connection:
+        connection.execute(
+            "TRUNCATE catalog_embeddings, embedding_jobs, catalog_sources, "
+            "semantic_facts, memory_records, governance_events "
+            "RESTART IDENTITY CASCADE"
+        )
+
+
+pytestmark = pytest.mark.live
+
+
 def test_phase3_exit_delivers_authorized_context_only():
-    catalog = SQLiteSemanticCatalog(":memory:")
-    ledger = InMemoryGovernanceLedger()
+    dsn = _dsn()
+    _reset(dsn)
+    catalog = PostgresSemanticCatalog(dsn)
+    ledger = PostgresGovernanceLedger(PostgresControlPlaneStore(dsn))
     ingestion = MetadataIngestionService(catalog, ledger)
     ingestion.ingest(
         principal("org-1"),
@@ -107,7 +135,7 @@ def test_phase3_exit_delivers_authorized_context_only():
         type("Collector", (), {"collect": lambda self, _: (source("org-2"),)})(),
     )
 
-    memory_store = InMemoryMemoryStore()
+    memory_store = PostgresMemoryStore(dsn)
     memory_store.write(principal("org-1"), memory("org-1"))
     memory_store.write(principal("org-2"), memory("org-2"))
     context = ContextAssembler(catalog, memory_store).assemble(
@@ -126,7 +154,11 @@ def test_phase3_exit_delivers_authorized_context_only():
 
 
 def test_phase3_exit_retrieval_keeps_tenant_and_classification_filters():
-    index = SQLiteEmbeddingIndex(":memory:")
+    dsn = _dsn()
+    _reset(dsn)
+    index = PostgresCatalogEmbeddingIndex(
+        dsn, HashEmbeddingProvider(dimensions=1536)
+    )
     index.index(principal("org-1"), "orders", "orders customer email", Classification.INTERNAL)
     index.index(principal("org-1"), "public-orders", "orders identifiers", Classification.PUBLIC)
     index.index(principal("org-2"), "other", "orders customer email", Classification.PUBLIC)

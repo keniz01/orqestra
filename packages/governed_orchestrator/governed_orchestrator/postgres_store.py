@@ -6,7 +6,7 @@ import json
 import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
 from uuid import uuid4
@@ -33,20 +33,17 @@ from task_runtime import (
     TaskScopeError,
     TaskStatus,
 )
-from workflow_reliability import (
-    Cancellation,
-    Checkpoint,
-    CheckpointConflict,
-    CheckpointNotFound,
-    IdempotencyConflict,
-    IdempotencyRecord,
-    Lease,
-    LeaseConflict,
-    LeaseNotFound,
-    LeaseOwnershipError,
-    WorkflowCancelled,
-)
-from workflow_reliability.contracts import _text
+from temporal_workflows.contracts import IdempotencyConflict, IdempotencyRecord
+
+
+def _text(name: str, value: str, *, max_length: int = 256) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string")
+    if len(value) > max_length:
+        raise ValueError(f"{name} exceeds the maximum length")
+    if any(ord(character) < 32 or ord(character) == 127 for character in value):
+        raise ValueError(f"{name} must not contain control characters")
+    return value
 
 
 T = TypeVar("T")
@@ -170,9 +167,13 @@ class PostgresControlPlaneStore:
         return psycopg.connect(self._dsn, row_factory=dict_row)
 
     def _initialize(self, migration_path: Path) -> None:
-        migration = migration_path.read_text(encoding="utf-8")
+        # Apply the migration chain in filename order (001, 002, 003, ...).
+        paths = sorted(migration_path.parent.glob("00*.sql"))
+        if migration_path not in paths:
+            paths = [migration_path, *paths]
         with self._connect() as connection:
-            connection.execute(migration)
+            for path in paths:
+                connection.execute(path.read_text(encoding="utf-8"))
 
     def set_event_sink(self, event_sink: Callable[[GovernanceEvent], None]) -> None:
         self._event_sink = event_sink
@@ -297,170 +298,17 @@ class PostgresControlPlaneStore:
         )
         return updated
 
-    def get_lease(
-        self,
-        org_id: str,
-        workflow_id: str,
-        *,
-        now: datetime | None = None,
-    ) -> Lease | None:
-        _text("workflow_id", workflow_id)
-        current = now or datetime.now(timezone.utc)
-        with self._connect() as connection:
-            set_tenant_context(connection, org_id)
-            row = connection.execute(
-                "SELECT * FROM workflow_leases WHERE org_id = %s AND workflow_id = %s",
-                (org_id, workflow_id),
-            ).fetchone()
-            if row is None:
-                return None
-            if row["expires_at"] <= _timestamp(current):
-                connection.execute(
-                    "DELETE FROM workflow_leases WHERE org_id = %s AND workflow_id = %s",
-                    (org_id, workflow_id),
-                )
-                return None
-        return Lease(
-            workflow_id=row["workflow_id"],
-            lease_id=row["lease_id"],
-            owner_id=row["owner_id"],
-            expires_at=row["expires_at"],
-            version=row["version"],
-        )
 
-    def acquire(
-        self,
-        org_id: str,
-        workflow_id: str,
-        owner_id: str,
-        ttl: timedelta,
-        *,
-        now: datetime | None = None,
-    ) -> Lease:
-        current = now or datetime.now(timezone.utc)
-        if ttl <= timedelta(0):
-            raise ValueError("ttl must be a positive timedelta")
-        lease = Lease(
-            workflow_id=workflow_id,
-            lease_id=str(uuid4()),
-            owner_id=owner_id,
-            expires_at=current + ttl,
-        )
-        try:
-            with self._connect() as connection:
-                set_tenant_context(connection, org_id)
-                connection.execute(
-                    "DELETE FROM workflow_leases "
-                    "WHERE org_id = %s AND workflow_id = %s AND expires_at <= %s",
-                    (org_id, workflow_id, _timestamp(current)),
-                )
-                connection.execute(
-                    """
-                    INSERT INTO workflow_leases
-                        (org_id, workflow_id, lease_id, owner_id, expires_at, version)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    """,
-                    (
-                        org_id,
-                        lease.workflow_id,
-                        lease.lease_id,
-                        lease.owner_id,
-                        _timestamp(lease.expires_at),
-                        lease.version,
-                    ),
-                )
-        except psycopg.errors.UniqueViolation as exc:
-            raise LeaseConflict("Workflow already has an active lease.") from exc
-        return lease
 
-    def renew(
-        self,
-        org_id: str,
-        workflow_id: str,
-        lease_id: str,
-        owner_id: str,
-        ttl: timedelta,
-        *,
-        now: datetime | None = None,
-    ) -> Lease:
-        current = now or datetime.now(timezone.utc)
-        lease = self._owned_lease(org_id, workflow_id, lease_id, owner_id, current)
-        if ttl <= timedelta(0):
-            raise ValueError("ttl must be a positive timedelta")
-        updated = Lease(
-            workflow_id=workflow_id,
-            lease_id=lease.lease_id,
-            owner_id=lease.owner_id,
-            expires_at=current + ttl,
-            version=lease.version + 1,
-        )
-        with self._connect() as connection:
-            set_tenant_context(connection, org_id)
-            result = connection.execute(
-                """
-                UPDATE workflow_leases
-                SET expires_at = %s, version = %s
-                WHERE org_id = %s AND workflow_id = %s AND lease_id = %s
-                  AND owner_id = %s AND version = %s
-                """,
-                (
-                    _timestamp(updated.expires_at),
-                    updated.version,
-                    org_id,
-                    workflow_id,
-                    lease_id,
-                    owner_id,
-                    lease.version,
-                ),
-            )
-            if result.rowcount != 1:
-                raise LeaseOwnershipError("Lease ownership is stale or invalid.")
-        return updated
 
-    def release(
-        self,
-        org_id: str,
-        workflow_id: str,
-        lease_id: str,
-        owner_id: str,
-        *,
-        now: datetime | None = None,
-    ) -> None:
-        self._owned_lease(
-            org_id,
-            workflow_id,
-            lease_id,
-            owner_id,
-            now or datetime.now(timezone.utc),
-        )
-        with self._connect() as connection:
-            set_tenant_context(connection, org_id)
-            connection.execute(
-                "DELETE FROM workflow_leases WHERE org_id = %s AND workflow_id = %s",
-                (org_id, workflow_id),
-            )
 
-    def _owned_lease(
-        self,
-        org_id: str,
-        workflow_id: str,
-        lease_id: str,
-        owner_id: str,
-        now: datetime,
-    ) -> Lease:
-        lease = self.get_lease(org_id, workflow_id, now=now)
-        if lease is None:
-            raise LeaseNotFound("Workflow lease was not found or has expired.")
-        if lease.lease_id != lease_id or lease.owner_id != owner_id:
-            raise LeaseOwnershipError("Lease ownership is stale or invalid.")
-        return lease
 
     def get_idempotency(self, org_id: str, key: str) -> IdempotencyRecord | None:
         _text("key", key)
         with self._connect() as connection:
             set_tenant_context(connection, org_id)
             row = connection.execute(
-                "SELECT * FROM workflow_idempotency WHERE org_id = %s AND key = %s",
+                "SELECT * FROM temporal_step_results WHERE org_id = %s AND key = %s",
                 (org_id, key),
             ).fetchone()
         if row is None:
@@ -493,7 +341,7 @@ class PostgresControlPlaneStore:
                 set_tenant_context(connection, org_id)
                 connection.execute(
                     """
-                    INSERT INTO workflow_idempotency
+                    INSERT INTO temporal_step_results
                         (org_id, key, request_hash, response_json, created_at)
                     VALUES (%s, %s, %s, %s, %s)
                     """,
@@ -512,152 +360,11 @@ class PostgresControlPlaneStore:
             return deepcopy(existing.response)
         return deepcopy(response)
 
-    def request_cancellation(
-        self,
-        org_id: str,
-        workflow_id: str,
-        reason: str = "Cancellation requested.",
-        *,
-        now: datetime | None = None,
-    ) -> Cancellation:
-        _text("workflow_id", workflow_id)
-        existing = self.get_cancellation(org_id, workflow_id)
-        if existing is not None:
-            return existing
-        cancellation = Cancellation(
-            workflow_id=workflow_id,
-            reason=reason,
-            requested_at=now or datetime.now(timezone.utc),
-        )
-        try:
-            with self._connect() as connection:
-                set_tenant_context(connection, org_id)
-                connection.execute(
-                    """
-                    INSERT INTO workflow_cancellations
-                        (org_id, workflow_id, reason, requested_at, version)
-                    VALUES (%s, %s, %s, %s, %s)
-                    """,
-                    (
-                        org_id,
-                        workflow_id,
-                        cancellation.reason,
-                        _timestamp(cancellation.requested_at),
-                        cancellation.version,
-                    ),
-                )
-        except psycopg.errors.UniqueViolation:
-            return self.get_cancellation(org_id, workflow_id) or cancellation
-        return cancellation
 
-    def get_cancellation(self, org_id: str, workflow_id: str) -> Cancellation | None:
-        _text("workflow_id", workflow_id)
-        with self._connect() as connection:
-            set_tenant_context(connection, org_id)
-            row = connection.execute(
-                "SELECT * FROM workflow_cancellations "
-                "WHERE org_id = %s AND workflow_id = %s",
-                (org_id, workflow_id),
-            ).fetchone()
-        if row is None:
-            return None
-        return Cancellation(
-            workflow_id=row["workflow_id"],
-            reason=row["reason"],
-            requested_at=row["requested_at"],
-            version=row["version"],
-        )
 
-    def raise_if_cancelled(self, org_id: str, workflow_id: str) -> None:
-        if self.get_cancellation(org_id, workflow_id) is not None:
-            raise WorkflowCancelled("Workflow cancellation was requested.")
 
-    def latest(self, org_id: str, workflow_id: str) -> Checkpoint | None:
-        _text("workflow_id", workflow_id)
-        with self._connect() as connection:
-            set_tenant_context(connection, org_id)
-            row = connection.execute(
-                """
-                SELECT * FROM workflow_checkpoints
-                WHERE org_id = %s AND workflow_id = %s
-                ORDER BY version DESC LIMIT 1
-                """,
-                (org_id, workflow_id),
-            ).fetchone()
-        return _checkpoint_from_row(row) if row is not None else None
 
-    def save_checkpoint(
-        self,
-        org_id: str,
-        workflow_id: str,
-        state: Mapping[str, Any],
-        *,
-        expected_version: int = 0,
-        checkpoint_id: str | None = None,
-        now: datetime | None = None,
-    ) -> Checkpoint:
-        current = self.latest(org_id, workflow_id)
-        current_version = current.version if current is not None else 0
-        if current_version != expected_version:
-            raise CheckpointConflict("Checkpoint version is stale.")
-        checkpoint = Checkpoint(
-            workflow_id=workflow_id,
-            checkpoint_id=checkpoint_id or uuid4().hex,
-            version=current_version + 1,
-            state=deepcopy(dict(state)),
-            created_at=now or datetime.now(timezone.utc),
-        )
-        try:
-            with self._connect() as connection:
-                set_tenant_context(connection, org_id)
-                connection.execute(
-                    """
-                    INSERT INTO workflow_checkpoints
-                        (org_id, workflow_id, version, checkpoint_id, state_json, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    """,
-                    (
-                        org_id,
-                        workflow_id,
-                        checkpoint.version,
-                        checkpoint.checkpoint_id,
-                        Jsonb(_jsonable(checkpoint.state)),
-                        _timestamp(checkpoint.created_at),
-                    ),
-                )
-        except psycopg.errors.UniqueViolation as exc:
-            raise CheckpointConflict("Checkpoint version is stale.") from exc
-        return deepcopy(checkpoint)
 
-    def get_checkpoint(
-        self,
-        org_id: str,
-        workflow_id: str,
-        version: int | None = None,
-    ) -> Checkpoint:
-        _text("workflow_id", workflow_id)
-        with self._connect() as connection:
-            set_tenant_context(connection, org_id)
-            if version is None:
-                row = connection.execute(
-                    """
-                    SELECT * FROM workflow_checkpoints
-                    WHERE org_id = %s AND workflow_id = %s
-                    ORDER BY version DESC LIMIT 1
-                    """,
-                    (org_id, workflow_id),
-                ).fetchone()
-            else:
-                row = connection.execute(
-                    """
-                    SELECT * FROM workflow_checkpoints
-                    WHERE org_id = %s AND workflow_id = %s AND version = %s
-                    """,
-                    (org_id, workflow_id, version),
-                ).fetchone()
-        if row is None:
-            raise CheckpointNotFound("Workflow checkpoint was not found.")
-        return _checkpoint_from_row(row)
 
     def append(self, event: GovernanceEvent) -> None:
         try:
@@ -831,107 +538,10 @@ class PostgresTaskRepository:
         )
 
 
-class PostgresLeaseStore:
-    def __init__(self, store: PostgresControlPlaneStore) -> None:
-        self._store = store
-
-    def get(
-        self,
-        org_id: str,
-        workflow_id: str,
-        *,
-        now: datetime | None = None,
-    ) -> Lease | None:
-        return self._store.get_lease(org_id, workflow_id, now=now)
-
-    def acquire(
-        self,
-        org_id: str,
-        workflow_id: str,
-        owner_id: str,
-        ttl: timedelta,
-        *,
-        now=None,
-    ) -> Lease:
-        return self._store.acquire(org_id, workflow_id, owner_id, ttl, now=now)
-
-    def renew(
-        self,
-        org_id: str,
-        workflow_id: str,
-        lease_id: str,
-        owner_id: str,
-        ttl: timedelta,
-        *,
-        now=None,
-    ) -> Lease:
-        return self._store.renew(
-            org_id,
-            workflow_id,
-            lease_id,
-            owner_id,
-            ttl,
-            now=now,
-        )
-
-    def release(
-        self,
-        org_id: str,
-        workflow_id: str,
-        lease_id: str,
-        owner_id: str,
-        *,
-        now=None,
-    ) -> None:
-        self._store.release(org_id, workflow_id, lease_id, owner_id, now=now)
 
 
-class PostgresCheckpointStore:
-    def __init__(self, store: PostgresControlPlaneStore) -> None:
-        self._store = store
-
-    def latest(self, org_id: str, workflow_id: str) -> Checkpoint | None:
-        return self._store.latest(org_id, workflow_id)
-
-    def save(
-        self,
-        org_id: str,
-        workflow_id: str,
-        state: Mapping[str, Any],
-        *,
-        expected_version=0,
-        checkpoint_id=None,
-        now=None,
-    ) -> Checkpoint:
-        return self._store.save_checkpoint(
-            org_id,
-            workflow_id,
-            state,
-            expected_version=expected_version,
-            checkpoint_id=checkpoint_id,
-            now=now,
-        )
 
 
-class PostgresCancellationStore:
-    def __init__(self, store: PostgresControlPlaneStore) -> None:
-        self._store = store
-
-    def request(
-        self,
-        org_id: str,
-        workflow_id: str,
-        reason="Cancellation requested.",
-        *,
-        now=None,
-    ) -> Cancellation:
-        return self._store.request_cancellation(org_id, workflow_id, reason, now=now)
-
-    def get(self, org_id: str, workflow_id: str) -> Cancellation | None:
-        return self._store.get_cancellation(org_id, workflow_id)
-
-    def raise_if_cancelled(self, org_id: str, workflow_id: str) -> None:
-        self._store.raise_if_cancelled(org_id, workflow_id)
 
 
 class PostgresIdempotencyStore:
@@ -978,14 +588,6 @@ class PostgresWorkflowReportStore:
         return self._store.list_reports(org_id, limit=limit)
 
 
-def _checkpoint_from_row(row: Mapping[str, Any]) -> Checkpoint:
-    return Checkpoint(
-        workflow_id=row["workflow_id"],
-        checkpoint_id=row["checkpoint_id"],
-        version=row["version"],
-        state=row["state_json"],
-        created_at=row["created_at"],
-    )
 
 
 def _event_from_row(row: Mapping[str, Any]) -> GovernanceEvent:

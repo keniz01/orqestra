@@ -37,12 +37,18 @@ check_forbidden \
 check_forbidden \
   "Production imports a SQLite authority store:" \
   '(^|[[:space:]])(from|import)[[:space:]].*sqlite_(store|ledger|repository|catalog|facts|index)'
+check_forbidden \
+  "Production code imports sqlite3 (SQLite authority removed in Wave 3-F #73):" \
+  '(^|[[:space:]])(from|import)[[:space:]]+sqlite3([[:space:]]|$)'
+check_forbidden \
+  "Production defines a SQLite or in-memory authority store (Wave 3-F #73):" \
+  'class[[:space:]]+(SQLite|InMemory)[A-Za-z]*(Store|Repository|Ledger|Catalog|Index)'
 if matches="$(
   rg --hidden --line-number --no-heading \
     --glob '!**/tests/**' --glob '!**/__pycache__/**' \
-    'InMemory[A-Za-z]*Store' packages/control_api/control_api 2>/dev/null
+    'InMemory[A-Za-z]*Store' packages 2>/dev/null
 )"; then
-  findings+=("Production control API references an in-memory authority store:"$'\n'"$matches")
+  findings+=("Production references an in-memory authority store:"$'\n'"$matches")
 fi
 check_forbidden \
   "Production contains an in-memory session implementation:" \

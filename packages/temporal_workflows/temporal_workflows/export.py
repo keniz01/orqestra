@@ -1,4 +1,9 @@
-"""Pure preflight and deterministic export for legacy workflow state."""
+"""Pure preflight and deterministic export for legacy workflow state.
+
+Retained after the custom-engine deletion as the cutover-evidence format:
+scripts/export-legacy-workflow-state.py produces these artifacts from a
+pre-deletion database snapshot.
+"""
 
 from __future__ import annotations
 

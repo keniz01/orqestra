@@ -10,12 +10,16 @@ rather than blanking a setting.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
+from governance import GovernanceEventAppender, OpenMetadataSubmissionClient
 from memory_service import (
     EmbeddingProvider,
     OllamaEmbeddingProvider,
     OpenAIEmbeddingProvider,
+    PresidioRedactionProvider,
+    TenantScopedRedactionBoundary,
 )
 
 _PRODUCTION_ENVIRONMENTS = frozenset({"prod", "production"})
@@ -44,6 +48,97 @@ def required_setting(name: str, *, default: str | None = None) -> str:
 
 def is_production_environment() -> bool:
     return read_setting("ORQESTRA_ENVIRONMENT").lower() in _PRODUCTION_ENVIRONMENTS
+
+
+WORKFLOW_BACKENDS = frozenset({"shadow", "temporal"})
+
+_DEFAULT_TEMPORAL_TASK_QUEUE = "orqestra-governed-read"
+
+
+@dataclass(frozen=True)
+class TemporalSettings:
+    """Server-owned Temporal wiring (custom engine deleted in Wave 3-E)."""
+
+    backend: str
+    address: str
+    namespace: str
+    task_queue: str = _DEFAULT_TEMPORAL_TASK_QUEUE
+    api_key: str | None = None
+    tls: bool = False
+
+    @property
+    def enabled(self) -> bool:
+        return self.backend in WORKFLOW_BACKENDS
+
+
+def temporal_settings_from_environment() -> TemporalSettings:
+    """Construct Temporal settings, failing closed on unknown backends."""
+    backend = required_setting(
+        "ORQESTRA_WORKFLOW_BACKEND", default="temporal"
+    ).lower()
+    if backend not in WORKFLOW_BACKENDS:
+        raise ValueError("ORQESTRA_WORKFLOW_BACKEND is not allowlisted.")
+    tls_value = required_setting("ORQESTRA_TEMPORAL_TLS", default="false").lower()
+    if tls_value not in {"true", "false", "1", "0"}:
+        raise ValueError("ORQESTRA_TEMPORAL_TLS must be a boolean.")
+    api_key = read_setting("ORQESTRA_TEMPORAL_API_KEY") or None
+    tls = tls_value in {"true", "1"}
+    if is_production_environment() and not tls and api_key is None:
+        raise ValueError(
+            "ORQESTRA_TEMPORAL_TLS or ORQESTRA_TEMPORAL_API_KEY is required "
+            "in production."
+        )
+    return TemporalSettings(
+        backend=backend,
+        address=required_setting(
+            "ORQESTRA_TEMPORAL_ADDRESS", default="localhost:7233"
+        ),
+        namespace=required_setting("ORQESTRA_TEMPORAL_NAMESPACE", default="default"),
+        task_queue=required_setting(
+            "ORQESTRA_TEMPORAL_TASK_QUEUE", default=_DEFAULT_TEMPORAL_TASK_QUEUE
+        ),
+        api_key=api_key,
+        tls=tls,
+    )
+
+
+def governance_submission_client_from_environment(
+    audit_sink: GovernanceEventAppender | None = None,
+) -> OpenMetadataSubmissionClient | None:
+    """Build the OpenMetadata submission client, or None when unconfigured.
+
+    Catalog-to-OpenMetadata sync is opt-in via ``ORQESTRA_OPENMETADATA_ENDPOINT``;
+    when configured, every submission is redacted by Presidio behind the
+    tenant-scoped boundary before any bytes leave the process, and the API
+    token (secret-file preferred) is sent as a bearer token.
+    """
+    endpoint = read_setting("ORQESTRA_OPENMETADATA_ENDPOINT")
+    if not endpoint:
+        return None
+    redactor = TenantScopedRedactionBoundary(
+        PresidioRedactionProvider(
+            required_setting(
+                "ORQESTRA_PRESIDIO_ANALYZER_ENDPOINT",
+                default="http://presidio-analyzer:3000/analyze",
+            ),
+            required_setting(
+                "ORQESTRA_PRESIDIO_ANONYMIZER_ENDPOINT",
+                default="http://presidio-anonymizer:3000/anonymize",
+            ),
+            timeout_seconds=float(
+                required_setting("ORQESTRA_PRESIDIO_TIMEOUT", default="5")
+            ),
+        )
+    )
+    return OpenMetadataSubmissionClient(
+        endpoint,
+        redactor=redactor,
+        audit_sink=audit_sink,
+        api_token=read_setting("ORQESTRA_OPENMETADATA_API_TOKEN") or None,
+        timeout_seconds=float(
+            required_setting("ORQESTRA_GOVERNANCE_TIMEOUT", default="5")
+        ),
+    )
 
 
 def embedding_provider_from_environment() -> EmbeddingProvider | None:

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-import sqlite3
+import os
+
+import psycopg
 from datetime import datetime, timezone
 
 import pytest
@@ -12,7 +14,7 @@ from semantic_catalog import (
     QualityMetadata,
     QualityStatus,
 )
-from semantic_catalog.retrieval import SQLiteEmbeddingIndex
+from semantic_catalog import PostgresCatalogEmbeddingIndex
 
 
 NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
@@ -32,8 +34,12 @@ def test_quality_metadata_validates_scores_and_timestamps():
 
 
 def test_retrieval_is_durable_tenant_scoped_and_policy_filtered():
-    connection = sqlite3.connect(":memory:")
-    index = SQLiteEmbeddingIndex(connection, HashEmbeddingProvider(16))
+    dsn = os.environ.get("ORQESTRA_TEST_POSTGRES_DSN")
+    if not dsn:
+        pytest.skip("Docker PostgreSQL is not running for the live integration test.")
+    with psycopg.connect(dsn) as connection:
+        connection.execute("TRUNCATE catalog_embeddings RESTART IDENTITY CASCADE")
+    index = PostgresCatalogEmbeddingIndex(dsn, HashEmbeddingProvider(1536))
     index.index(principal("org-1"), "orders", "customer orders revenue", Classification.PUBLIC)
     index.index(principal("org-1"), "secret", "restricted customer revenue", Classification.RESTRICTED)
     index.index(principal("org-2"), "other", "customer orders", Classification.PUBLIC)

@@ -1,10 +1,8 @@
-"""Tenant-scoped governance event and ledger primitives."""
+"""Tenant-scoped governance event and ledger primitives (PostgreSQL ledger in governed_orchestrator)."""
 
 from .ledger import (
     GovernanceLedger,
     GovernanceRepository,
-    InMemoryGovernanceLedger,
-    InMemoryGovernanceRepository,
     LedgerConflict,
 )
 from .models import GovernanceEvent
@@ -24,8 +22,6 @@ __all__ = [
     "GovernanceEventBus",
     "GovernanceLedger",
     "GovernanceRepository",
-    "InMemoryGovernanceLedger",
-    "InMemoryGovernanceRepository",
     "LedgerConflict",
     "OpenMetadataSubmissionClient",
     "SubmissionError",

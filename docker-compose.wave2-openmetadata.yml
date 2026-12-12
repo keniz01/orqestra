@@ -50,7 +50,7 @@ services:
       ELASTICSEARCH_CLUSTER_ALIAS: ${OPENMETADATA_SEARCH_CLUSTER_ALIAS:-orqestra}
       ELASTICSEARCH_REQUEST_COMPRESSION_ENABLED: ${OPENMETADATA_SEARCH_COMPRESSION:-false}
       PIPELINE_SERVICE_CLIENT_ENDPOINT: ${OPENMETADATA_PIPELINE_ENDPOINT:?Set OPENMETADATA_PIPELINE_ENDPOINT}
-      PIPELINE_SERVICE_CLIENT_VERIFY_SSL: ${OPENMETADATA_PIPELINE_VERIFY_SSL:-verify-ssl}
+      PIPELINE_SERVICE_CLIENT_VERIFY_SSL: ${OPENMETADATA_PIPELINE_VERIFY_SSL:-no-ssl}
     networks:
       - governance
       - governance_api
@@ -59,6 +59,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      # The server JVM writes GC logs under its home; without a writable
+      # logs dir the container exits during VM initialization.
+      - /opt/openmetadata/logs:mode=1777,size=100m
     cap_drop:
       - ALL
     security_opt:

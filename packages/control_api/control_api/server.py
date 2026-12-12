@@ -19,10 +19,14 @@ from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
 from control_api.session_auth import SessionSecurityConfiguration
 from control_api.session_store import OpaqueSessionStore
 from control_api.query_executor import PostgresQueryExecutor
+from control_api.observability import RequestMetrics
 from control_api.settings import (
     embedding_provider_from_environment,
     is_production_environment,
+    temporal_settings_from_environment,
 )
+from control_api.temporal_runtime import TemporalRuntime
+from control_api.temporal_service import WorkflowBackendService
 from control_api.settings import (
     read_setting as _read_setting,
     required_setting as _required_setting,
@@ -38,13 +42,9 @@ from execution_kernel import (
     TenantBindingRegistry,
 )
 from governed_orchestrator import (
-    GovernedReadOrchestrator,
-    GovernedReadWorkflowService,
-    PostgresCancellationStore,
-    PostgresCheckpointStore,
     PostgresControlPlaneStore,
     PostgresGovernanceLedger,
-    PostgresLeaseStore,
+    PostgresIdempotencyStore,
     PostgresTaskRepository,
     PostgresWorkflowReportStore,
 )
@@ -73,6 +73,33 @@ class _ServerOwnedQueryBuilder:
             database_id=self._database_id,
             plan=QueryPlan("SELECT 1 AS governed_read"),
         )
+
+
+def build_capability_executor(
+    tenant_bindings: dict[tuple[str, str], TenantBinding],
+    audit_sink: GovernanceAuditSink,
+    database_id: str,
+) -> tuple[KernelCapabilityExecutor, OpaPolicyService]:
+    """Build the governed capability boundary shared by control and worker."""
+    opa = OpaPolicyService.from_environment()
+    policy = OpaPolicyEvaluator(
+        opa,
+        timeout_seconds=float(_required_setting("ORQESTRA_OPA_TIMEOUT", default="1.0")),
+    )
+    kernel = ExecutionKernel(
+        tenants=TenantBindingRegistry(tenant_bindings),
+        policy=policy,
+        executor=PostgresQueryExecutor(Boto3SecretsManagerResolver()),
+        audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
+    )
+    executor = KernelCapabilityExecutor(
+        kernel,
+        {
+            "catalog.search_semantic_metadata": _ServerOwnedQueryBuilder(database_id),
+            "data.plan_read_query": _ServerOwnedQueryBuilder(database_id),
+        },
+    )
+    return executor, opa
 
 
 class _CatalogContextProvider:
@@ -110,33 +137,8 @@ def create_application() -> AsgiGovernedReadApplication:
     control_store = PostgresControlPlaneStore(control_database_dsn)
     audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
     control_store.set_event_sink(audit_sink.append)
-    opa = OpaPolicyService.from_environment()
-    policy = OpaPolicyEvaluator(
-        opa,
-        timeout_seconds=float(_required_setting("ORQESTRA_OPA_TIMEOUT", default="1.0")),
-    )
-    secret_resolver = Boto3SecretsManagerResolver()
-    kernel = ExecutionKernel(
-        tenants=TenantBindingRegistry(tenant_bindings),
-        policy=policy,
-        executor=PostgresQueryExecutor(secret_resolver),
-        audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
-    )
-    capability_executor = KernelCapabilityExecutor(
-        kernel,
-        {
-            "catalog.search_semantic_metadata": _ServerOwnedQueryBuilder(database_id),
-            "data.plan_read_query": _ServerOwnedQueryBuilder(database_id),
-        },
-    )
-    orchestrator = GovernedReadOrchestrator(
-        tasks=PostgresTaskRepository(control_store),
-        leases=PostgresLeaseStore(control_store),
-        checkpoints=PostgresCheckpointStore(control_store),
-        cancellations=PostgresCancellationStore(control_store),
-        ledger=PostgresGovernanceLedger(control_store),
-        executor=capability_executor,
-        report_store=PostgresWorkflowReportStore(control_store),
+    capability_executor, opa = build_capability_executor(
+        tenant_bindings, audit_sink, database_id
     )
     provider_name = _required_setting("ORQESTRA_MODEL_PROVIDER", default="reference")
     model = _required_setting("ORQESTRA_MODEL", default="reference-v1")
@@ -165,23 +167,35 @@ def create_application() -> AsgiGovernedReadApplication:
         }
     else:
         raise ValueError("ORQESTRA_MODEL_PROVIDER is not allowlisted.")
-    service = GovernedReadWorkflowService(
-        orchestrator,
-        ModelReadWorkflowPlanner(
-            AllowlistedPlanProvider(
-                provider=provider_name,
-                model=model,
-                prompt_version=_required_setting(
-                    "ORQESTRA_PROMPT_VERSION", default="goal-context-v1"
-                ),
-                generators=generators,
-                allowed_capabilities=allowed_capabilities,
-            )
-        ),
+    planner = ModelReadWorkflowPlanner(
+        AllowlistedPlanProvider(
+            provider=provider_name,
+            model=model,
+            prompt_version=_required_setting(
+                "ORQESTRA_PROMPT_VERSION", default="goal-context-v1"
+            ),
+            generators=generators,
+            allowed_capabilities=allowed_capabilities,
+        )
+    )
+    temporal_settings = temporal_settings_from_environment()
+    metrics = RequestMetrics()
+    runtime = TemporalRuntime(temporal_settings)
+    backend_service = WorkflowBackendService(
+        backend=temporal_settings.backend,
+        planner=planner,
+        runtime=runtime,
+        tasks=PostgresTaskRepository(control_store),
+        reports=PostgresWorkflowReportStore(control_store),
+        step_results=PostgresIdempotencyStore(control_store),
+        ledger=PostgresGovernanceLedger(control_store),
+        executor=capability_executor,
+        shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
     )
     control = GovernedReadControl(
-        service,
+        backend_service,
         _CatalogContextProvider(control_database_dsn, embedding_provider),
+        canceller=backend_service.cancel,
     )
     return AsgiGovernedReadApplication(
         control,
@@ -191,7 +205,10 @@ def create_application() -> AsgiGovernedReadApplication:
             and control_store.check_ready()
             and opa.check_ready()
             and session_auth.sessions.check_ready()
+            and runtime.ready()
         ),
+        shutdown_callback=runtime.close,
+        metrics=metrics,
         auth_service=session_auth,
         max_concurrent_requests=int(
             _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
@@ -270,4 +287,16 @@ def _immutable_audit_sink():
     )
 
 
-app = create_application()
+_app: AsgiGovernedReadApplication | None = None
+
+
+def __getattr__(name: str):
+    # Lazy ``app`` for uvicorn (``control_api.server:app``) so importing this
+    # module for shared composition helpers (e.g. the Temporal worker) does
+    # not construct the full HTTP application as a side effect.
+    global _app
+    if name == "app":
+        if _app is None:
+            _app = create_application()
+        return _app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

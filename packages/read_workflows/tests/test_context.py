@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from execution_kernel import Principal
 from memory_service import (
-    InMemoryMemoryStore,
     MemoryClassification,
     MemoryProvenance,
     MemoryRecord,
@@ -22,14 +21,44 @@ from semantic_catalog import (
     CatalogPolicy,
     Classification,
     DataSourceMetadata,
-    InMemorySemanticCatalog,
     Provenance,
     SourceKind,
 )
-from semantic_catalog.repository import SQLiteSemanticCatalog
 
 
 NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
+
+
+# Explicit test fixtures (Wave 3-C): minimal CatalogReader/MemoryReader
+# doubles for assembler-logic tests. Store authority semantics are covered
+# by live PostgreSQL tests (semantic_catalog/memory_service suites).
+class _FakeCatalog:
+    def __init__(self, sources=()) -> None:
+        self._sources = tuple(sources)
+
+    def read(self, principal, policy=None):
+        return tuple(s for s in self._sources if s.tenant_id == principal.org_id)
+
+
+class _FakeMemoryStore:
+    def __init__(self) -> None:
+        self._records: list = []
+
+    def write(self, principal, record):
+        self._records.append(record)
+        return record
+
+    def retrieve(self, principal, *, scope_id, classification=None, limit=10):
+        now = datetime.now(timezone.utc)
+        records = [
+            r for r in self._records
+            if r.org_id == principal.org_id
+            and r.scope_id == scope_id
+            and r.retention.is_active(now)
+            and (classification is None or r.classification is classification)
+        ]
+        records.sort(key=lambda r: r.created_at, reverse=True)
+        return tuple(records[:limit])
 
 
 def principal(org_id: str = "org-1") -> Principal:
@@ -65,10 +94,10 @@ def memory(
 
 
 def test_assembler_keeps_catalog_and_memory_tenant_isolated():
-    catalog = InMemorySemanticCatalog(
+    catalog = _FakeCatalog(
         (source("org-1", "orders", Classification.PUBLIC), source("org-2", "secret", Classification.PUBLIC))
     )
-    store = InMemoryMemoryStore()
+    store = _FakeMemoryStore()
     visible = store.write(principal(), memory())
     store.write(principal("org-2"), memory(org_id="org-2"))
 
@@ -85,17 +114,17 @@ def test_assembler_rejects_cross_tenant_context_from_a_reader():
             return (source("org-2", "wrong-tenant", Classification.PUBLIC),)
 
     with pytest.raises(ContextScopeError):
-        ContextAssembler(LeakingCatalog(), InMemoryMemoryStore()).assemble(principal())
+        ContextAssembler(LeakingCatalog(), _FakeMemoryStore()).assemble(principal())
 
 
 def test_assembler_filters_classification_and_preserves_provenance():
     catalog_source = source("org-1", "orders", Classification.PUBLIC)
-    store = InMemoryMemoryStore()
+    store = _FakeMemoryStore()
     allowed = store.write(principal(), memory(classification=MemoryClassification.PUBLIC))
     store.write(principal(), memory(classification=MemoryClassification.CONFIDENTIAL))
 
     context = ContextAssembler(
-        InMemorySemanticCatalog((catalog_source,)),
+        _FakeCatalog((catalog_source,)),
         store,
     ).assemble(
         principal(),
@@ -111,7 +140,7 @@ def test_assembler_filters_classification_and_preserves_provenance():
 
 
 def test_assembler_excludes_expired_memory_and_bounds_context():
-    store = InMemoryMemoryStore()
+    store = _FakeMemoryStore()
     current = store.write(principal(), memory())
     expired = store.write(
         principal(),
@@ -122,7 +151,7 @@ def test_assembler_excludes_expired_memory_and_bounds_context():
             )
         ),
     )
-    catalog = InMemorySemanticCatalog(
+    catalog = _FakeCatalog(
         tuple(source("org-1", f"source-{index}", Classification.PUBLIC) for index in range(3))
     )
 
@@ -137,14 +166,14 @@ def test_assembler_excludes_expired_memory_and_bounds_context():
     assert expired.memory_id not in {item.memory_id for item in context.memories}
 
 
-def test_sqlite_catalog_reads_only_the_principal_tenant():
-    catalog = SQLiteSemanticCatalog(":memory:")
-    catalog.upsert(principal(), source("org-1", "orders", Classification.PUBLIC))
-    catalog.upsert(
-        Principal("user-1", "org-2"),
-        source("org-2", "secret", Classification.PUBLIC),
+def test_fake_catalog_reads_only_the_principal_tenant():
+    catalog = _FakeCatalog(
+        (
+            source("org-1", "orders", Classification.PUBLIC),
+            source("org-2", "secret", Classification.PUBLIC),
+        )
     )
 
-    context = ContextAssembler(catalog, InMemoryMemoryStore()).assemble(principal())
+    context = ContextAssembler(catalog, _FakeMemoryStore()).assemble(principal())
 
     assert [item.source_id for item in context.catalog] == ["orders"]

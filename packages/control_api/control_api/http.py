@@ -98,6 +98,41 @@ class WsgiGovernedReadApplication:
                 current_request_id,
                 started,
             )
+        if method == "POST" and path.startswith("/api/workflows/") and path.endswith("/cancel"):
+            trace_id = path.removeprefix("/api/workflows/").removesuffix("/cancel")
+            try:
+                self._control.cancel(principal, trace_id)
+            except LookupError:
+                return self._response(
+                    start_response,
+                    "404 Not Found",
+                    {"error": "Report not found."},
+                    current_request_id,
+                    started,
+                )
+            except (PermissionError, ValueError):
+                return self._response(
+                    start_response,
+                    "403 Forbidden",
+                    {"error": "Request not authorized."},
+                    current_request_id,
+                    started,
+                )
+            except RuntimeError:
+                return self._response(
+                    start_response,
+                    "501 Not Implemented",
+                    {"error": "Cancellation is not configured."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "202 Accepted",
+                {"status": "cancellation_requested", "trace_id": trace_id.strip()},
+                current_request_id,
+                started,
+            )
         if method == "GET" and path.startswith("/api/workflows/"):
             trace_id = path.removeprefix("/api/workflows/")
             try:

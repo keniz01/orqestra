@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from temporalio.common import RetryPolicy
 
@@ -120,6 +121,28 @@ class TerminalStateRequest:
     workflow_id: str
     status: str
     steps_completed: int
+
+
+class IdempotencyConflict(RuntimeError):
+    """Raised when a step-result key is reused for a different request."""
+
+
+@dataclass(frozen=True, slots=True)
+class IdempotencyRecord:
+    """A persisted serialized step result bound to its request fingerprint."""
+
+    key: str
+    request_hash: str
+    response: Any
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.key, str) or not self.key.strip():
+            raise ValueError("key must be a non-empty string")
+        if not isinstance(self.request_hash, str) or not self.request_hash.strip():
+            raise ValueError("request_hash must be a non-empty string")
+        if self.created_at.tzinfo is None:
+            raise ValueError("created_at must include timezone information")
 
 
 @dataclass(frozen=True)

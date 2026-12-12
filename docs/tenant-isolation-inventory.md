@@ -14,10 +14,10 @@ bypass row-level security.
 |---|---|---|---|
 | `control_tasks` | `org_id` | Forced RLS; `app.org_id` policy | Complete |
 | `governance_events` | `org_id` | Forced RLS; append-only trigger; `app.org_id` policy | Complete |
-| `workflow_leases` | `org_id` | Forced RLS; non-empty ownership; `app.org_id` policy | Complete; Temporal removal target |
-| `workflow_idempotency` | `org_id` | Forced RLS; non-empty ownership; `app.org_id` policy | Complete; Temporal removal target |
-| `workflow_cancellations` | `org_id` | Forced RLS; non-empty ownership; `app.org_id` policy | Complete; Temporal removal target |
-| `workflow_checkpoints` | `org_id` | Forced RLS; non-empty ownership; `app.org_id` policy | Complete; Temporal removal target |
+| `workflow_leases` | — | Dropped by `migrations/002_drop_legacy_workflow_engine.sql` | Removed (Wave 3-E) |
+| `workflow_idempotency` | — | Dropped by `migrations/002_drop_legacy_workflow_engine.sql` | Removed (Wave 3-E) |
+| `workflow_cancellations` | — | Dropped by `migrations/002_drop_legacy_workflow_engine.sql` | Removed (Wave 3-E) |
+| `workflow_checkpoints` | — | Dropped by `migrations/002_drop_legacy_workflow_engine.sql` | Removed (Wave 3-E) |
 | `workflow_reports` | `org_id` | Forced RLS; `app.org_id` policy | Complete |
 | `memory_records` | `org_id`, `scope_id` | Forced RLS; tenant and scope context | Complete repository slice |
 | `catalog_sources` | `org_id` | Forced RLS; `app.org_id` policy | Complete repository slice |
@@ -46,4 +46,4 @@ bypass row-level security.
    referential-integrity report.
 4. Consolidate the query boundary after the role and resolver contracts are
    verified.
-5. Remove the workflow reliability tables only during the Temporal cutover.
+5. Workflow reliability tables removed at Temporal cutover (migration 002); `temporal_step_results` carries the same forced-RLS tenant policy.

@@ -207,6 +207,16 @@ class PostgresSemanticCatalog:
                 (principal.org_id, source_id),
             ).fetchone()
         if row is None:
+            # Preserve the repository contract: an existing source owned by
+            # another tenant is a scope error, not a missing-source leak.
+            with self._connect() as connection:
+                set_tenant_context(connection, principal.org_id)
+                other = connection.execute(
+                    "SELECT 1 FROM catalog_sources WHERE source_id = %s",
+                    (source_id,),
+                ).fetchone()
+            if other is not None:
+                raise CatalogScopeError("source is not available to this tenant")
             raise KeyError(source_id)
         source = _deserialize_source(_json_text(row["metadata_json"]))
         if not active_policy.allows_source(source):

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
 from execution_kernel import Principal
-from governed_orchestrator import GovernedReadOutcome, GovernedReadWorkflowService
+from governed_orchestrator import GovernedReadOutcome
 from read_workflows import GovernedContext, ReadWorkflowReport
 
 
@@ -39,6 +40,25 @@ class GoalResponse:
             raise ValueError("report trace_id must match response trace_id")
 
 
+class GovernedWorkflowRunner(Protocol):
+    """Run a goal to a durable outcome (legacy service or Temporal backend)."""
+
+    def run_goal(
+        self, principal: Principal, goal: str, context: GovernedContext
+    ) -> GovernedReadOutcome:
+        """Execute one goal within the principal's tenant."""
+
+    def report_for(
+        self, principal: Principal, trace_id: str
+    ) -> ReadWorkflowReport | None:
+        """Replay a report only within the principal's tenant."""
+
+    def reports_for(
+        self, principal: Principal, *, limit: int = 20
+    ) -> tuple[ReadWorkflowReport, ...]:
+        """List recent reports within the principal's tenant."""
+
+
 class ReadContextProvider(Protocol):
     """Build policy-filtered context without accepting client-supplied secrets."""
 
@@ -51,16 +71,25 @@ class GovernedReadControl:
 
     def __init__(
         self,
-        service: GovernedReadWorkflowService,
+        service: GovernedWorkflowRunner,
         context_provider: ReadContextProvider,
+        *,
+        canceller: Callable[[Principal, str], None] | None = None,
     ) -> None:
         self._service = service
         self._context_provider = context_provider
+        self._canceller = canceller
 
     def submit(self, principal: Principal, request: GoalRequest) -> GoalResponse:
         context = self._context_provider.build(principal, request.goal)
         outcome = self._service.run_goal(principal, request.goal, context)
         return self._response(outcome)
+
+    def cancel(self, principal: Principal, trace_id: str) -> None:
+        """Request cancellation of a workflow owned by this tenant."""
+        if self._canceller is None:
+            raise RuntimeError("Workflow cancellation is not configured.")
+        self._canceller(principal, _required_text(trace_id, "trace_id"))
 
     def report_for(
         self, principal: Principal, trace_id: str

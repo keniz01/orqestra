@@ -9,14 +9,19 @@ from typing import Protocol, TypeVar
 
 from execution_kernel import Principal
 from governance import GovernanceEvent, GovernanceEventAppender
-from read_workflows import GovernedCapabilityResult, ReadPlanStep
+from read_workflows import (
+    CapabilityResultState,
+    GovernedCapabilityResult,
+    ReadPlanStep,
+    serialize_governed_capability_result,
+)
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
-from workflow_reliability import IdempotencyConflict
 
 from .contracts import (
     STEP_ACTIVITY_NAME,
     TERMINAL_ACTIVITY_NAME,
+    IdempotencyConflict,
     StepExecutionRequest,
     StepOutcome,
     TerminalStateRequest,
@@ -61,12 +66,35 @@ def _step_request_hash(capability: str, arguments: object) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _outcome_of(result: GovernedCapabilityResult) -> StepOutcome:
+def _outcome_of(stored: object) -> StepOutcome:
+    """Project a stored serialized step result to the workflow-visible outcome.
+
+    The full serialized result is what the idempotency store persists, so the
+    caller (in another process) can reconstruct it after the workflow returns
+    only this projection across the Temporal boundary.
+    """
+    if not isinstance(stored, dict):
+        raise ApplicationError(
+            "stored step result is not a serialized capability result",
+            non_retryable=True,
+        )
+    query_hash = stored.get("query_hash")
     return StepOutcome(
-        step_id=result.step_id,
-        capability=result.capability,
-        state=result.state.value,
-        query_hash=result.query_hash,
+        step_id=str(stored["step_id"]),
+        capability=str(stored["capability"]),
+        state=str(stored["state"]),
+        query_hash=query_hash if isinstance(query_hash, str) else None,
+    )
+
+
+def _denied_result(step: ReadPlanStep) -> GovernedCapabilityResult:
+    """Mirror the legacy orchestrator: an authorization denial is a recorded
+    DENIED result, not a retryable activity failure."""
+    return GovernedCapabilityResult(
+        step_id=step.step_id,
+        capability=step.capability,
+        state=CapabilityResultState.DENIED,
+        confidence=None,
     )
 
 
@@ -75,8 +103,9 @@ class GovernedActivities:
 
     ``execute_step`` keys every side effect by tenant, workflow, and step, so
     Temporal retries and replays return the recorded outcome instead of
-    repeating the external call. The full capability result stays in this
-    process; only the outcome projection crosses back to the workflow.
+    repeating the external call. The serialized capability result is persisted
+    through the idempotency store (worker-side); only the outcome projection
+    crosses back to the workflow.
     """
 
     def __init__(
@@ -110,20 +139,29 @@ class GovernedActivities:
         )
         key = f"{execution.workflow_id}:{execution.step.step_id}"
         request_hash = _step_request_hash(step.capability, step.arguments)
+
+        def _run() -> dict[str, object]:
+            try:
+                result = self._executor.execute(
+                    principal, execution.workflow_id, step
+                )
+            except PermissionError:
+                result = _denied_result(step)
+            return serialize_governed_capability_result(result)
+
         try:
-            return self._idempotency.execute(
+            stored = self._idempotency.execute(
                 execution.org_id,
                 key,
                 request_hash,
-                lambda: _outcome_of(
-                    self._executor.execute(principal, execution.workflow_id, step)
-                ),
+                _run,
             )
         except IdempotencyConflict as exc:
             raise ApplicationError(
                 "step idempotency key is bound to a different request",
                 non_retryable=True,
             ) from exc
+        return _outcome_of(stored)
 
     @activity.defn(name=TERMINAL_ACTIVITY_NAME)
     def record_terminal_state(self, request: TerminalStateRequest) -> None:

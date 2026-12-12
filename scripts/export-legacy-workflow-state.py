@@ -3,7 +3,7 @@
 
 Reads the four legacy tables from the control-plane PostgreSQL database and
 writes the deterministic ``{tables, manifest}`` artifact produced by
-``workflow_reliability.export_legacy_workflow_state`` (per-table row counts
+``temporal_workflows.export.export_legacy_workflow_state`` (per-table row counts
 and SHA-256 checksums plus an overall manifest checksum). Rows without
 explicit tenant ownership are rejected by the export function — ownership is
 never inferred.
@@ -31,7 +31,7 @@ for _pkg in sorted((_REPO_ROOT / "packages").iterdir()):
 import psycopg  # noqa: E402
 from psycopg.rows import dict_row  # noqa: E402
 
-from workflow_reliability.export import _TABLE_KEYS, export_legacy_workflow_state  # noqa: E402
+from temporal_workflows.export import _TABLE_KEYS, export_legacy_workflow_state  # noqa: E402
 
 
 def _jsonable(value: object) -> object:

@@ -14,13 +14,41 @@ from read_workflows import (
 from temporalio.client import WorkflowFailureError
 from temporalio.exceptions import ActivityError, ApplicationError, CancelledError
 from temporalio.testing import WorkflowEnvironment
-from workflow_reliability.store import InMemoryIdempotencyStore
 
 from temporal_workflows import (
     GovernedActivities,
+    IdempotencyConflict,
+    IdempotencyRecord,
     create_governed_worker,
     start_governed_read_workflow,
 )
+
+
+class InMemoryIdempotencyStore:
+    """Test fake implementing the StepIdempotencyStore protocol."""
+
+    def __init__(self) -> None:
+        self._records: dict[tuple[str, str], IdempotencyRecord] = {}
+
+    def get(self, org_id: str, key: str) -> IdempotencyRecord | None:
+        from copy import deepcopy
+
+        record = self._records.get((org_id, key))
+        return deepcopy(record) if record is not None else None
+
+    def execute(self, org_id, key, request_hash, operation):
+        from copy import deepcopy
+
+        existing = self._records.get((org_id, key))
+        if existing is not None:
+            if existing.request_hash != request_hash:
+                raise IdempotencyConflict("key reused for a different request")
+            return deepcopy(existing.response)
+        response = operation()
+        self._records[(org_id, key)] = IdempotencyRecord(
+            key=key, request_hash=request_hash, response=deepcopy(response)
+        )
+        return deepcopy(response)
 
 RESULT_TIMEOUT = 60
 

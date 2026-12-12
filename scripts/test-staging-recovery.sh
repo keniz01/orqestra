@@ -42,6 +42,5 @@ python3 -m pytest -q \
   tests/integration/test_live_postgres.py \
   packages/governed_orchestrator/tests/test_postgres_store.py \
   packages/read_workflows/tests/test_read_workflows.py \
-  packages/workflow_reliability/tests/test_reliability.py
 
 printf 'staging recovery validation passed for immutable tag %s\n' "$tag"

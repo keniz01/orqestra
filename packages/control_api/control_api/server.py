@@ -42,14 +42,9 @@ from execution_kernel import (
     TenantBindingRegistry,
 )
 from governed_orchestrator import (
-    GovernedReadOrchestrator,
-    GovernedReadWorkflowService,
-    PostgresCancellationStore,
-    PostgresCheckpointStore,
     PostgresControlPlaneStore,
     PostgresGovernanceLedger,
     PostgresIdempotencyStore,
-    PostgresLeaseStore,
     PostgresTaskRepository,
     PostgresWorkflowReportStore,
 )
@@ -145,15 +140,6 @@ def create_application() -> AsgiGovernedReadApplication:
     capability_executor, opa = build_capability_executor(
         tenant_bindings, audit_sink, database_id
     )
-    orchestrator = GovernedReadOrchestrator(
-        tasks=PostgresTaskRepository(control_store),
-        leases=PostgresLeaseStore(control_store),
-        checkpoints=PostgresCheckpointStore(control_store),
-        cancellations=PostgresCancellationStore(control_store),
-        ledger=PostgresGovernanceLedger(control_store),
-        executor=capability_executor,
-        report_store=PostgresWorkflowReportStore(control_store),
-    )
     provider_name = _required_setting("ORQESTRA_MODEL_PROVIDER", default="reference")
     model = _required_setting("ORQESTRA_MODEL", default="reference-v1")
     allowed_capabilities = frozenset(
@@ -192,39 +178,25 @@ def create_application() -> AsgiGovernedReadApplication:
             allowed_capabilities=allowed_capabilities,
         )
     )
-    legacy_service = GovernedReadWorkflowService(orchestrator, planner)
     temporal_settings = temporal_settings_from_environment()
     metrics = RequestMetrics()
-    runtime: TemporalRuntime | None = None
-    if temporal_settings.enabled:
-        runtime = TemporalRuntime(temporal_settings)
-        backend_service = WorkflowBackendService(
-            backend=temporal_settings.backend,
-            planner=planner,
-            runtime=runtime,
-            tasks=PostgresTaskRepository(control_store),
-            reports=PostgresWorkflowReportStore(control_store),
-            step_results=PostgresIdempotencyStore(control_store),
-            ledger=PostgresGovernanceLedger(control_store),
-            executor=capability_executor,
-            shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
-        )
-        control = GovernedReadControl(
-            backend_service,
-            _CatalogContextProvider(control_database_dsn, embedding_provider),
-            canceller=backend_service.cancel,
-        )
-    else:
-        cancellation_store = PostgresCancellationStore(control_store)
-
-        def _legacy_cancel(principal: Principal, trace_id: str) -> None:
-            cancellation_store.request(principal.org_id, trace_id)
-
-        control = GovernedReadControl(
-            legacy_service,
-            _CatalogContextProvider(control_database_dsn, embedding_provider),
-            canceller=_legacy_cancel,
-        )
+    runtime = TemporalRuntime(temporal_settings)
+    backend_service = WorkflowBackendService(
+        backend=temporal_settings.backend,
+        planner=planner,
+        runtime=runtime,
+        tasks=PostgresTaskRepository(control_store),
+        reports=PostgresWorkflowReportStore(control_store),
+        step_results=PostgresIdempotencyStore(control_store),
+        ledger=PostgresGovernanceLedger(control_store),
+        executor=capability_executor,
+        shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
+    )
+    control = GovernedReadControl(
+        backend_service,
+        _CatalogContextProvider(control_database_dsn, embedding_provider),
+        canceller=backend_service.cancel,
+    )
     return AsgiGovernedReadApplication(
         control,
         auth,
@@ -233,9 +205,9 @@ def create_application() -> AsgiGovernedReadApplication:
             and control_store.check_ready()
             and opa.check_ready()
             and session_auth.sessions.check_ready()
-            and (runtime is None or runtime.ready())
+            and runtime.ready()
         ),
-        shutdown_callback=runtime.close if runtime is not None else None,
+        shutdown_callback=runtime.close,
         metrics=metrics,
         auth_service=session_auth,
         max_concurrent_requests=int(

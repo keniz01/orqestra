@@ -46,11 +46,6 @@ from semantic_catalog import (
     TableMetadata,
 )
 from task_runtime import PlanStep, TaskStatus, TaskScopeError
-from workflow_reliability import (
-    CheckpointConflict,
-    LeaseConflict,
-    LeaseOwnershipError,
-)
 
 from .conftest import NOW, GovernanceHarness
 
@@ -175,66 +170,6 @@ def test_policy_is_fail_closed_and_connector_credentials_are_rejected(
             )
         )
 
-
-def test_workflow_lease_and_checkpoint_contracts_are_optimistic(
-    governance_harness: GovernanceHarness,
-) -> None:
-    lease = governance_harness.leases.acquire(
-        governance_harness.actor.org_id,
-        "task-workflow",
-        "worker-1",
-        timedelta(seconds=10),
-        now=NOW,
-    )
-    with pytest.raises(LeaseConflict):
-        governance_harness.leases.acquire(
-            governance_harness.actor.org_id,
-            "task-workflow",
-            "worker-2",
-            timedelta(seconds=10),
-            now=NOW,
-        )
-    renewed = governance_harness.leases.renew(
-        governance_harness.actor.org_id,
-        "task-workflow",
-        lease.lease_id,
-        "worker-1",
-        timedelta(seconds=10),
-        now=NOW + timedelta(seconds=5),
-    )
-    assert renewed.version == 1
-    with pytest.raises(LeaseOwnershipError):
-        governance_harness.leases.renew(
-            governance_harness.actor.org_id,
-            "task-workflow",
-            renewed.lease_id,
-            "worker-2",
-            timedelta(seconds=10),
-            now=NOW,
-        )
-
-    first = governance_harness.checkpoints.save(
-        governance_harness.actor.org_id,
-        "task-workflow",
-        {"step": "read"},
-        now=NOW,
-    )
-    second = governance_harness.checkpoints.save(
-        governance_harness.actor.org_id,
-        "task-workflow",
-        {"step": "assemble"},
-        expected_version=first.version,
-        now=NOW + timedelta(seconds=1),
-    )
-    assert second.version == 2
-    with pytest.raises(CheckpointConflict):
-        governance_harness.checkpoints.save(
-            governance_harness.actor.org_id,
-            "task-workflow",
-            {"step": "stale"},
-            expected_version=first.version,
-            now=NOW + timedelta(seconds=2),
-        )
 
 
 def test_catalog_and_memory_reads_are_tenant_and_policy_filtered(

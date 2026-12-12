@@ -26,7 +26,7 @@ from read_workflows import (
     WorkflowResultState,
 )
 from execution_kernel import Principal
-from workflow_reliability import RetryPolicy
+from read_workflows import RetryPolicy
 
 
 def plan() -> ReadWorkflowPlan:

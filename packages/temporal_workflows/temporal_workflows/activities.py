@@ -17,11 +17,11 @@ from read_workflows import (
 )
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
-from workflow_reliability import IdempotencyConflict
 
 from .contracts import (
     STEP_ACTIVITY_NAME,
     TERMINAL_ACTIVITY_NAME,
+    IdempotencyConflict,
     StepExecutionRequest,
     StepOutcome,
     TerminalStateRequest,

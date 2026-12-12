@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 
--- Run this script as a deployment administrator after 001_control_plane.sql.
+-- Run this script as a deployment administrator after applying the migrations
+-- in migrations/ (001 then 002).
 -- It is intentionally not executed by application startup.
 DO $$
 BEGIN
@@ -38,10 +39,7 @@ SELECT format(
 GRANT USAGE ON SCHEMA public TO orqestra_control_runtime;
 GRANT SELECT, INSERT, UPDATE ON
     control_tasks,
-    workflow_leases,
-    workflow_idempotency,
-    workflow_cancellations,
-    workflow_checkpoints,
+    temporal_step_results,
     workflow_reports,
     memory_records,
     catalog_sources,

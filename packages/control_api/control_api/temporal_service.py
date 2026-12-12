@@ -33,6 +33,7 @@ from read_workflows import (
     ReadPlanStep,
     ReadWorkflowPlan,
     ReadWorkflowReport,
+    ReadWorkflowReplanner,
     ReadWorkflowResult,
     ReadWorkflowCritic,
     WorkflowCritique,
@@ -40,12 +41,19 @@ from read_workflows import (
     deserialize_governed_capability_result,
 )
 from task_runtime import PlanStep, Task, TaskRepository, TaskStatus
-from temporal_workflows import GovernedWorkflowOutcome, shadow_verify
-from workflow_reliability import IdempotencyRecord
+from temporal_workflows import (
+    GovernedWorkflowOutcome,
+    IdempotencyRecord,
+    shadow_verify,
+)
 
 from .temporal_runtime import TemporalRuntime
 
 ShadowRecorder = Callable[[bool, tuple[str, ...]], None]
+
+
+class WorkflowReplanLimitError(PermissionError):
+    """Raised when a replacement plan broadens authority or budgets."""
 
 
 class _StepResultReader(Protocol):
@@ -72,9 +80,15 @@ class WorkflowBackendService:
         runner: InMemoryReadWorkflowRunner | None = None,
         critic: ReadWorkflowCritic | None = None,
         shadow_recorder: ShadowRecorder | None = None,
+        replanner: ReadWorkflowReplanner | None = None,
+        max_replans: int = 1,
     ) -> None:
         if backend not in {"shadow", "temporal"}:
             raise ValueError("WorkflowBackendService requires shadow or temporal")
+        if max_replans < 0:
+            raise ValueError("max_replans must not be negative")
+        self._replanner = replanner
+        self._max_replans = max_replans
         self._backend = backend
         self._planner = planner
         self._runtime = runtime
@@ -96,6 +110,43 @@ class WorkflowBackendService:
         return self.run_plan(principal, plan)
 
     def run_plan(
+        self, principal: Principal, plan: ReadWorkflowPlan
+    ) -> GovernedReadOutcome:
+        # Bounded replanning, mirroring the deleted GovernedReadWorkflowService:
+        # a replacement plan may narrow, never broaden, capabilities or budgets.
+        original_capabilities = {step.capability for step in plan.steps}
+        original_budget = plan.budget
+        for attempt in range(self._max_replans + 1):
+            outcome = self._run_once(principal, plan)
+            critique = outcome.result.critique
+            if (
+                critique is None
+                or outcome.result.state is not WorkflowResultState.PARTIAL
+                or self._replanner is None
+                or attempt >= self._max_replans
+            ):
+                return outcome
+            replacement = self._replanner.replan(
+                plan.goal, plan, outcome.result, attempt + 1
+            )
+            if replacement.budget.max_steps > original_budget.max_steps:
+                raise WorkflowReplanLimitError(
+                    "Replanning cannot increase the workflow step budget."
+                )
+            if replacement.budget.max_evidence > original_budget.max_evidence:
+                raise WorkflowReplanLimitError(
+                    "Replanning cannot increase the workflow evidence budget."
+                )
+            if not {
+                step.capability for step in replacement.steps
+            }.issubset(original_capabilities):
+                raise WorkflowReplanLimitError(
+                    "Replanning cannot broaden workflow capabilities."
+                )
+            plan = replacement
+        raise AssertionError("bounded replanning loop exhausted unexpectedly")
+
+    def _run_once(
         self, principal: Principal, plan: ReadWorkflowPlan
     ) -> GovernedReadOutcome:
         task = self._tasks.create(
@@ -334,13 +385,7 @@ class WorkflowBackendService:
             updated.reason or "Governed read workflow completed.",
             payload={"state": updated.state.value, "backend": self._backend},
         )
-        return GovernedReadOutcome(
-            finished,
-            updated,
-            checkpoint_version=0,
-            lease_id="",
-            report=report,
-        )
+        return GovernedReadOutcome(finished, updated, report=report)
 
     def _review(
         self, plan: ReadWorkflowPlan, result: ReadWorkflowResult

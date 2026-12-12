@@ -35,6 +35,7 @@ from .planner import (
     ModelProviderUnavailableError,
     PlannedGoal,
     ReferenceTypedPlanGenerator,
+    RetryPolicy,
     TypedPlanGenerator,
 )
 from .execution import KernelCapabilityExecutor, KernelReadRequest, ReadQueryBuilder
@@ -72,6 +73,7 @@ __all__ = [
     "ReadWorkflowReplanner",
     "ReadWorkflowRunner",
     "ReadQueryBuilder",
+    "RetryPolicy",
     "serialize_governed_capability_result",
     "PlannedGoal",
     "ModelReadWorkflowPlanner",

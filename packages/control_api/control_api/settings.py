@@ -47,14 +47,14 @@ def is_production_environment() -> bool:
     return read_setting("ORQESTRA_ENVIRONMENT").lower() in _PRODUCTION_ENVIRONMENTS
 
 
-WORKFLOW_BACKENDS = frozenset({"legacy", "shadow", "temporal"})
+WORKFLOW_BACKENDS = frozenset({"shadow", "temporal"})
 
 _DEFAULT_TEMPORAL_TASK_QUEUE = "orqestra-governed-read"
 
 
 @dataclass(frozen=True)
 class TemporalSettings:
-    """Server-owned Temporal wiring; ``legacy`` keeps the custom engine."""
+    """Server-owned Temporal wiring (custom engine deleted in Wave 3-E)."""
 
     backend: str
     address: str
@@ -65,24 +65,16 @@ class TemporalSettings:
 
     @property
     def enabled(self) -> bool:
-        return self.backend != "legacy"
+        return self.backend in WORKFLOW_BACKENDS
 
 
 def temporal_settings_from_environment() -> TemporalSettings:
     """Construct Temporal settings, failing closed on unknown backends."""
     backend = required_setting(
-        "ORQESTRA_WORKFLOW_BACKEND", default="legacy"
+        "ORQESTRA_WORKFLOW_BACKEND", default="temporal"
     ).lower()
     if backend not in WORKFLOW_BACKENDS:
         raise ValueError("ORQESTRA_WORKFLOW_BACKEND is not allowlisted.")
-    if backend == "legacy":
-        return TemporalSettings(
-            backend=backend,
-            address="",
-            namespace=required_setting(
-                "ORQESTRA_TEMPORAL_NAMESPACE", default="default"
-            ),
-        )
     tls_value = required_setting("ORQESTRA_TEMPORAL_TLS", default="false").lower()
     if tls_value not in {"true", "false", "1", "0"}:
         raise ValueError("ORQESTRA_TEMPORAL_TLS must be a boolean.")

@@ -17,9 +17,36 @@ from read_workflows import (
     serialize_governed_capability_result,
 )
 from task_runtime import InMemoryTaskStore, PlanStep, TaskStatus
-from temporal_workflows import StepOutcome
-from workflow_reliability import IdempotencyRecord
-from workflow_reliability.store import InMemoryIdempotencyStore
+from temporal_workflows import IdempotencyRecord, StepOutcome
+
+
+class InMemoryIdempotencyStore:
+    """Test fake implementing the StepIdempotencyStore protocol."""
+
+    def __init__(self) -> None:
+        self._records: dict[tuple[str, str], IdempotencyRecord] = {}
+
+    def get(self, org_id: str, key: str) -> IdempotencyRecord | None:
+        from copy import deepcopy
+
+        record = self._records.get((org_id, key))
+        return deepcopy(record) if record is not None else None
+
+    def execute(self, org_id, key, request_hash, operation):
+        from copy import deepcopy
+
+        from temporal_workflows import IdempotencyConflict
+
+        existing = self._records.get((org_id, key))
+        if existing is not None:
+            if existing.request_hash != request_hash:
+                raise IdempotencyConflict("key reused for a different request")
+            return deepcopy(existing.response)
+        response = operation()
+        self._records[(org_id, key)] = IdempotencyRecord(
+            key=key, request_hash=request_hash, response=deepcopy(response)
+        )
+        return deepcopy(response)
 
 from control_api.settings import TemporalSettings, temporal_settings_from_environment
 from control_api.temporal_runtime import (
@@ -294,11 +321,12 @@ def _clear_temporal_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def test_workflow_backend_defaults_to_legacy(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_workflow_backend_defaults_to_temporal(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_temporal_env(monkeypatch)
     settings = temporal_settings_from_environment()
-    assert settings.backend == "legacy"
-    assert settings.enabled is False
+    assert settings.backend == "temporal"
+    assert settings.enabled is True
+    assert settings.address == "localhost:7233"
 
 
 def test_unknown_workflow_backend_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:

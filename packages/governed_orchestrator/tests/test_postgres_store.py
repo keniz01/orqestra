@@ -1,21 +1,20 @@
 from __future__ import annotations
 
 import os
-from datetime import timedelta
 
 import pytest
 
 from execution_kernel import Principal
 from governance import GovernanceEvent, LedgerConflict
 from governed_orchestrator import (
-    PostgresCheckpointStore,
     PostgresControlPlaneStore,
-    PostgresLeaseStore,
+    PostgresIdempotencyStore,
     PostgresTaskRepository,
     PostgresWorkflowReportStore,
 )
 from read_workflows import ReadWorkflowReport, WorkflowResultState
 from task_runtime import PlanStep, TaskScopeError, TaskStatus
+from temporal_workflows import IdempotencyConflict
 
 
 pytestmark = pytest.mark.live
@@ -41,17 +40,21 @@ def test_postgres_control_plane_survives_reopen_and_preserves_tenant_scope():
         TaskStatus.RUNNING,
         expected_version=task.version,
     )
-    lease = PostgresLeaseStore(store).acquire(
+    step_results = PostgresIdempotencyStore(store)
+    recorded = step_results.execute(
         principal.org_id,
-        task.task_id,
-        "worker-1",
-        timedelta(minutes=1),
+        f"{task.task_id}:read",
+        "hash-1",
+        lambda: {"state": "succeeded", "value": {"rows": 1}},
     )
-    checkpoint = PostgresCheckpointStore(store).save(
-        principal.org_id,
-        task.task_id,
-        {"status": "running"},
-    )
+    assert recorded == {"state": "succeeded", "value": {"rows": 1}}
+    with pytest.raises(IdempotencyConflict):
+        step_results.execute(
+            principal.org_id,
+            f"{task.task_id}:read",
+            "hash-2",
+            lambda: {"state": "failed"},
+        )
     PostgresWorkflowReportStore(store).save(
         principal.org_id,
         ReadWorkflowReport(
@@ -67,14 +70,11 @@ def test_postgres_control_plane_survives_reopen_and_preserves_tenant_scope():
 
     reopened = PostgresControlPlaneStore(dsn)
     assert PostgresTaskRepository(reopened).get(principal, task.task_id).status is TaskStatus.RUNNING
-    assert (
-        PostgresCheckpointStore(reopened).latest(principal.org_id, task.task_id).version
-        == checkpoint.version
+    reopened_record = PostgresIdempotencyStore(reopened).get(
+        principal.org_id, f"{task.task_id}:read"
     )
-    assert (
-        PostgresLeaseStore(reopened).get(principal.org_id, task.task_id).lease_id
-        == lease.lease_id
-    )
+    assert reopened_record is not None
+    assert reopened_record.response == {"state": "succeeded", "value": {"rows": 1}}
     assert (
         PostgresWorkflowReportStore(reopened)
         .get(principal.org_id, task.task_id)

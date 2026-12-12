@@ -28,7 +28,6 @@ from memory_service import InMemoryMemoryStore
 from read_workflows import InMemoryReadWorkflowRunner
 from semantic_catalog import InMemorySemanticCatalog
 from task_runtime import InMemoryTaskStore
-from workflow_reliability import InMemoryCheckpointStore, InMemoryLeaseStore
 
 
 NOW = datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
@@ -58,8 +57,6 @@ class GovernanceHarness:
     connectors: AsyncConnectorRunner
     catalog: InMemorySemanticCatalog
     memory: InMemoryMemoryStore
-    leases: InMemoryLeaseStore
-    checkpoints: InMemoryCheckpointStore
     read_workflows: InMemoryReadWorkflowRunner
 
 
@@ -138,7 +135,5 @@ def governance_harness() -> GovernanceHarness:
         connectors=connectors,
         catalog=InMemorySemanticCatalog(),
         memory=InMemoryMemoryStore(),
-        leases=InMemoryLeaseStore(),
-        checkpoints=InMemoryCheckpointStore(),
         read_workflows=InMemoryReadWorkflowRunner(),
     )

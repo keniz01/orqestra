@@ -16,7 +16,7 @@ dependencies = [
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = "packages/execution_kernel:packages/task_runtime:packages/approval_plane:packages/governance:packages/memory_service:packages/connector_execution:packages/control_api:packages/read_workflows:packages/workflow_reliability:packages/semantic_catalog:packages/governed_orchestrator:packages/temporal_workflows"
+mypy_path = "packages/execution_kernel:packages/task_runtime:packages/approval_plane:packages/governance:packages/memory_service:packages/connector_execution:packages/control_api:packages/read_workflows:packages/semantic_catalog:packages/governed_orchestrator:packages/temporal_workflows"
 ignore_missing_imports = true
 exclude = [
     "^packages/[^/]+/tests/",
@@ -35,7 +35,6 @@ pythonpath = [
     "packages/connector_execution",
     "packages/control_api",
     "packages/read_workflows",
-    "packages/workflow_reliability",
     "packages/semantic_catalog",
     "packages/governed_orchestrator",
     "packages/temporal_workflows",
@@ -49,7 +48,6 @@ testpaths = [
     "packages/connector_execution/tests",
     "packages/control_api/tests",
     "packages/read_workflows/tests",
-    "packages/workflow_reliability/tests",
     "packages/semantic_catalog/tests",
     "tests/integration",
     "packages/governed_orchestrator/tests",

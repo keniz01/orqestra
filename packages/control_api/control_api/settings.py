@@ -10,6 +10,7 @@ rather than blanking a setting.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from memory_service import (
@@ -44,6 +45,66 @@ def required_setting(name: str, *, default: str | None = None) -> str:
 
 def is_production_environment() -> bool:
     return read_setting("ORQESTRA_ENVIRONMENT").lower() in _PRODUCTION_ENVIRONMENTS
+
+
+WORKFLOW_BACKENDS = frozenset({"legacy", "shadow", "temporal"})
+
+_DEFAULT_TEMPORAL_TASK_QUEUE = "orqestra-governed-read"
+
+
+@dataclass(frozen=True)
+class TemporalSettings:
+    """Server-owned Temporal wiring; ``legacy`` keeps the custom engine."""
+
+    backend: str
+    address: str
+    namespace: str
+    task_queue: str = _DEFAULT_TEMPORAL_TASK_QUEUE
+    api_key: str | None = None
+    tls: bool = False
+
+    @property
+    def enabled(self) -> bool:
+        return self.backend != "legacy"
+
+
+def temporal_settings_from_environment() -> TemporalSettings:
+    """Construct Temporal settings, failing closed on unknown backends."""
+    backend = required_setting(
+        "ORQESTRA_WORKFLOW_BACKEND", default="legacy"
+    ).lower()
+    if backend not in WORKFLOW_BACKENDS:
+        raise ValueError("ORQESTRA_WORKFLOW_BACKEND is not allowlisted.")
+    if backend == "legacy":
+        return TemporalSettings(
+            backend=backend,
+            address="",
+            namespace=required_setting(
+                "ORQESTRA_TEMPORAL_NAMESPACE", default="default"
+            ),
+        )
+    tls_value = required_setting("ORQESTRA_TEMPORAL_TLS", default="false").lower()
+    if tls_value not in {"true", "false", "1", "0"}:
+        raise ValueError("ORQESTRA_TEMPORAL_TLS must be a boolean.")
+    api_key = read_setting("ORQESTRA_TEMPORAL_API_KEY") or None
+    tls = tls_value in {"true", "1"}
+    if is_production_environment() and not tls and api_key is None:
+        raise ValueError(
+            "ORQESTRA_TEMPORAL_TLS or ORQESTRA_TEMPORAL_API_KEY is required "
+            "in production."
+        )
+    return TemporalSettings(
+        backend=backend,
+        address=required_setting(
+            "ORQESTRA_TEMPORAL_ADDRESS", default="localhost:7233"
+        ),
+        namespace=required_setting("ORQESTRA_TEMPORAL_NAMESPACE", default="default"),
+        task_queue=required_setting(
+            "ORQESTRA_TEMPORAL_TASK_QUEUE", default=_DEFAULT_TEMPORAL_TASK_QUEUE
+        ),
+        api_key=api_key,
+        tls=tls,
+    )
 
 
 def embedding_provider_from_environment() -> EmbeddingProvider | None:

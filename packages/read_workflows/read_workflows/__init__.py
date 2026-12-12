@@ -39,6 +39,10 @@ from .planner import (
 )
 from .execution import KernelCapabilityExecutor, KernelReadRequest, ReadQueryBuilder
 from .runner import InMemoryReadWorkflowRunner
+from .serialization import (
+    deserialize_governed_capability_result,
+    serialize_governed_capability_result,
+)
 
 __all__ = [
     "CapabilityResultProvider",
@@ -49,6 +53,7 @@ __all__ = [
     "ContextPolicy",
     "ContextScopeError",
     "DeterministicReadWorkflowPlanner",
+    "deserialize_governed_capability_result",
     "AllowlistedPlanProvider",
     "HttpTypedPlanGenerator",
     "Evidence",
@@ -67,6 +72,7 @@ __all__ = [
     "ReadWorkflowReplanner",
     "ReadWorkflowRunner",
     "ReadQueryBuilder",
+    "serialize_governed_capability_result",
     "PlannedGoal",
     "ModelReadWorkflowPlanner",
     "ModelProviderCircuitOpenError",

@@ -33,7 +33,7 @@ jobs:
           pg_pw="$(cat "$secrets_dir/postgres_password.txt")"
           printf 'postgresql://orqestra:%s@postgres:5432/orqestra' "$pg_pw" > "$secrets_dir/control_dsn.txt"
           printf '{"zap-org": {"analytics": "postgresql://postgres:5432/orqestra"}}' > "$secrets_dir/tenant_databases.json"
-          chmod 600 "$secrets_dir"/*
+          chmod 644 "$secrets_dir"/*
           {
             echo "POSTGRES_USER=orqestra"
             echo "POSTGRES_DB=orqestra"
@@ -70,6 +70,7 @@ jobs:
           }
           cp "$ORQESTRA_KEYCLOAK_STATE_DIR/client-secret" \
             "$RUNNER_TEMP/zap-secrets/oidc_client_secret.txt"
+          chmod 644 "$RUNNER_TEMP/zap-secrets/oidc_client_secret.txt"
 
       - name: Boot the isolated stack
         run: |

@@ -16,7 +16,7 @@ make_secret() {
     umask 077
     openssl rand -hex 32 >"$path"
   fi
-  chmod 600 "$path"
+  chmod 644 "$path"
 }
 
 admin_password_file="${ORQESTRA_KEYCLOAK_ADMIN_PASSWORD_FILE:-$state_dir/admin-password}"

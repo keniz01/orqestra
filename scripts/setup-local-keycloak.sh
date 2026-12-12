@@ -80,7 +80,7 @@ else
       kcadm get "clients/$existing_client_id/client-secret" -r orqestra |
         jq -r '.value' >"$client_secret_file"
     done
-  chmod 600 "$client_secret_file"
+  chmod 644 "$client_secret_file"
 fi
 
 client_id="$(

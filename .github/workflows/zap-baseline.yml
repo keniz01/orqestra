@@ -61,6 +61,7 @@ jobs:
           ORQESTRA_KEYCLOAK_STATE_DIR: ${{ runner.temp }}/keycloak-state
           ORQESTRA_KEYCLOAK_PORT: "8180"
           ORQESTRA_KEYCLOAK_WAIT_ATTEMPTS: "600"
+          ORQESTRA_KEYCLOAK_ADMIN_PASSWORD_FILE: ${{ runner.temp }}/keycloak-state/admin-password
         run: |
           ./scripts/setup-local-keycloak.sh || {
             docker compose -p orqestra-keycloak -f docker-compose.keycloak.yml ps

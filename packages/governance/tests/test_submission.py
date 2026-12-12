@@ -308,6 +308,7 @@ def test_submit_table_puts_redacted_openmetadata_table_entity():
         database="orqestra",
         schema="warehouse",
         table="orders",
+        service="orqestra-postgres",
         columns=[("id", "uuid"), ("total", "numeric(10,2)"), ("misc", "weirdtype")],
         description="Orders table contact ada@example.com",
     )
@@ -319,10 +320,7 @@ def test_submit_table_puts_redacted_openmetadata_table_entity():
     sent = json.loads(body)
     assert sent["name"] == "orders"
     assert sent["description"] == "[REDACTED]"
-    assert sent["databaseSchema"] == {
-        "name": "warehouse",
-        "database": {"name": "orqestra"},
-    }
+    assert sent["databaseSchema"] == "orqestra-postgres.orqestra.warehouse"
     assert sent["columns"] == [
         {"name": "id", "dataType": "UUID"},
         {"name": "total", "dataType": "NUMERIC"},

@@ -1,11 +1,14 @@
 # Temporal Migration Design
 
-**Status:** Contracts implemented; production cutover pending operator evidence
-**As of:** 2026-12-11
+**Status:** Cutover complete in local staging; custom engine deleted
+**As of:** 2026-12-12
 
-Temporal will replace the custom workflow reliability implementation. The
-current PostgreSQL tables remain a bounded migration surface, not a second
-long-term workflow engine.
+Temporal has replaced the custom workflow reliability implementation in
+local staging (see `docs/security-hardening-wave3-status.md`). The legacy
+PostgreSQL tables were dropped by `migrations/002_drop_legacy_workflow_engine.sql`
+after export/replay rehearsal. There is no production environment, so
+production namespace provisioning and cutover remain future operator
+actions, not completed claims.
 
 ## Implemented repository contracts
 

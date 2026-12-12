@@ -1,6 +1,6 @@
 # Security Hardening Wave 3 Handoff
 
-**Status:** Active; repository foundations ready, production cutover evidence pending
+**Status:** Complete in local staging (see `docs/security-hardening-wave3-status.md`); no production environment exists, so production provisioning/cutover are deferred operator actions, not blockers
 **As of:** 2026-12-12
 **Repository:** `keniz01/orqestra`
 **Baseline:** `main` at `360ffc7` (Wave 2 status report, PR #132)

@@ -14,11 +14,18 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$report_dir"
 cp "$script_dir/zap-baseline.conf" "$report_dir/zap-baseline.conf"
 
+network_args=()
+if [[ -n "${ZAP_NETWORK:-}" ]]; then
+  network_args+=(--network "$ZAP_NETWORK")
+else
+  network_args+=(--add-host host.docker.internal:host-gateway)
+fi
+
 # zap-baseline exits non-zero when FAIL-severity alerts are found; the two
 # known informational warnings (Modern Web Application, Storable and
 # Cacheable Content on public static assets) do not fail the scan.
 docker run --rm \
-  --add-host host.docker.internal:host-gateway \
+  "${network_args[@]}" \
   -v "$report_dir:/zap/wrk" \
   "$zap_image" \
   zap-baseline.py \

@@ -1,30 +1,59 @@
-# AI-Native Data Platform — Architecture Set
+# Orqestra documentation index
 
 **Status:** Approved for implementation
 **Decision gate:** Phase 5 product implementation
-**Last reviewed:** 2026-11-27
-**Baseline:** `c1345bab06b7c89062b6484e262dc5df1557dd79`
+**Last reviewed:** 2026-12-18
+**Baseline:** external reference repository `secure-db-access-gateway`
+(commit `c1345bab06b7c89062b6484e262dc5df1557dd79`, not part of this
+repository's history)
 
-This document set describes an AI-native data platform derived from the proven
-security and governance capabilities in this repository. The initial
+This is the entry point for all repository documentation. The initial
 architecture and invariants are approved; implementation proceeds through the
 phased roadmap.
 
-## Documents
+## Architecture set
 
 1. [Existing architecture assessment](ai-native-platform-assessment.md)
 2. [Target AI-native architecture](ai-native-platform-architecture.md)
 3. [Capability mapping](ai-native-capability-map.md)
 4. [Proposed repository structure](ai-native-repository-structure.md)
 5. [Phased implementation roadmap](ai-native-roadmap.md)
-6. [Semantic catalog foundation](phase3-semantic-catalog.md)
-7. [Approved architecture decision record](architecture-decision-record.md)
-
-## Approved decisions
+6. [Approved architecture decision record](architecture-decision-record.md)
 
 The approved identity, connector, model, approval, classification, retention,
 audit, and autonomy decisions are recorded in
 [`architecture-decision-record.md`](architecture-decision-record.md).
+
+## Phase slice records
+
+1. [Execution kernel foundation](phase1-execution-kernel.md)
+2. [Control-plane foundations (task state, approvals, ledger, memory)](phase2-control-plane.md)
+3. [Semantic catalog foundation](phase3-semantic-catalog.md)
+4. [Read workflow contracts](phase4-read-workflows.md)
+5. [Data-governance hardening](phase7-data-governance.md)
+
+Note: `phaseN-*` names for phases 1–4 follow the AI-native roadmap; the
+`phase7` slice belongs to the security-hardening plan's phase numbering (see
+[`security-hardening-plan.md`](security-hardening-plan.md)).
+
+## Security hardening program
+
+- [Plan of record (phases 0–9)](security-hardening-plan.md)
+- [Operator checklist, verification gates, acceptance](security-hardening-wave2-operations.md)
+- [Current status](security-hardening-wave3-status.md)
+- [Runtime security baseline inventory](security-baseline-inventory.md)
+- [Security exception register](security-exception-register.md)
+- [Tenant isolation inventory](tenant-isolation-inventory.md)
+
+Superseded handoff/status snapshots are retained under
+[`archive/README.md`](archive/README.md).
+
+## Deployment and operations
+
+- [Local staging deployment](deployment.md)
+- [Operational controls and alert thresholds](operational-controls.md)
+- [Temporal migration design](temporal-migration-design.md)
+- [Durable control-plane repository contracts](durable-control-plane-repositories.md)
 
 ## Non-negotiable design invariant
 

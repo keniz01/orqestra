@@ -8,7 +8,7 @@
 ## Wave 2 baseline
 
 Wave 2 is merged and CI-verified through PRs #118–#132
-(`docs/security-hardening-wave2-status.md` has the per-workstream evidence
+(`docs/archive/security-hardening-wave2-status.md` has the per-workstream evidence
 map). It delivered:
 
 - forced-RLS tenant isolation acceptance for every retained table, deployment
@@ -30,42 +30,6 @@ map). It delivered:
   production images, and a Dockerfile/pyproject drift guard.
 
 The worktree is clean. The full validation checklist below passes on `main`.
-
-## Session status — remaining work (2026-12-12)
-
-Wave 3A is complete and merged; 3C-G is complete and CI-verified (dispatch
-run 48949063959, see below). The remaining workstreams are evidence-gated
-as noted.
-
-**Completed**
-
-- **3A-A Container hardening** (#135): postgres `cap_drop/security_opt` + uid-scoped socket tmpfs (was a latent boot failure); redis runs as `redis` user; drift guard asserts hardening directives on every main-compose service.
-- **3A-B Dependency pruning** (#134): `pyjwt` removed (zero importers); all other deps audited as live.
-- **3A-C Type checking** (#136): `mypy packages/*/` clean (84 production files, tests excluded by config) as required CI job `python-typecheck`. Fixed 115 errors incl. a real OIDC slots-claims bug (`cls.<attr>` on a slots dataclass returns a descriptor — default claim names were broken when env vars unset; regression test in `test_oidc_client.py`).
-- **3C-G ZAP gate (repository side)** (#137, #138, #140, #141, #142): nginx security headers added (ZAP-found, now PASS); control `redis_password` mount bug fixed; `scripts/run-zap-baseline.sh` + `scripts/zap-baseline.conf` + weekly workflow `.github/workflows/zap-baseline.yml` booting an isolated stack with generated credentials. Verified locally end-to-end (0 FAIL, 2 INFO, exit 0) and in CI: dispatch run 48949063959 on `main` at `070964d` completed `success` (all steps green; scan `FAIL-NEW: 0 WARN-NEW: 0 INFO: 2 PASS: 66`). Main at `31e3c96` (docs-only since) is green on CI and security-gates.
-
-**Immediate next action**
-
-- None unblocked. 3C-G verification is closed (run 48949063959 above).
-  Progress on 3B-D/3C-H requires operator evidence for actions 6/7 (see
-  Remaining); E and F must not start before D evidence exists. CI pitfalls
-  already fixed for ZAP reruns: secret files must be mode 644 for container
-  uids on Linux; scan needs host networking (`ZAP_NETWORK=host`) to reach
-  the loopback-published port.
-
-**Remaining (evidence-gated)**
-
-- **3B-D Temporal cutover** — blocked on operator action 6 (provisioned namespace). First repo steps when unblocked: dual-run/shadow wiring in `control_api`, caller switch behind config, historical replay verification via `shadow_verify`.
-- **3B-E Custom engine removal** — blocked on D evidence. Delete reliability code/tables + migration; do not start early.
-- **3C-F SQLite/in-memory removal (#73)** — blocked on E. Migrate tests to PG/Temporal harnesses first.
-- **3C-H Catalog ownership → OpenMetadata** — blocked on operator action 7 (live endpoint evidence); submission boundary already shipped (#127).
-
-**Local state notes**
-
-- Operator `.env` predates the OIDC harness vars (stale AUTH0 keys); the isolated ZAP boot used a hermetic generated env file instead — replicate that pattern, do not edit operator secrets.
-- Keycloak harness and zap stacks were torn down after verification; `.local/zap/` test secrets were deleted. Re-running the boot requires `./scripts/setup-local-keycloak.sh` again.
-- `gh` API calls intermittently stall — wrap with `timeout -k 3` and redirect to a file. The `secrets` CI job wedged once; rerun via `gh api -X POST repos/keniz01/orqestra/actions/jobs/<id>/rerun`.
-- When mypy counts look wrong after edits, `rm -rf .mypy_cache` (stale-cache artifacts observed twice).
 
 ## Wave 3 objective
 
@@ -197,8 +161,8 @@ TLS/auth, persistence/backup) and workstream A of Wave 2 evidence.
 **Primary references**
 
 - `docs/temporal-migration-design.md`
-- `packages/temporal_workflows/` (contracts, activities, client, shadow)
-- `packages/workflow_reliability/workflow_reliability/export.py`
+- `packages/temporal_workflows/` (contracts, activities, client, shadow,
+  export)
 - `docs/security-hardening-wave2-operations.md` action 6
 
 **Exit criteria**
@@ -208,20 +172,14 @@ TLS/auth, persistence/backup) and workstream A of Wave 2 evidence.
 - shadow reports show zero unexplained divergence over the window;
 - rollback rehearsal recorded.
 
-#### E. Custom workflow engine removal (deferred Wave 2 G)
+#### E. Custom workflow engine removal (deferred Wave 2 G) — **COMPLETE**
 
-Depends on **D** evidence. Do not start before cutover is verified.
-
-- delete custom lease/idempotency/cancellation/checkpoint/report code in
-  `packages/workflow_reliability/` and the orchestrator state machine in
-  `packages/governed_orchestrator/` that Temporal replaces;
-- drop `workflow_leases`, `workflow_idempotency`, `workflow_cancellations`,
-  and `workflow_checkpoints` via a new migration after export/retention
-  verification;
-- retain only tenant-scoped business/audit repositories in
-  `governed_orchestrator` PostgreSQL stores;
-- update the security baseline inventory, exception register, and baseline
-  checks in the same reviewed unit as the deletion.
+Completed in Wave 3 (see `docs/security-hardening-wave3-status.md` workstream
+E): the custom lease/idempotency/cancellation/checkpoint code and the
+orchestrator state machine were deleted, and `workflow_leases`,
+`workflow_idempotency`, `workflow_cancellations`, and `workflow_checkpoints`
+were dropped via `migrations/002_drop_legacy_workflow_engine.sql` after
+export/retention verification.
 
 **Exit criteria**
 

@@ -53,7 +53,7 @@ identity, tenant, policy, risk, budget, and approval state.
                        │                          │
           ┌────────────▼──────────┐    ┌──────────▼─────────────┐
           │ Semantic Data Plane    │    │ Governed Data Sources   │
-          │ catalog · lineage      │    │ PostgreSQL · SQLite     │
+          │ catalog · lineage      │    │ PostgreSQL            │
           │ metrics · embeddings   │    │ warehouses · APIs/files │
           └───────────────────────┘    └────────────────────────┘
 ```

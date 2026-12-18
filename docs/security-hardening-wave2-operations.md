@@ -1,5 +1,8 @@
 # Wave 2 external systems and acceptance
 
+**Status:** Living operator checklist
+**As of:** 2026-12-18
+
 This document records the operator-owned prerequisites for Wave 2. Repository
 code and Compose definitions can be prepared here, but production evidence
 requires access to the named external systems.
@@ -101,18 +104,9 @@ Operator-owned remaining evidence: provisioned Presidio and OpenMetadata
 endpoints with verified classification, lineage, retention, and deletion
 records in the live systems (operator action 7 above).
 
-Local-staging findings (2026-12-12, Wave 3 close-out): Presidio compose
-verified live (analyze/anonymize round-trip redacts PII; cross-tenant denied).
-The OpenMetadata overlay now bootstraps correctly: a one-shot
-`openmetadata-migrate` service (`./bootstrap/openmetadata-ops.sh migrate`)
-runs before the server (`service_completed_successfully`); the GC-log tmpfs
-and `no-ssl` pipeline default are fixed. Verified end-to-end locally:
-migrate exit 0, server healthy, `scripts/sync-catalog-to-openmetadata.py`
-synced a seeded catalog table and the entity read back via
-`GET /api/v1/tables/name/<fqn>` with `governance.submitted` audit events.
-OM 2.1 create payloads use string FQNs (`service` on databases,
-`database` on schemas, `databaseSchema` on tables) and reject a plain
-`password` field in stored connection configs.
+Local-staging findings from the Wave 3 close-out (Presidio live
+round-trip, OpenMetadata overlay bootstrap fixes, OM 2.1 payload changes)
+are recorded in `docs/security-hardening-wave3-status.md`.
 
 ## Local Compose acceptance
 
@@ -182,6 +176,7 @@ services.
 | Compose and image build | `./scripts/validate-compose.sh`, `./scripts/validate-wave2-compose.sh`, `docker build` of `Dockerfile.control` and `Dockerfile.web` (CI job `compose`) | every Compose overlay and production Dockerfile |
 | OPA policy tests | `./scripts/test-opa.sh` (CI job `opa`) | `opa/policies` format plus allow/deny tests |
 | Security baseline | `./scripts/check-security-baseline.sh` (CI job `security-baseline`) | forbidden production imports and sinks |
+| Documentation | `./scripts/check-docs.sh` (CI job `docs`) | relative Markdown links resolve; every `docs/` file reachable from `docs/ai-native-platform-index.md` (`docs/archive/` exempt) |
 | Live PostgreSQL acceptance | `./scripts/test-live-postgres.sh` (CI job `live-postgres`) | forced RLS, deployment roles, read-only connector execution, append-only audit against real PostgreSQL |
 | Python static analysis | `bandit --recursive packages --exclude '*/tests/*' --severity-level high` (security-gates job `bandit`) | high-severity security findings in `packages/` |
 | SAST rules | `semgrep scan --config p/python --error --exclude tests --exclude node_modules` (security-gates job `semgrep`) | Python security rules |
@@ -218,17 +213,14 @@ test code is future work.
 
 ## Evidence required before deletion
 
-Workstream G removal gate: the custom workflow reliability code and tables
-(leases, idempotency, cancellations, checkpoints, reports) stay until the
-Temporal cutover evidence in this list exists — the repository ships the
-contracts, export preflight, and shadow verification, but the provisioned
-namespace, dual-run metrics, and caller switch are operator-owned. SQLite and
-in-memory authority paths are already excluded from production packaging and
-guarded by `scripts/check-security-baseline.sh`; they remain for tests and
-local development under the exception register (#73).
+**Local removal is done.** The custom workflow reliability code and its four
+tables were deleted by `migrations/002_drop_legacy_workflow_engine.sql`
+after export/replay rehearsal (Wave 3-E), and SQLite/in-memory authority
+paths were removed in Wave 3-F (exception #73 closed). The evidence bundle
+below still governs any *production* cutover, which does not yet exist:
 
-Do not delete workflow tables, compatibility adapters, or legacy authority
-paths until the evidence bundle contains:
+Do not perform a production workflow cutover until the evidence bundle
+contains:
 
 - immutable export manifest, checksums, and tenant ownership report;
 - PostgreSQL role and forced-RLS acceptance results for every retained table;

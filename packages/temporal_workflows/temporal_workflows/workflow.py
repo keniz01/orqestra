@@ -42,7 +42,7 @@ class GovernedReadWorkflow:
         try:
             for step in request.steps:
                 outcome: StepOutcome = await workflow.execute_activity(
-                    GovernedActivities.execute_step,  # type: ignore[call-overload]  # instance-method activity resolves by defn name at runtime
+                    GovernedActivities.execute_step,  # type: ignore[call-overload, arg-type]  # instance-method activity resolves by defn name at runtime
                     StepExecutionRequest(
                         org_id=request.org_id,
                         user_id=request.user_id,

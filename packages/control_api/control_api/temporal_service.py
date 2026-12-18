@@ -1,10 +1,11 @@
 """Backend-selecting governed read service for shadow/temporal modes.
 
-``shadow`` runs the Temporal workflow and a direct legacy-step execution for
+``shadow`` runs the Temporal workflow and a direct step-by-step execution for
 comparison, records divergence as a metric plus a governance event, and
-returns the legacy-assembled result (legacy stays authoritative).
-``temporal`` returns the Temporal-assembled result; the legacy path remains
-available by flipping ``ORQESTRA_WORKFLOW_BACKEND`` back to ``legacy``.
+returns the directly assembled result (that path stays authoritative).
+``temporal`` returns the Temporal-assembled result. Only ``shadow`` and
+``temporal`` are accepted backends; the custom workflow engine was deleted
+in Wave 3-E, so there is no ``legacy`` backend.
 
 Step execution is read-only and idempotency-keyed in both paths, so dual-run
 re-executes reads but never repeats a side effect under a retry.

@@ -26,9 +26,11 @@ initial operating rules for Orqestra.
 
 ### Initial data sources
 
-- PostgreSQL is the production governed source. SQLite remains a local/test
-  adapter; every governed source must preserve tenant resolution, read-only
-  execution, SQL safety, masking, budgets, and audit.
+- PostgreSQL is the production governed source; every governed source must
+  preserve tenant resolution, read-only execution, SQL safety, masking,
+  budgets, and audit. (Superseded note: SQLite was originally approved as a
+  local/test adapter; all SQLite/in-memory adapters were removed in Wave 3-F
+  and PostgreSQL is the only store.)
 - Additional warehouses, APIs, and file sources must use registered connector
   adapters and the same policy and audit boundaries.
 

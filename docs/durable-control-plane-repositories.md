@@ -11,10 +11,11 @@ The control plane exposes repository protocols at each persistence boundary:
   compatibility) appends immutable events idempotently by `event_id` and
   returns only events for the caller's organization.
 
-`InMemoryTaskRepository`, `InMemoryApprovalRepository`, and
-`InMemoryGovernanceRepository` are contract-compatible reference adapters. The
-existing `InMemoryTaskStore`, `ApprovalStore`, and `InMemoryGovernanceLedger`
-names remain supported.
+The durable production adapters are `PostgresTaskRepository` and
+`PostgresGovernanceLedger` (`packages/governed_orchestrator/.../postgres_store.py`)
+and `PostgresApprovalRepository` (`packages/approval_plane/.../postgres_store.py`).
+PostgreSQL stores are the authority for tasks, approvals, and governance
+events; no in-memory or SQLite adapter remains in production packages.
 
 Durable adapters may use any storage technology, but must preserve the same
 tenant boundary, version conflict behavior, append-only event identity, and

@@ -43,10 +43,12 @@ The following are prohibited in production:
 - Custom workflow leases, retries, recovery, or cancellation after Temporal migration.
 - LLM authority over tenants, credentials, policy, or execution.
 
-## Current status — 2026-12-05
+## Current status — 2026-12-18
 
-The repository is clean on `main` at commit `aa8d947`. The following
-application hardening milestones are merged:
+The repository is clean on `main`; see
+`docs/security-hardening-wave3-status.md` for the latest verified session
+evidence (225 pytest passing, live PostgreSQL suite green, Wave 3
+workstreams A–H complete in local staging). Merged milestones:
 
 - Phase 0 baseline and fail-closed dependency gates.
 - Phase 1 Authlib OIDC and Redis-backed opaque sessions. The self-hosted OIDC
@@ -56,20 +58,25 @@ application hardening milestones are merged:
 - The Phase 3 workflow/report tenant-isolation slice, including forced RLS,
   server-owned tenant context, and fail-closed handling of legacy unowned
   workflow rows.
+- Phase 5 custom workflow engine removal: Temporal owns workflow reliability;
+  legacy tables and code dropped by `migrations/002_drop_legacy_workflow_engine.sql`
+  after export/replay rehearsal (local staging cutover complete).
 - Phase 6 PostgreSQL plus immutable external audit evidence, hash-chain
   verification, and `pgaudit`.
 - The Phase 7 memory and semantic-catalog scope-boundary slice.
 - The Phase 8 bounded AI and connector-authority slice, including explicit
   server-owned secret references and connector egress target allowlists.
+- Wave 3 SQLite/in-memory removal (#73), dependency pruning, container
+  hardening, type checking, and the OWASP ZAP gate.
 
 Phases 3, 7, and 8 are not fully complete as roadmap phases. Their remaining
-deployment and integration work is listed below. Phase 4, Phase 5, and Phase 9
-remain open.
+deployment and integration work is listed below. Phase 4 remains open;
+Phase 9 is substantially complete (Wave 3 A/B/E/F) with a final sweep of
+unused policy/masking/audit modules open.
 
-## Latest verified status
+## Verified status notes
 
-Commit `aa8d947` (merged PRs #99 through #109) is the current verified security
-baseline. The workflow report tenant-isolation change:
+The workflow report tenant-isolation change:
 
 - `workflow_reports` now has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL
   SECURITY`.
@@ -78,13 +85,11 @@ baseline. The workflow report tenant-isolation change:
   table.
 - Live integration coverage verifies report persistence and tenant scoping.
 
-The retained workflow reliability tables are now tenant-owned and protected by
-forced RLS: `workflow_leases`, `workflow_idempotency`,
-`workflow_cancellations`, and `workflow_checkpoints`. Their migration is
-fail-closed: an upgrade with legacy rows that lack explicit tenant ownership
-stops rather than assigning those rows to a synthetic tenant. These tables
-remain migration targets for Temporal and must not be treated as a permanent
-workflow persistence design.
+The former workflow reliability tables (`workflow_leases`,
+`workflow_idempotency`, `workflow_cancellations`, `workflow_checkpoints`)
+were dropped by `migrations/002_drop_legacy_workflow_engine.sql` after
+export/replay rehearsal; step results persist in forced-RLS
+`temporal_step_results`.
 
 ## Current removal inventory
 
@@ -92,11 +97,11 @@ workflow persistence design.
 
 | Current path | Removal target |
 |---|---|
-| `packages/governed_orchestrator/governed_orchestrator/orchestrator.py` | Custom leases, retries, recovery, checkpoints, and cancellation. Replace with Temporal workflows. |
-| `packages/governed_orchestrator/governed_orchestrator/postgres_store.py` | Workflow reliability tables and state-machine code that Temporal owns. Retain only tenant-scoped business/audit repositories. |
-| `workflow_leases`, `workflow_idempotency`, `workflow_cancellations`, `workflow_checkpoints` in `migrations/001_control_plane.sql` | Remove after Temporal migration and data export/retention verification. |
-| Any SQLite or in-memory production adapter | Delete; retain only explicitly marked unit-test fixtures. |
-| `packages/control_api/control_api/server.py:128` durable audit callback | Retain only as a mandatory fail-closed sink; add immutable external delivery and remove any future no-op or best-effort fallback. |
+| `packages/governed_orchestrator/governed_orchestrator/orchestrator.py` | ~~Custom leases, retries, recovery, checkpoints, and cancellation~~ Done: only retained outcome contracts remain; workflow reliability is Temporal-owned (Wave 3-E). |
+| `packages/governed_orchestrator/governed_orchestrator/postgres_store.py` | ~~Workflow reliability tables and state-machine code~~ Done: only tenant-scoped business/audit repositories remain (Wave 3-E). |
+| `workflow_leases`, `workflow_idempotency`, `workflow_cancellations`, `workflow_checkpoints` in `migrations/001_control_plane.sql` | ~~Remove after Temporal migration and data export/retention verification~~ Done by `migrations/002_drop_legacy_workflow_engine.sql`. |
+| Any SQLite or in-memory production adapter | ~~Delete; retain only explicitly marked unit-test fixtures~~ Done in Wave 3-F; exception #73 closed. |
+| `packages/control_api/control_api/server.py` (`_immutable_audit_sink`) | Retain only as a mandatory fail-closed sink; add immutable external delivery and remove any future no-op or best-effort fallback. |
 | Operator-managed self-hosted OIDC provider | Deploy and operate Keycloak or Authentik; this repository wires the Authlib client and session boundary but does not provision the identity service. |
 
 ### Refactor, do not delete
@@ -186,13 +191,12 @@ blocked:
 
 ## Phase 3: enforce tenant isolation below the application — **IN PROGRESS**
 
-`workflow_reports` and the retained workflow reliability tables now satisfy the
-tenant-ownership and forced-RLS requirement. The migration fails closed when
-legacy rows lack explicit ownership. Remaining work covers every other
+`workflow_reports` now satisfies the tenant-ownership and forced-RLS
+requirement, and the former workflow reliability tables were dropped at
+Temporal cutover (migration 002). Remaining work covers every other
 retained security-sensitive table, dedicated read-only roles, the complete
 server-owned resolver contract, and consolidation into one governed query
-pipeline. The workflow reliability tables remain removal targets for the
-Temporal migration.
+pipeline.
 
 Adopt the server-owned resolver pattern from:
 
@@ -238,32 +242,18 @@ Model the pipeline on:
 Delete duplicate SQL checks, authorization checks, tenant checks, and masking
 paths once the single pipeline is authoritative.
 
-## Phase 5: remove the custom workflow engine
+## Phase 5: remove the custom workflow engine — **COMPLETE (local staging)**
 
-Deploy self-hosted Temporal for durable workflow execution.
+Temporal is deployed for durable workflow execution. Leases, retries,
+heartbeats, timeouts, cancellation, recovery, replay-safe execution, and
+workflow idempotency are Temporal-owned; see
+`docs/temporal-migration-design.md`.
 
-Move to Temporal:
-
-- Leases.
-- Retries.
-- Heartbeats.
-- Timeouts.
-- Cancellation.
-- Recovery.
-- Replay-safe execution.
-- Workflow idempotency.
-
-Keep PostgreSQL only for tenant-scoped business records, approvals, result
-metadata, and audit references.
-
-Before deleting the old workflow tables:
-
-1. Export required historical records.
-2. Verify tenant ownership and referential integrity.
-3. Run duplicate, retry, cancellation, and replay tests.
-4. Operate Temporal and the old path in a bounded migration window.
-5. Delete the old tables and code in the same release that removes their
-   production callers.
+The old workflow tables and code were deleted after export, ownership
+verification, and replay rehearsal (`migrations/002_drop_legacy_workflow_engine.sql`).
+Production namespace provisioning, dual-run metrics, and caller cutover
+remain operator actions (wave2 action 6); there is no production
+environment yet.
 
 No long-term dual workflow engine is permitted.
 
@@ -367,10 +357,13 @@ OPA authorization currently covers the connector capability boundary;
 per-connector action policies and production secret-manager/network integration
 remain required before Phase 8 can be considered complete.
 
-## Phase 9: delete deployment and dependency dead weight — **OPEN**
+## Phase 9: delete deployment and dependency dead weight — **SUBSTANTIALLY COMPLETE**
 
-Update `docker-compose*.yml` and `pyproject.toml` to remove dependencies and
-services that exist only for retired paths:
+Wave 3 closed dependency pruning (#134), container hardening (#135), the
+SQLite/in-memory adapters (#73), and the old workflow persistence deps
+(Wave 3-E). A final sweep of unused policy, masking, or audit modules
+remains open. Update `docker-compose*.yml` and `pyproject.toml` to remove
+any remaining dependencies and services that exist only for retired paths:
 
 - Retired identity runtime packages and settings.
 - Deprecated inline policy dependencies.
@@ -439,20 +432,18 @@ CI must fail if any deleted or deprecated path is imported by production code.
 
 ### Release 3: database isolation
 
-- Keep the completed `workflow_reports` and workflow-reliability RLS changes.
-- Any approval rows introduced into PostgreSQL must have tenant ownership and
-  forced RLS; remove the workflow reliability tables during the Temporal
-  cutover only after historical ownership is verified.
+- Keep the completed `workflow_reports` RLS changes; workflow reliability
+  tables were removed during the Temporal cutover (migration 002).
 - Add server-owned tenant/database resolver.
 - Enforce dedicated read-only roles.
 - Consolidate the governed query pipeline.
 
 ### Release 4: workflow and audit replacement
 
-- Migrate workflow execution to Temporal.
+- Migrate workflow execution to Temporal. (Done in local staging.)
 - Complete audit coverage and hash chaining.
 - Move high-value audit events to immutable storage.
-- Delete custom lease/checkpoint/recovery code and tables.
+- Delete custom lease/checkpoint/recovery code and tables. (Done, Wave 3-E.)
 
 ### Release 5: governance and operational hardening
 

@@ -17,7 +17,7 @@ foundations include:
 - tenant-scoped task and plan state transitions;
 - explicit tenant-scoped approval requests with separation of duties and expiry;
 - append-only governance events with idempotent, tenant-scoped ledger reads;
-- a model-independent governed read orchestrator with leases, checkpoints,
+- a Temporal-backed governed read workflow with bounded retries, timeouts,
   cancellation, and evidence-backed results.
 - a transport-neutral goal/report control boundary and first React/Vite
   goal-oriented experience;
@@ -25,8 +25,8 @@ foundations include:
   transaction-level read-only execution and statement timeouts.
 - bounded, tenant-scoped context assembly from policy-filtered catalog facts
   and authorized memory records.
-- formal task, approval, and governance repository protocols with in-memory
-  reference adapters.
+- formal task, approval, and governance repository protocols with
+  PostgreSQL-backed adapters.
 
 The architecture and implementation boundaries are documented in
 [`docs/ai-native-platform-index.md`](docs/ai-native-platform-index.md).
@@ -39,7 +39,7 @@ Python 3.12+ is required. Install the runtime dependency and run the focused
 test suites with:
 
 ```bash
-python3 -m pip install "sqlglot>=26,<27" pytest
+python3 -m pip install . pytest
 python3 -m pytest -q
 ```
 

@@ -1,8 +1,10 @@
 # Existing Architecture Assessment
 
 **Status:** Living assessment
-**Last reviewed:** 2026-11-25
-**Baseline:** `c1345bab06b7c89062b6484e262dc5df1557dd79`
+**Last reviewed:** 2026-12-18
+**Baseline:** external reference repository
+`secure-db-access-gateway` (commit `c1345bab06b7c89062b6484e262dc5df1557dd79`,
+not part of this repository's history)
 
 ## Executive assessment
 
@@ -19,12 +21,16 @@ around it.
 
 ## Current system
 
+The table below describes the external baseline repository
+(`secure-db-access-gateway`) that this repository was derived from; rows that
+differ in this repository are noted.
+
 | Area | Current implementation | Assessment |
 |---|---|---|
 | Experience | React 19/Vite/TypeScript workspace, schema browser, SQL editor, results | Useful foundation, but SQL is the primary interaction model |
 | Authentication | OIDC authorization-code flow, Authlib, HttpOnly opaque sessions, Redis | Preserve as the human identity boundary; operate the provider separately |
-| BFF | FastAPI auth service forwards authenticated GraphQL calls | Evolve into the public control/API boundary |
-| Query API | FastAPI, Strawberry GraphQL, SQLAlchemy, async database access | Extract deterministic capabilities from the transport layer |
+| BFF | FastAPI auth service forwards authenticated GraphQL calls (baseline only; this repository exposes a REST control API instead) | Evolve into the public control/API boundary |
+| Query API | FastAPI, Strawberry GraphQL, SQLAlchemy, async database access (baseline only; this repository uses a transport-independent execution kernel) | Extract deterministic capabilities from the transport layer |
 | Authorization | OPA-only production evaluator with deny-by-default Rego | Expand from SQL decisions to all capabilities |
 | Tenant routing | Opaque logical database IDs resolved server-side | Preserve as a hard isolation boundary |
 | SQL safety | `sqlparse`, `sqlglot`, forbidden constructs, AST analysis | Preserve and place inside a typed query compiler |
@@ -85,15 +91,14 @@ around it.
 ## Current limitations
 
 - AI output is still SQL text instead of a typed, inspectable plan.
-- The repository still has a custom durable workflow state machine; replacing
-  its reliability concerns with Temporal remains open.
+- Workflow execution now runs on Temporal in local staging
+  (`docs/temporal-migration-design.md`); production cutover evidence remains
+  open.
 - There is no distinct agent identity or delegated capability token.
 - There is no registry describing tools, risk, budgets, or approvals.
 - There is no human approval or just-in-time access workflow.
 - Schema retrieval is not yet a full policy-aware semantic catalog.
 - Audit records focus on requests and executions, not complete task provenance.
-- Autonomous retries, checkpointing, cancellation, recovery, and replay are
-  not first-class.
 - The production roadmap still identifies agent identity/MCP, JIT approval,
   enterprise identity, AI evaluations, audit UI/export, dashboards, capacity
   validation, and formal security sign-off as open product or operational work.

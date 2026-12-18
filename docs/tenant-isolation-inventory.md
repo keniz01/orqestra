@@ -1,8 +1,8 @@
 # Tenant Isolation Inventory
 
-**Status:** Wave 1 baseline
-**As of:** 2026-12-05
-**Migration:** `migrations/001_control_plane.sql`
+**Status:** Living inventory
+**As of:** 2026-12-18
+**Migration:** `migrations/001_control_plane.sql`, `migrations/002_drop_legacy_workflow_engine.sql`
 
 This inventory records the repository-owned PostgreSQL tables that carry
 tenant-sensitive state. `app.org_id` is transaction-local and must come from a
@@ -38,12 +38,11 @@ bypass row-level security.
   `scripts/provision-postgres-roles.sql`; application startup does not create
   or alter roles.
 
-## Remaining Wave 1 work
+## Remaining work
 
-1. Verify the inventory against every production query and retained table.
-2. Provision and test dedicated read-only roles for tenant databases.
-3. Complete migration rehearsal with representative legacy data and a
-   referential-integrity report.
-4. Consolidate the query boundary after the role and resolver contracts are
-   verified.
-5. Workflow reliability tables removed at Temporal cutover (migration 002); `temporal_step_results` carries the same forced-RLS tenant policy.
+1. Operator action: apply `scripts/provision-postgres-roles.sql` per tenant
+   database and run role smoke tests (wave2 action 3).
+2. Verify the inventory against every production query and retained table as
+   new tables land.
+3. Workflow reliability tables were removed at Temporal cutover (migration
+   002); `temporal_step_results` carries the same forced-RLS tenant policy.

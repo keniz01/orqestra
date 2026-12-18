@@ -26,7 +26,7 @@ Initial alert thresholds for deployment dashboards are:
 | Denied capabilities | Any sustained increase over 1 minute |
 | p95 request latency | More than 2 seconds for 5 minutes |
 | Readiness failures | 3 consecutive probes |
-| Lease expiry | Any unexpected expiry |
+| Workflow step failures | Any step exhausting its retry budget |
 | Control-plane database errors | Any error rate above 0 |
 
 Thresholds are starting operational defaults and should be tuned from staging

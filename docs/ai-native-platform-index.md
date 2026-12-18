@@ -2,8 +2,10 @@
 
 **Status:** Approved for implementation
 **Decision gate:** Phase 5 product implementation
-**Last reviewed:** 2026-11-27
-**Baseline:** `c1345bab06b7c89062b6484e262dc5df1557dd79`
+**Last reviewed:** 2026-12-18
+**Baseline:** external reference repository `secure-db-access-gateway`
+(commit `c1345bab06b7c89062b6484e262dc5df1557dd79`, not part of this
+repository's history)
 
 This document set describes an AI-native data platform derived from the proven
 security and governance capabilities in this repository. The initial

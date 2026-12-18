@@ -12,7 +12,7 @@ actions, not completed claims.
 
 ## Implemented repository contracts
 
-- **Export preflight** (`packages/workflow_reliability/workflow_reliability/export.py`):
+- **Export preflight** (`packages/temporal_workflows/temporal_workflows/export.py`):
   deterministic manifest with per-table row counts and SHA-256 checksums over
   `workflow_leases`, `workflow_idempotency`, `workflow_cancellations`, and
   `workflow_checkpoints`; rows without explicit `org_id` ownership and
@@ -36,8 +36,11 @@ actions, not completed claims.
   persistence/backup (wave2-operations action 6).
 - Dual-run/shadow metrics during the bounded migration window, then caller
   cutover and historical-state verification.
-- Removal of legacy tables and custom reliability code only after that
-  evidence exists (workstream G).
+
+Legacy table and custom-code removal already happened locally
+(`migrations/002_drop_legacy_workflow_engine.sql`); what remains is the same
+evidence for a production cutover, which does not yet exist because there is
+no production environment.
 
 ## Ownership split
 

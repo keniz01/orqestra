@@ -52,7 +52,6 @@ policy, tenant resolution, masking, limits, or audit.
 
 ```text
 python3 -m pytest -q
-11 passed
 ```
 
 Legacy synchronous executors remain supported for compatibility. Production

@@ -1,7 +1,7 @@
 # Security Hardening Wave 3 — Status Report
 
 **As of:** 2026-12-12
-**Baseline program:** `docs/security-hardening-wave3-handoff.md`
+**Baseline program:** `docs/archive/security-hardening-wave3-handoff.md`
 **Scope note:** there is no production environment for this repository.
 "Complete" below means *repository-complete and verified in local staging*
 (Compose harnesses with generated credentials). Production provisioning and
@@ -25,7 +25,7 @@ checklist verbatim.
 ## Wave 2 production items (unchanged, deferred)
 
 Wave 2 remains repository-complete with production evidence operator-owned
-(`docs/security-hardening-wave2-status.md`). With no production environment,
+(`docs/archive/security-hardening-wave2-status.md`). With no production environment,
 actions 1–7 in `docs/security-hardening-wave2-operations.md` are future
 provisioning work, not blockers for staging completion. The deferred
 hardening item (type checking + ZAP) was closed by Wave 3-C/G.

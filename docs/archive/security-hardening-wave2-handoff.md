@@ -1,6 +1,6 @@
 # Security Hardening Wave 2 Handoff
 
-**Status:** Repository workstreams complete; production cutover evidence operator-owned (see `docs/security-hardening-wave2-status.md`)
+**Status:** Repository workstreams complete; production cutover evidence operator-owned (see `docs/archive/security-hardening-wave2-status.md`)
 **As of:** 2026-12-05
 **Repository:** `keniz01/orqestra`
 **Baseline:** `main` at `d17baf7`

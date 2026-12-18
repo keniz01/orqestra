@@ -1,7 +1,7 @@
 # Security Hardening Wave 2 — Status Report
 
 **As of:** 2026-12-11
-**Baseline program:** `docs/security-hardening-wave2-handoff.md`
+**Baseline program:** `docs/archive/security-hardening-wave2-handoff.md`
 
 Wave 2 moved the remaining security boundaries from contracts into
 production-capable integrations. Every repository-side exit criterion is
@@ -46,7 +46,7 @@ Wave 2 is not production-complete until the operator records evidence for:
 
 ## Validation
 
-The delivery checklist in `docs/security-hardening-wave2-handoff.md` is green
+The delivery checklist in `docs/archive/security-hardening-wave2-handoff.md` is green
 on `main`: full pytest suite, Ruff F gate, `pip-audit`, Compose validators,
 security baseline (now genuinely executed), OPA tests, and live PostgreSQL
 acceptance.

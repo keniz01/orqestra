@@ -8,7 +8,7 @@
 ## Wave 2 baseline
 
 Wave 2 is merged and CI-verified through PRs #118–#132
-(`docs/security-hardening-wave2-status.md` has the per-workstream evidence
+(`docs/archive/security-hardening-wave2-status.md` has the per-workstream evidence
 map). It delivered:
 
 - forced-RLS tenant isolation acceptance for every retained table, deployment

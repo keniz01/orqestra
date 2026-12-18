@@ -35,12 +35,20 @@ Create these local, untracked files with staging-only values:
 
 ```text
 secrets/postgres_password.txt
+secrets/redis_password.txt
 secrets/oidc_issuer.txt
 secrets/oidc_client_id.txt
 secrets/oidc_client_secret.txt
 secrets/tenant_databases.json
 secrets/control_database_dsn.txt
+secrets/model_api_key.txt
+secrets/embedding_api_key.txt
 ```
+
+`.env.example` maps each of these through a `*_FILE` variable; Compose
+renders fail closed (`:?`) when any mapped file is missing, so create all
+nine before the first `up`. The API key files may contain only a placeholder
+when the corresponding local provider does not need a real key.
 
 The local Compose PostgreSQL service is addressed as `postgres` by containers,
 so the control DSN normally uses
@@ -106,8 +114,8 @@ production, and do not commit `.local/` or other generated secret files.
 
 The deployment script checks Docker Desktop and Compose v2, validates required
 secret files through Compose rendering, builds local application images, starts
-the three services, waits for health checks, and probes both application and
-web endpoints:
+the default services (`postgres`, `redis`, `control`, `web`, `opa`), waits for
+health checks, and probes both application and web endpoints:
 
 ```bash
 cd ~/orqestra
@@ -203,8 +211,58 @@ prerequisite is absent; there is no permissive fallback:
 | Model planning | `ORQESTRA_MODEL_PROVIDER` defaults to the deterministic reference planner; electing `http` additionally requires `ORQESTRA_MODEL_ENDPOINT` | Startup raises on a non-allowlisted provider; every plan is policy-validated before execution in both modes |
 
 Secret values are read through `<NAME>_FILE` first and plain environment
-second (`control_api.settings`), so approved secret-file injectionations
+second (`control_api.settings`), so approved secret-file injections
 cannot be silently overridden by environment copies.
+
+## Temporal workflow backend
+
+Workflow execution runs on Temporal by default
+(`ORQESTRA_WORKFLOW_BACKEND=temporal`; the alternative is `shadow` for
+dual-run comparison). The default Compose stack defines a `temporal-worker`
+profile service, but workflows only progress when both the worker and a
+Temporal server are running:
+
+```bash
+# one-time: password file for the local Temporal Postgres
+export TEMPORAL_DB_PASSWORD_FILE="$PWD/.secrets/temporal-db-password"
+export TEMPORAL_DB_PASSWORD="$(cat "$TEMPORAL_DB_PASSWORD_FILE")"
+
+# Temporal server + UI (loopback port 7233, namespace "default")
+docker compose -f docker-compose.wave2-temporal.yml up -d --wait
+
+# control stack with the worker profile enabled
+docker compose --profile temporal-worker up -d --wait
+```
+
+Point `ORQESTRA_TEMPORAL_ADDRESS`, `ORQESTRA_TEMPORAL_NAMESPACE`, and
+`ORQESTRA_TEMPORAL_TASK_QUEUE` at that server (defaults in `.env.example`
+already match). Without the worker, reads are accepted but their workflows
+never advance — a healthy `control` alone is not a working staging stack.
+See `docs/temporal-migration-design.md` for the ownership split and
+`docs/security-hardening-wave2-operations.md` for the Temporal harness notes.
+
+## Embedding worker
+
+Catalog and memory embeddings are written by the durable
+`embedding-worker` Compose profile
+(`packages/memory_service/memory_service/embedding_worker.py`). It supports
+tenant-scoped claiming, crash recovery, bounded retries, vector validation,
+durable state transitions, and audit events. Enable it with:
+
+- `ORQESTRA_EMBEDDING_PROVIDER=ollama` (or `openai` for a remote provider)
+- `ORQESTRA_EMBEDDING_MODEL=qwen3-embedding:4b`
+- `ORQESTRA_EMBEDDING_ENDPOINT=http://localhost:11434/v1/embeddings`
+- `ORQESTRA_EMBEDDING_ORG_IDS=<comma-separated server-owned organization IDs>`
+- the Ollama model pulled locally: `ollama pull qwen3-embedding:4b`
+
+```bash
+docker compose --profile embedding-worker up -d --wait
+```
+
+With `ORQESTRA_EMBEDDING_PROVIDER=none`, writes remain durable and enqueue
+jobs but no embedding request is made. Keep provider keys server-side through
+the Docker secret mechanism; never expose them to browser or planning
+clients.
 
 ## Rotation, rollback, and incident response
 
@@ -212,7 +270,7 @@ cannot be silently overridden by environment copies.
   (or the local emulator) under the binding's `connectors/<org>/<database>`
   reference; the runtime role reads are audited by the secret manager.
   Rotation needs no redeploy. Record rotation evidence per
-  `security-hardening-wave2-operations.md` operator action 2.
+  `docs/security-hardening-wave2-operations.md` operator action 2.
 - **Session/identity rotation:** OIDC signing-key rotation is owned by the
   issuer; existing opaque sessions remain valid until TTL or explicit
   revocation. Revoke sessions server-side (Redis) when credentials are
@@ -263,8 +321,9 @@ deployment.
   registry, immutable tag, and per-image digests. Missing or mismatched digest
   variables fail closed before any container starts. Local build mode does not
   require GHCR.
-- **Resource pressure:** stop unneeded Docker workloads, keep only the three
-  staging services running, and retain the PostgreSQL named volume. Do not
+- **Resource pressure:** stop unneeded Docker workloads, keep only the
+  staging services you are actively using, and retain the PostgreSQL named
+  volume. Do not
   reduce health checks or authentication to make the stack appear healthy.
 
 Back up the staging PostgreSQL volume or database independently before

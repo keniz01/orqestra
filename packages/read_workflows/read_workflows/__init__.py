@@ -14,7 +14,13 @@ from .contracts import (
     WorkflowCritique,
     WorkflowResultState,
 )
-from .context import ContextAssembler, ContextPolicy, ContextScopeError, GovernedContext
+from .context import (
+    ContextAssembler,
+    ContextPolicy,
+    ContextScopeError,
+    GovernedContext,
+    estimate_tokens,
+)
 from .protocol import (
     CapabilityResultProvider,
     ContextAwareReadWorkflowPlanner,
@@ -56,6 +62,7 @@ __all__ = [
     "ContextScopeError",
     "DeterministicReadWorkflowPlanner",
     "deserialize_governed_capability_result",
+    "estimate_tokens",
     "AllowlistedPlanProvider",
     "HttpTypedPlanGenerator",
     "Evidence",

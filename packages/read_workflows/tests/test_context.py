@@ -16,6 +16,7 @@ from read_workflows import (
     ContextAssembler,
     ContextPolicy,
     ContextScopeError,
+    estimate_tokens,
 )
 from semantic_catalog import (
     CatalogPolicy,
@@ -177,3 +178,43 @@ def test_fake_catalog_reads_only_the_principal_tenant():
     context = ContextAssembler(catalog, _FakeMemoryStore()).assemble(principal())
 
     assert [item.source_id for item in context.catalog] == ["orders"]
+
+
+def test_estimate_tokens_is_conservative_and_rejects_non_strings():
+    assert estimate_tokens("") == 0
+    assert estimate_tokens("abcd") == 1
+    assert estimate_tokens("abcde") == 2
+    with pytest.raises(ValueError):
+        estimate_tokens(3)  # type: ignore[arg-type]
+
+
+def test_context_policy_rejects_nonpositive_token_budget():
+    with pytest.raises(ValueError, match="max_context_tokens"):
+        ContextPolicy(max_context_tokens=0)
+
+
+def test_assembler_trims_context_to_the_token_budget():
+    catalog = _FakeCatalog(
+        (
+            source("org-1", "a" * 400, Classification.PUBLIC),
+            source("org-1", "b" * 400, Classification.PUBLIC),
+        )
+    )
+
+    context = ContextAssembler(catalog, _FakeMemoryStore()).assemble(
+        principal(), ContextPolicy(max_context_tokens=500)
+    )
+
+    assert [item.source_id for item in context.catalog] == ["a" * 400]
+    assert context.token_estimate <= 500
+
+
+def test_assembler_default_budget_keeps_small_context():
+    catalog = _FakeCatalog((source("org-1", "orders", Classification.PUBLIC),))
+    store = _FakeMemoryStore()
+    stored = store.write(principal(), memory())
+
+    context = ContextAssembler(catalog, store).assemble(principal())
+
+    assert [item.source_id for item in context.catalog] == ["orders"]
+    assert context.memories == (stored,)

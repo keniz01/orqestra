@@ -2,12 +2,47 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Protocol
+from collections.abc import Mapping
+from dataclasses import dataclass, fields, is_dataclass
+from enum import Enum
+from typing import Any, Protocol
 
 from execution_kernel import Principal
 from memory_service import MemoryClassification, MemoryRecord
 from semantic_catalog import CatalogPolicy, DataSourceMetadata
+
+CHARS_PER_TOKEN = 4
+
+
+def estimate_tokens(text: str) -> int:
+    """Conservative token estimate for model-bound text.
+
+    shortcut: 4 characters per token, upgrade when a provider tokenizer is
+    available.
+    """
+    if not isinstance(text, str):
+        raise ValueError("text must be a string")
+    return (len(text) + CHARS_PER_TOKEN - 1) // CHARS_PER_TOKEN
+
+
+def _value_token_estimate(value: Any) -> int:
+    """Upper-bound token estimate over the textual content of a value."""
+    if isinstance(value, str):
+        return estimate_tokens(value)
+    if isinstance(value, Enum):
+        return estimate_tokens(value.name)
+    if is_dataclass(value) and not isinstance(value, type):
+        return sum(
+            _value_token_estimate(getattr(value, field.name)) for field in fields(value)
+        )
+    if isinstance(value, Mapping):
+        return sum(
+            _value_token_estimate(key) + _value_token_estimate(nested)
+            for key, nested in value.items()
+        )
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return sum(_value_token_estimate(nested) for nested in value)
+    return 0
 
 
 class ContextScopeError(PermissionError):
@@ -42,6 +77,7 @@ class ContextPolicy:
     catalog_limit: int = 10
     memory_limit: int = 10
     total_limit: int = 20
+    max_context_tokens: int = 8_192
 
     def __post_init__(self) -> None:
         if not isinstance(self.catalog, CatalogPolicy):
@@ -56,6 +92,8 @@ class ContextPolicy:
             raise ValueError("memory_limit must be positive")
         if self.total_limit < 1:
             raise ValueError("total_limit must be positive")
+        if self.max_context_tokens < 1:
+            raise ValueError("max_context_tokens must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +117,11 @@ class GovernedContext:
     @property
     def size(self) -> int:
         return len(self.catalog) + len(self.memories)
+
+    @property
+    def token_estimate(self) -> int:
+        """Upper-bound token estimate over the context's textual content."""
+        return _value_token_estimate(self)
 
 
 _MEMORY_CLASSIFICATION_RANK = {
@@ -110,6 +153,16 @@ class ContextAssembler:
         if any(source.tenant_id != principal.org_id for source in catalog):
             raise ContextScopeError("catalog context crossed the tenant boundary")
         catalog = tuple(catalog[: min(active_policy.catalog_limit, active_policy.total_limit)])
+        token_budget = active_policy.max_context_tokens
+        used_tokens = 0
+        kept_catalog: list[DataSourceMetadata] = []
+        for source in catalog:
+            cost = _value_token_estimate(source)
+            if used_tokens + cost > token_budget:
+                break
+            kept_catalog.append(source)
+            used_tokens += cost
+        catalog = tuple(kept_catalog)
         remaining = max(active_policy.total_limit - len(catalog), 0)
         memories = (
             self._memory.retrieve(
@@ -122,14 +175,20 @@ class ContextAssembler:
         )
         if any(memory.org_id != principal.org_id for memory in memories):
             raise ContextScopeError("memory context crossed the tenant boundary")
-        memories = tuple(
-            memory
-            for memory in memories
-            if _MEMORY_CLASSIFICATION_RANK[memory.classification]
-            <= _MEMORY_CLASSIFICATION_RANK[active_policy.max_memory_classification]
-        )
+        kept_memories: list[MemoryRecord] = []
+        for memory in memories:
+            if (
+                _MEMORY_CLASSIFICATION_RANK[memory.classification]
+                > _MEMORY_CLASSIFICATION_RANK[active_policy.max_memory_classification]
+            ):
+                continue
+            cost = _value_token_estimate(memory)
+            if used_tokens + cost > token_budget:
+                break
+            kept_memories.append(memory)
+            used_tokens += cost
         return GovernedContext(
             tenant_id=principal.org_id,
             catalog=catalog,
-            memories=memories,
+            memories=tuple(kept_memories),
         )

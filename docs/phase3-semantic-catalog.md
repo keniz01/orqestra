@@ -1,5 +1,8 @@
 # Phase 3: Semantic Catalog Foundation
 
+**Status:** Repository slice complete
+**As of:** 2026-12-18
+
 The semantic catalog is a tenant-scoped metadata boundary, not a connector or
 retrieval implementation. Its typed contracts describe data sources, tables,
 columns, classification, freshness expectations, and provenance.

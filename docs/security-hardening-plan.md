@@ -1,5 +1,8 @@
 # Orqestra Security Hardening and Dead-Code Removal Plan
 
+**Status:** Plan of record
+**As of:** 2026-12-18
+
 ## Mission
 
 Orqestra is a security and governance gateway first. Orchestration, AI,

@@ -28,7 +28,8 @@ foundations include:
 - formal task, approval, and governance repository protocols with
   PostgreSQL-backed adapters.
 
-The architecture and implementation boundaries are documented in
+The full documentation index, including architecture and implementation
+boundaries, is
 [`docs/ai-native-platform-index.md`](docs/ai-native-platform-index.md).
 Persistence boundaries are documented in
 [`docs/durable-control-plane-repositories.md`](docs/durable-control-plane-repositories.md).

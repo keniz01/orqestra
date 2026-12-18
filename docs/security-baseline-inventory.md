@@ -1,5 +1,8 @@
 # Security Baseline Runtime Inventory
 
+**Status:** Living inventory
+**As of:** 2026-12-18
+
 This inventory records the current production boundaries and the references
 that Phase 0 must track before replacement work removes legacy paths.
 

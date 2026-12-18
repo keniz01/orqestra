@@ -1,5 +1,8 @@
 # Durable control-plane repository contracts
 
+**Status:** Living reference
+**As of:** 2026-12-18
+
 The control plane exposes repository protocols at each persistence boundary:
 
 - `task_runtime.TaskRepository` stores tenant-owned tasks and requires

@@ -1,5 +1,8 @@
 # Security Exception Register
 
+**Status:** Living register
+**As of:** 2026-12-18
+
 This register records temporary exceptions to the security hardening baseline.
 Each exception has an owner, an expiry, and a removal issue; an exception is
 not permission to extend the legacy design indefinitely.

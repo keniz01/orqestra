@@ -1,5 +1,8 @@
 # Phase 4 read workflow contracts
 
+**Status:** Repository slice complete
+**As of:** 2026-12-18
+
 Read workflows are bounded, model-independent intent contracts. A planner
 produces a goal and typed capability steps; it does not receive credentials or
 executable SQL. A runner consumes only results injected by an already-governed

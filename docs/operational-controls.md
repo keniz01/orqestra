@@ -1,5 +1,8 @@
 # Operational controls
 
+**Status:** Living reference
+**As of:** 2026-12-18
+
 The control service applies bounded request handling before authentication and
 workflow execution:
 

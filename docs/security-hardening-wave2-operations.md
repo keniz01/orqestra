@@ -1,5 +1,8 @@
 # Wave 2 external systems and acceptance
 
+**Status:** Living operator checklist
+**As of:** 2026-12-18
+
 This document records the operator-owned prerequisites for Wave 2. Repository
 code and Compose definitions can be prepared here, but production evidence
 requires access to the named external systems.

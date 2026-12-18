@@ -1,5 +1,8 @@
 # Local staging deployment
 
+**Status:** Living runbook
+**As of:** 2026-12-18
+
 Staging runs on the Apple Silicon MacBook itself. Docker Desktop supplies the
 Linux container runtime; no VPS, remote Linux host, SSH deployment, or
 Kubernetes cluster is required. The checkout is `~/orqestra`, the host

@@ -52,4 +52,5 @@ testpaths = [
     "tests/integration",
     "packages/governed_orchestrator/tests",
     "packages/temporal_workflows/tests",
+    "evals/read-workflows",
 ]

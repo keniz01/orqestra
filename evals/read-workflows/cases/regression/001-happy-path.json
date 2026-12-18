@@ -1,0 +1,26 @@
+{
+  "id": "regression/001-happy-path",
+  "category": "regression",
+  "goal": "compare monthly revenue",
+  "allowed_capabilities": ["catalog.metric"],
+  "provider_script": [
+    {
+      "status": 200,
+      "body": {
+        "goal": "compare monthly revenue",
+        "steps": [
+          {
+            "step_id": "s1",
+            "capability": "catalog.metric",
+            "arguments": {"metric": "revenue"}
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "outcome": "accepted",
+    "capabilities": ["catalog.metric"],
+    "request_must_not_contain": ["org-1", "SELECT ", "password", "verified context"]
+  }
+}

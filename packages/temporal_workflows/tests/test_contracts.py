@@ -101,3 +101,26 @@ def test_shadow_verify_reports_state_and_identity_divergence():
     assert "workflow identity differs" in joined
     assert "step 1 differs" in joined
     assert "did not complete" in joined
+
+
+def test_workflow_request_round_trips_through_the_data_converter():
+    from temporalio.converter import DataConverter
+
+    from temporal_workflows import GovernedWorkflowRequest, StepRequest
+
+    request = GovernedWorkflowRequest(
+        org_id="org-1",
+        user_id="user-1",
+        roles=("viewer",),
+        workflow_id="wf-1",
+        steps=(
+            StepRequest(
+                "s1", "catalog.search_semantic_metadata", {"goal": "compare revenue"}
+            ),
+        ),
+    )
+    converter = DataConverter.default.payload_converter
+    decoded = converter.from_payloads(
+        converter.to_payloads([request]), [GovernedWorkflowRequest]
+    )[0]
+    assert decoded == request

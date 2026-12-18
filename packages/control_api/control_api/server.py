@@ -69,9 +69,11 @@ class _ServerOwnedQueryBuilder:
 
     def build(self, principal: Principal, step) -> KernelReadRequest:
         del principal
+        # Staging probe: OPA binds decisions to concrete tables, so the
+        # placeholder read references a real tenant-scoped control table.
         return KernelReadRequest(
             database_id=self._database_id,
-            plan=QueryPlan("SELECT 1 AS governed_read"),
+            plan=QueryPlan("SELECT 1 AS governed_read FROM control_tasks LIMIT 1"),
         )
 
 

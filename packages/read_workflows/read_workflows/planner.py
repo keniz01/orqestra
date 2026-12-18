@@ -21,6 +21,7 @@ from .contracts import (
     ReadWorkflowPlan,
     WorkflowBudget,
 )
+from .guardrail import PromptGuardrail
 
 MAX_GOAL_LENGTH = 4_096
 MAX_PROVIDER_RESPONSE_BYTES = 1_000_000
@@ -144,6 +145,7 @@ class HttpTypedPlanGenerator:
         transport: HttpTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        guardrail: PromptGuardrail | None = None,
     ) -> None:
         parsed_endpoint = urlsplit(endpoint)
         if (
@@ -181,6 +183,7 @@ class HttpTypedPlanGenerator:
         self._transport = transport or _FunctionHttpTransport(_urlopen_transport)
         self._sleep = sleep
         self._monotonic = monotonic
+        self._guardrail = guardrail if guardrail is not None else PromptGuardrail()
         self._lock = Lock()
         self._consecutive_failures = 0
         self._opened_at: float | None = None
@@ -207,6 +210,7 @@ class HttpTypedPlanGenerator:
             },
             "context": _provider_context(context),
         }
+        self._guardrail.inspect(payload)
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         if self._api_key is not None:
@@ -222,6 +226,7 @@ class HttpTypedPlanGenerator:
                 requested_goal=goal.strip(),
                 max_steps=self._max_steps,
                 max_evidence=self._max_evidence,
+                guardrail=self._guardrail,
             )
         except ModelProviderError:
             self._record_failure()
@@ -345,7 +350,9 @@ def _parse_provider_plan(
     requested_goal: str,
     max_steps: int,
     max_evidence: int,
+    guardrail: PromptGuardrail | None = None,
 ) -> ReadWorkflowPlan:
+    active_guardrail = guardrail if guardrail is not None else PromptGuardrail()
     decoded = json.loads(response_body)
     if isinstance(decoded, Mapping) and "plan" in decoded:
         decoded = decoded["plan"]
@@ -366,6 +373,7 @@ def _parse_provider_plan(
             raise ModelProviderResponseError("Model provider plan step is invalid.")
         if set(raw_step) - {"step_id", "capability", "arguments"}:
             raise ModelProviderResponseError("Model provider step has unknown fields.")
+        active_guardrail.inspect(raw_step)
         arguments = raw_step.get("arguments", {})
         if not isinstance(arguments, Mapping):
             raise ModelProviderResponseError("Model provider step arguments are invalid.")

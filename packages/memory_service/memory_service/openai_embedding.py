@@ -8,6 +8,8 @@ import urllib.error
 import urllib.request
 from collections.abc import Sequence
 
+from execution_kernel import PromptGuardrail
+
 
 class OpenAICompatibleEmbeddingProvider:
     """Call an OpenAI-compatible embeddings endpoint."""
@@ -20,6 +22,7 @@ class OpenAICompatibleEmbeddingProvider:
         dimensions: int = 1536,
         timeout_seconds: float = 10,
         max_input_chars: int = 12000,
+        guardrail: PromptGuardrail | None = None,
     ) -> None:
         if api_key is not None and not api_key.strip():
             raise ValueError("api_key must be non-empty when provided")
@@ -39,12 +42,14 @@ class OpenAICompatibleEmbeddingProvider:
         self.dimensions = dimensions
         self._timeout_seconds = timeout_seconds
         self._max_input_chars = max_input_chars
+        self._guardrail = guardrail if guardrail is not None else PromptGuardrail()
 
     def embed(self, text: str) -> Sequence[float]:
         if not text.strip():
             raise ValueError("text must not be empty")
         if len(text) > self._max_input_chars:
             raise ValueError("text exceeds the embedding input limit")
+        self._guardrail.inspect(text)
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"

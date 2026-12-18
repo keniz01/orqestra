@@ -13,7 +13,7 @@ from typing import Any, Protocol
 import psycopg
 from psycopg.rows import dict_row
 
-from execution_kernel import set_tenant_context
+from execution_kernel import PromptGuardrailViolation, set_tenant_context
 from governance import GovernanceEvent
 
 
@@ -102,7 +102,9 @@ class EmbeddingJobWorker:
             )
             self._complete(job, vector)
         except Exception as exc:
-            terminal = int(job["attempts"]) >= self._max_attempts
+            terminal = isinstance(exc, PromptGuardrailViolation) or (
+                int(job["attempts"]) >= self._max_attempts
+            )
             self._fail(job, terminal=terminal, error_code=type(exc).__name__)
             self._emit(
                 job,

@@ -14,6 +14,7 @@ from .contracts import (
     TenantBinding,
 )
 from .capabilities import CapabilityError, CapabilityRegistry, CapabilitySpec
+from .guardrail import PromptGuardrail, PromptGuardrailViolation
 from .engine import (
     ApprovalChecker,
     CancellableQueryExecutor,
@@ -54,6 +55,8 @@ __all__ = [
     "OpaPolicyEvaluator",
     "OpaPolicyService",
     "Principal",
+    "PromptGuardrail",
+    "PromptGuardrailViolation",
     "QueryPlan",
     "QueryResult",
     "QueryExecutor",

@@ -44,6 +44,12 @@ no production environment.
 
 ## Ownership split
 
+`governed_orchestrator` no longer coordinates execution. The custom
+lease/checkpoint state machine was deleted in Wave 3-E; what remains are the
+execution boundary protocol (`GovernedCapabilityExecutor`,
+`GovernedReadOutcome`) and the PostgreSQL business/audit/report stores.
+`control_api.temporal_service` and `temporal_workflows` own the run loop.
+
 Temporal owns:
 
 - workflow execution history and replay;

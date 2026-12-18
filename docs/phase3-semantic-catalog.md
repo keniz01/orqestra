@@ -21,7 +21,10 @@ and tenant-filtered retrieval are exposed through separate contracts. Ingestion
 requires provenance on every source fact and can append a safe
 `catalog.ingested` governance event containing identifiers only. Adapters must
 preserve the same tenant and policy-filtering contract before metadata reaches
-an agent or execution planner.
+an agent or execution planner. Catalog writes additionally require a trusted
+`Principal`: the principal's organization must equal the source organization,
+`app.org_id` is set from the trusted principal (never request data), and
+cross-tenant writes fail before a persistence connection is opened.
 
 The Phase 3 exit proof combines durable ingestion, governance provenance,
 classification-filtered retrieval, and bounded context assembly. The proof

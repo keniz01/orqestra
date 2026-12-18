@@ -275,6 +275,10 @@ clients.
   issuer; existing opaque sessions remain valid until TTL or explicit
   revocation. Revoke sessions server-side (Redis) when credentials are
   suspected compromised — corrupt or revoked tokens fail closed at resolution.
+- **Recovery gate:** before a staging promotion, run
+  `./scripts/test-staging-recovery.sh`. It validates the Compose-backed
+  PostgreSQL restart and backup/restore paths and the repository's focused
+  reliability checks.
 - **Image rollback:** redeploy the previous release's tag **and digests**
   (`ORQESTRA_IMAGE_TAG` + `ORQESTRA_*_DIGEST`); the production overlay refuses
   digest-less deploys. Database schema changes are additive-only in
@@ -329,3 +333,25 @@ deployment.
 Back up the staging PostgreSQL volume or database independently before
 destructive testing. Production credentials, production tenant bindings, and
 production image tags must not be used in this environment.
+
+## Staging completion record
+
+Record this without secret values when a staging deployment is accepted:
+
+```text
+Staging host: macbook-staging
+Checkout: ~/orqestra
+Release tag or local commit:
+Control image digest:
+Web image digest:
+Health probe:
+Readiness probe:
+Tenant isolation:
+Provider connectivity:
+Tenant database connectivity:
+Restart recovery:
+Backup/restore:
+Rollback:
+Operator:
+Date:
+```

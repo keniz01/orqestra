@@ -27,6 +27,16 @@ const suggestedGoals = [
   "Show the strongest drivers of the latest revenue change",
 ];
 
+function csrfToken(): string {
+  for (const item of document.cookie.split("; ")) {
+    const [name, ...rest] = item.split("=");
+    if (name.endsWith("orqestra_csrf")) {
+      return decodeURIComponent(rest.join("="));
+    }
+  }
+  return "";
+}
+
 export default function App() {
   const [goal, setGoal] = useState("");
   const [report, setReport] = useState<WorkflowReport | null>(null);
@@ -64,7 +74,11 @@ export default function App() {
     try {
       const response = await fetch(`${apiBase}/api/workflows`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+          "X-CSRF-Token": csrfToken(),
+        },
         credentials: "include",
         body: JSON.stringify({ goal }),
       });
@@ -197,7 +211,9 @@ export default function App() {
             {Object.entries(report.values).map(([key, value]) => (
               <div key={key}>
                 <dt>{key}</dt>
-                <dd>{String(value)}</dd>
+                <dd>
+                  {typeof value === "string" ? value : JSON.stringify(value)}
+                </dd>
               </div>
             ))}
             <div>

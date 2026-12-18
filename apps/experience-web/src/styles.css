@@ -227,6 +227,14 @@ button:disabled {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
+.evidence-grid > div {
+  min-width: 0;
+}
+
+.evidence-grid ul {
+  overflow-wrap: anywhere;
+}
+
 .evidence-grid h4 {
   margin-bottom: 0.5rem;
 }

@@ -32,6 +32,8 @@ audit, and autonomy decisions are recorded in
 4. [Read workflow contracts](phase4-read-workflows.md)
 5. [Data-governance hardening](phase7-data-governance.md)
 
+Planning: [product requirements for the next session](product-requirements-next-session.md).
+
 Note: `phaseN-*` names for phases 1–4 follow the AI-native roadmap; the
 `phase7` slice belongs to the security-hardening plan's phase numbering (see
 [`security-hardening-plan.md`](security-hardening-plan.md)).

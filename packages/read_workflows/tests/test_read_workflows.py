@@ -284,6 +284,22 @@ def test_http_plan_generator_opens_circuit_after_provider_failures():
         generator.generate(principal, "read revenue", GovernedContext("org-1"))
 
 
+def test_http_plan_generator_rejects_prompts_over_the_token_budget():
+    transport = _Transport([])
+    generator = _http_generator(transport, max_prompt_tokens=10)
+
+    with pytest.raises(ValueError, match="token budget"):
+        generator.generate(
+            Principal(user_id="user-1", org_id="org-1"),
+            "read revenue",
+            GovernedContext("org-1"),
+        )
+    assert transport.requests == []
+
+    with pytest.raises(ValueError, match="max_prompt_tokens"):
+        _http_generator(_Transport([]), max_prompt_tokens=0)
+
+
 class _TypedGenerator:
     def __init__(self, value):
         self.value = value

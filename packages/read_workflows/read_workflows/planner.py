@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from execution_kernel import Principal
 
-from .context import GovernedContext
+from .context import GovernedContext, estimate_tokens
 from .contracts import (
     PlanProvenance,
     ReadPlanStep,
@@ -146,6 +146,7 @@ class HttpTypedPlanGenerator:
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         guardrail: PromptGuardrail | None = None,
+        max_prompt_tokens: int = 8_192,
     ) -> None:
         parsed_endpoint = urlsplit(endpoint)
         if (
@@ -169,6 +170,8 @@ class HttpTypedPlanGenerator:
             raise ValueError("circuit_recovery_seconds must be positive")
         if max_steps < 1 or max_evidence < 1:
             raise ValueError("plan budgets must be positive")
+        if max_prompt_tokens < 1:
+            raise ValueError("max_prompt_tokens must be positive")
         self._endpoint = endpoint
         self._model = model.strip()
         self._allowed_capabilities = frozenset(allowed_capabilities)
@@ -184,6 +187,7 @@ class HttpTypedPlanGenerator:
         self._sleep = sleep
         self._monotonic = monotonic
         self._guardrail = guardrail if guardrail is not None else PromptGuardrail()
+        self._max_prompt_tokens = max_prompt_tokens
         self._lock = Lock()
         self._consecutive_failures = 0
         self._opened_at: float | None = None
@@ -211,7 +215,10 @@ class HttpTypedPlanGenerator:
             "context": _provider_context(context),
         }
         self._guardrail.inspect(payload)
-        body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+        serialized = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+        if estimate_tokens(serialized) > self._max_prompt_tokens:
+            raise ValueError("planning request exceeds the token budget")
+        body = serialized.encode()
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         if self._api_key is not None:
             headers["Authorization"] = f"Bearer {self._api_key}"

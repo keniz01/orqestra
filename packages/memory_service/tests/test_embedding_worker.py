@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from governance import GovernanceEvent
+from execution_kernel import PromptGuardrailViolation
 from memory_service.embedding_worker import EmbeddingJobWorker
 
 
@@ -286,6 +287,20 @@ def test_worker_marks_terminal_failure_without_recording_provider_details():
     assert ("org-1", "memory-1") in state["memory_failed"]
     assert events[-1].event_type == "embedding.job.failed"
     assert "secret" not in str(events[-1].payload)
+
+
+def test_worker_treats_guardrail_violation_as_terminal_on_first_attempt():
+    state = _state(_job())
+    events: list[GovernanceEvent] = []
+    provider = _Provider(PromptGuardrailViolation("denied"))
+    worker, connection = _worker(state, provider, events, max_attempts=3)
+
+    with connection:
+        assert worker.process_once("org-1") is True
+
+    assert state["jobs"][0]["status"] == "failed"
+    assert events[-1].event_type == "embedding.job.failed"
+    assert events[-1].payload["error_code"] == "PromptGuardrailViolation"
 
 
 def test_worker_reclaims_stale_processing_job():

@@ -29,8 +29,10 @@ services:
       POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD outside version control}
       POSTGRES_SEEDS: temporal-postgres
       DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
-      # Use the service hostname for internal CLI/bootstrap calls. Binding to
-      # 0.0.0.0 makes the bundled CLI dial an unroutable address.
+      # The container sits on two networks; without BIND_ON_IP the frontend
+      # binds only the first resolved interface and is unreachable from the
+      # other. Keep the CLI on the service hostname.
+      BIND_ON_IP: 0.0.0.0
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_CLI_ADDRESS: temporal:7233
     volumes:

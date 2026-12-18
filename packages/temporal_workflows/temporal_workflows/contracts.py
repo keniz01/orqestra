@@ -50,7 +50,7 @@ class StepRequest:
 
     step_id: str
     capability: str
-    arguments: Mapping[str, object] = field(default_factory=dict)
+    arguments: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "step_id", _clean_id(self.step_id, "step_id"))

@@ -53,3 +53,8 @@ python -m pytest evals/read-workflows -q
 ```
 
 The default `python` CI job runs these via `pyproject.toml` `testpaths`.
+
+`test_live_provider.py` is an opt-in smoke tier marked `live`: it is skipped
+unless `ORQESTRA_MODEL_ENDPOINT` (and optionally `ORQESTRA_MODEL`) is set, and
+asserts only that a real provider returns a structurally valid, allowlisted
+plan. Real model output is nondeterministic, so it is never a required gate.

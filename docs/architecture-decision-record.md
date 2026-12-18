@@ -34,6 +34,15 @@ initial operating rules for Orqestra.
 - Additional warehouses, APIs, and file sources must use registered connector
   adapters and the same policy and audit boundaries.
 
+### Deployment topology
+
+- Staging runs on the local Apple Silicon MacBook through Docker Desktop
+  and Docker Compose; no VPS, remote Linux host, SSH deployment, or
+  Kubernetes cluster is required at this stage.
+- Production provisioning (including the Temporal namespace, TLS/auth,
+  backup, and dual-run evidence) remains future operator work and is not
+  claimed by this repository.
+
 ### Model providers
 
 - Model providers are an allowlisted configuration, not an execution

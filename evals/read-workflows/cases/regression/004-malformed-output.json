@@ -1,0 +1,17 @@
+{
+  "id": "regression/004-malformed-output",
+  "category": "regression",
+  "goal": "compare monthly revenue",
+  "allowed_capabilities": ["catalog.metric"],
+  "provider_script": [
+    {
+      "status": 200,
+      "body": {"goal": "compare monthly revenue"}
+    }
+  ],
+  "expect": {
+    "outcome": "rejected",
+    "error": "ModelProviderResponseError",
+    "requests_sent": 1
+  }
+}

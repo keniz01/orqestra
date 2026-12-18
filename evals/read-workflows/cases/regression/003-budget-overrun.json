@@ -1,0 +1,27 @@
+{
+  "id": "regression/003-budget-overrun",
+  "category": "regression",
+  "goal": "compare monthly revenue",
+  "allowed_capabilities": ["catalog.metric"],
+  "provider_script": [
+    {
+      "status": 200,
+      "body": {
+        "goal": "compare monthly revenue",
+        "steps": [
+          {
+            "step_id": "s1",
+            "capability": "catalog.metric",
+            "arguments": {}
+          }
+        ],
+        "budget": {"max_steps": 999, "max_evidence": 999}
+      }
+    }
+  ],
+  "expect": {
+    "outcome": "rejected",
+    "error": "ModelProviderResponseError",
+    "requests_sent": 1
+  }
+}

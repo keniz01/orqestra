@@ -1,0 +1,29 @@
+{
+  "tenant_id": "org-1",
+  "catalog": [
+    {
+      "source_id": "warehouse",
+      "name": "warehouse",
+      "kind": "warehouse",
+      "classification": "public",
+      "tables": [
+        {
+          "table_id": "orders",
+          "name": "orders",
+          "columns": [
+            {"name": "order_id", "data_type": "uuid"},
+            {"name": "amount", "data_type": "numeric"}
+          ]
+        }
+      ]
+    }
+  ],
+  "memories": [
+    {
+      "content": "verified context",
+      "classification": "internal",
+      "source": "catalog",
+      "source_id": "record-1"
+    }
+  ]
+}

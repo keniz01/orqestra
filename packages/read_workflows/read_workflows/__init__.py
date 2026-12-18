@@ -39,6 +39,7 @@ from .planner import (
     TypedPlanGenerator,
 )
 from .execution import KernelCapabilityExecutor, KernelReadRequest, ReadQueryBuilder
+from .guardrail import PromptGuardrail, PromptGuardrailViolation
 from .runner import ResultAssemblingReadWorkflowRunner
 from .serialization import (
     deserialize_governed_capability_result,
@@ -81,6 +82,8 @@ __all__ = [
     "ModelProviderError",
     "ModelProviderResponseError",
     "ModelProviderUnavailableError",
+    "PromptGuardrail",
+    "PromptGuardrailViolation",
     "ReferenceTypedPlanGenerator",
     "TypedPlanGenerator",
     "WorkflowResultState",

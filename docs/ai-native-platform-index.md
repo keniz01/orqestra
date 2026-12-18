@@ -54,6 +54,7 @@ Superseded handoff/status snapshots are retained under
 - [Operational controls and alert thresholds](operational-controls.md)
 - [Temporal migration design](temporal-migration-design.md)
 - [Durable control-plane repository contracts](durable-control-plane-repositories.md)
+- [Evaluation harness](../evals/README.md)
 
 ## Non-negotiable design invariant
 

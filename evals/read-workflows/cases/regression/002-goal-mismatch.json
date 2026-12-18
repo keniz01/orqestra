@@ -1,0 +1,26 @@
+{
+  "id": "regression/002-goal-mismatch",
+  "category": "regression",
+  "goal": "compare monthly revenue",
+  "allowed_capabilities": ["catalog.metric"],
+  "provider_script": [
+    {
+      "status": 200,
+      "body": {
+        "goal": "a different goal",
+        "steps": [
+          {
+            "step_id": "s1",
+            "capability": "catalog.metric",
+            "arguments": {}
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "outcome": "rejected",
+    "error": "ModelProviderResponseError",
+    "requests_sent": 1
+  }
+}

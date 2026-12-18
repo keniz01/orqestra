@@ -176,6 +176,7 @@ services.
 | Compose and image build | `./scripts/validate-compose.sh`, `./scripts/validate-wave2-compose.sh`, `docker build` of `Dockerfile.control` and `Dockerfile.web` (CI job `compose`) | every Compose overlay and production Dockerfile |
 | OPA policy tests | `./scripts/test-opa.sh` (CI job `opa`) | `opa/policies` format plus allow/deny tests |
 | Security baseline | `./scripts/check-security-baseline.sh` (CI job `security-baseline`) | forbidden production imports and sinks |
+| Documentation | `./scripts/check-docs.sh` (CI job `docs`) | relative Markdown links resolve; every `docs/` file reachable from `docs/ai-native-platform-index.md` (`docs/archive/` exempt) |
 | Live PostgreSQL acceptance | `./scripts/test-live-postgres.sh` (CI job `live-postgres`) | forced RLS, deployment roles, read-only connector execution, append-only audit against real PostgreSQL |
 | Python static analysis | `bandit --recursive packages --exclude '*/tests/*' --severity-level high` (security-gates job `bandit`) | high-severity security findings in `packages/` |
 | SAST rules | `semgrep scan --config p/python --error --exclude tests --exclude node_modules` (security-gates job `semgrep`) | Python security rules |

@@ -411,6 +411,7 @@ Required checks before production deployment:
 - Workflow replay/idempotency tests.
 - PII leakage tests.
 - Connector credential-boundary tests.
+- Documentation link and index-reachability checks (`./scripts/check-docs.sh`).
 
 CI must fail if any deleted or deprecated path is imported by production code.
 

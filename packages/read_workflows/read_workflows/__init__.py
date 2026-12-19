@@ -45,6 +45,12 @@ from .planner import (
     TypedPlanGenerator,
 )
 from .execution import KernelCapabilityExecutor, KernelReadRequest, ReadQueryBuilder
+from .catalog_reads import (
+    CatalogMetadataSearch,
+    CatalogReadPlanBuilder,
+    GovernedCapabilityRouter,
+)
+from .read_plan import ReadPlanError, TypedReadPlan, compile_read_plan
 from .guardrail import PromptGuardrail, PromptGuardrailViolation
 from .runner import ResultAssemblingReadWorkflowRunner
 from .serialization import (
@@ -55,6 +61,9 @@ from .serialization import (
 __all__ = [
     "CapabilityResultProvider",
     "CapabilityResultState",
+    "CatalogMetadataSearch",
+    "CatalogReadPlanBuilder",
+    "compile_read_plan",
     "CritiqueState",
     "ContextAssembler",
     "ContextAwareReadWorkflowPlanner",
@@ -67,6 +76,7 @@ __all__ = [
     "HttpTypedPlanGenerator",
     "Evidence",
     "GovernedCapabilityResult",
+    "GovernedCapabilityRouter",
     "GovernedContext",
     "ResultAssemblingReadWorkflowRunner",
     "KernelCapabilityExecutor",
@@ -81,6 +91,7 @@ __all__ = [
     "ReadWorkflowReplanner",
     "ReadWorkflowRunner",
     "ReadQueryBuilder",
+    "ReadPlanError",
     "RetryPolicy",
     "serialize_governed_capability_result",
     "PlannedGoal",
@@ -93,6 +104,7 @@ __all__ = [
     "PromptGuardrailViolation",
     "ReferenceTypedPlanGenerator",
     "TypedPlanGenerator",
+    "TypedReadPlan",
     "WorkflowResultState",
     "WorkflowBudget",
     "WorkflowCritique",

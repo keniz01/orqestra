@@ -13,6 +13,7 @@ trap cleanup EXIT
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U orqestra_test -d orqestra_test < migrations/001_control_plane.sql
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U orqestra_test -d orqestra_test < migrations/002_drop_legacy_workflow_engine.sql
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U orqestra_test -d orqestra_test < migrations/003_approvals.sql
+"${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U orqestra_test -d orqestra_test < migrations/004_approval_inbox.sql
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U orqestra_test -d orqestra_test < scripts/provision-postgres-roles.sql
 export ORQESTRA_TEST_POSTGRES_DSN="postgresql://orqestra_test:orqestra_test_password@127.0.0.1:55433/orqestra_test"
 if [[ -x .venv/bin/pytest ]]; then

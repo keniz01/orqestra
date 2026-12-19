@@ -11,7 +11,14 @@ from urllib.parse import parse_qs
 
 from execution_kernel import Principal
 
+from .approvals import ApprovalInboxControl
 from .service import GovernedReadControl, GoalRequest
+from approval_plane import (
+    ApprovalConflict,
+    ApprovalNotFound,
+    ApprovalRequest,
+    ApprovalScopeError,
+)
 from read_workflows import ReadWorkflowReport
 from .observability import RequestMetrics, request_id
 
@@ -33,6 +40,7 @@ class WsgiGovernedReadApplication:
         control: GovernedReadControl,
         principal_resolver: PrincipalResolver,
         *,
+        approvals: ApprovalInboxControl | None = None,
         max_body_bytes: int = 16_384,
         max_goal_chars: int = 2_000,
         metrics: RequestMetrics | None = None,
@@ -41,6 +49,7 @@ class WsgiGovernedReadApplication:
             raise ValueError("request limits must be positive")
         self._control = control
         self._principal_resolver = principal_resolver
+        self._approvals = approvals
         self._max_body_bytes = max_body_bytes
         self._max_goal_chars = max_goal_chars
         self.metrics = metrics or RequestMetrics()
@@ -70,6 +79,107 @@ class WsgiGovernedReadApplication:
 
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
         path = str(environ.get("PATH_INFO", ""))
+        if method == "GET" and path == "/api/approvals":
+            if self._approvals is None:
+                return self._response(
+                    start_response,
+                    "501 Not Implemented",
+                    {"error": "Approval inbox is not configured."},
+                    current_request_id,
+                    started,
+                )
+            try:
+                limit = int(
+                    parse_qs(str(environ.get("QUERY_STRING", "")))
+                    .get("limit", ["20"])[0]
+                )
+                pending = self._approvals.pending(principal, limit=limit)
+            except (TypeError, ValueError):
+                return self._response(
+                    start_response,
+                    "400 Bad Request",
+                    {"error": "Invalid request."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "200 OK",
+                {"approvals": [_approval_json(item) for item in pending]},
+                current_request_id,
+                started,
+            )
+        if (
+            method == "POST"
+            and path.startswith("/api/approvals/")
+            and path.endswith("/decide")
+        ):
+            approval_id = path.removeprefix("/api/approvals/").removesuffix(
+                "/decide"
+            )
+            if self._approvals is None:
+                return self._response(
+                    start_response,
+                    "501 Not Implemented",
+                    {"error": "Approval inbox is not configured."},
+                    current_request_id,
+                    started,
+                )
+            try:
+                body = _read_json(environ, max_body_bytes=self._max_body_bytes)
+                approval = self._approvals.decide(
+                    principal,
+                    approval_id,
+                    body["decision"],  # type: ignore[arg-type]
+                    expected_version=body["version"],  # type: ignore[arg-type]
+                )
+            except ApprovalNotFound:
+                return self._response(
+                    start_response,
+                    "404 Not Found",
+                    {"error": "Approval not found."},
+                    current_request_id,
+                    started,
+                )
+            except ApprovalScopeError:
+                return self._response(
+                    start_response,
+                    "403 Forbidden",
+                    {"error": "Request not authorized."},
+                    current_request_id,
+                    started,
+                )
+            except ApprovalConflict:
+                return self._response(
+                    start_response,
+                    "409 Conflict",
+                    {"error": "Approval request changed; reload and retry."},
+                    current_request_id,
+                    started,
+                )
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                return self._response(
+                    start_response,
+                    "400 Bad Request",
+                    {"error": "Invalid request."},
+                    current_request_id,
+                    started,
+                )
+            except RuntimeError:
+                return self._response(
+                    start_response,
+                    "501 Not Implemented",
+                    {"error": "Approval inbox is not configured."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "200 OK",
+                {"approval": _approval_json(approval)},
+                current_request_id,
+                started,
+            )
         if method == "POST" and path == "/api/workflows":
             return self._submit(
                 environ,
@@ -301,3 +411,21 @@ def _report_json(report: ReadWorkflowReport) -> dict[str, object]:
 
 def _reports_json(reports: Iterable[ReadWorkflowReport]) -> list[dict[str, object]]:
     return [_report_json(report) for report in reports]
+
+
+def _approval_json(approval: ApprovalRequest) -> dict[str, object]:
+    return {
+        "approval_id": approval.approval_id,
+        "task_id": approval.task_id,
+        "capability": approval.capability,
+        "requester_id": approval.requester_id,
+        "reason": approval.reason,
+        "status": approval.status.value,
+        "approver_id": approval.approver_id,
+        "expires_at": approval.expires_at.isoformat(),
+        "created_at": approval.created_at.isoformat(),
+        "decided_at": (
+            approval.decided_at.isoformat() if approval.decided_at else None
+        ),
+        "version": approval.version,
+    }

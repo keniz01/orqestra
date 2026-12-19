@@ -119,6 +119,48 @@ def test_approval_store_emits_governance_events():
     assert all(event.org_id == "org-1" for event in events)
 
 
+def test_pending_approvals_are_listed_newest_first_and_tenant_scoped():
+    store = PostgresApprovalRepository(_dsn())
+    first = create_request(store)
+    second = store.create(
+        principal("requester"),
+        task_id="task-2",
+        capability="data.export_result",
+        reason="Second pending request.",
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+    decided = create_request(store)
+    store.decide(
+        principal("approver"),
+        decided.approval_id,
+        ApprovalDecision.APPROVE,
+        expected_version=decided.version,
+    )
+    expired = store.create(
+        principal("requester"),
+        task_id="task-3",
+        capability="data.export_result",
+        reason="Already expired.",
+        expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+    )
+
+    pending = store.list_pending(principal("approver"), limit=100)
+    ids = [item.approval_id for item in pending]
+
+    assert second.approval_id in ids
+    assert first.approval_id in ids
+    assert decided.approval_id not in ids
+    assert expired.approval_id not in ids
+    assert ids.index(second.approval_id) < ids.index(first.approval_id)
+    assert [item.created_at for item in pending] == sorted(
+        (item.created_at for item in pending), reverse=True
+    )
+    assert store.list_pending(principal("approver", "other-org")) == ()
+
+    with pytest.raises(ValueError):
+        store.list_pending(principal("approver"), limit=0)
+
+
 def test_postgres_approval_adapter_satisfies_repository_contract():
     store = PostgresApprovalRepository(_dsn())
 

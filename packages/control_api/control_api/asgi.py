@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from .auth_flow import OidcSessionAuth
+from .approvals import ApprovalInboxControl
 from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics
 from .session_auth import cookie_value, session_id_from_environ
@@ -29,6 +30,7 @@ class AsgiGovernedReadApplication:
         control: GovernedReadControl,
         principal_resolver: PrincipalResolver,
         *,
+        approvals: ApprovalInboxControl | None = None,
         auth_service: OidcSessionAuth | None = None,
         readiness_check: ReadinessCheck | None = None,
         shutdown_callback: Callable[[], None] | None = None,
@@ -42,6 +44,7 @@ class AsgiGovernedReadApplication:
         self._wsgi = WsgiGovernedReadApplication(
             control,
             principal_resolver,
+            approvals=approvals,
             max_body_bytes=max_body_bytes,
             max_goal_chars=max_goal_chars,
             metrics=metrics,

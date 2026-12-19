@@ -3,10 +3,21 @@ from __future__ import annotations
 import io
 import json
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
-from control_api import WsgiGovernedReadApplication
+from approval_plane import (
+    ApprovalConflict,
+    ApprovalDecision,
+    ApprovalNotFound,
+    ApprovalRequest,
+    ApprovalScopeError,
+    ApprovalStatus,
+)
+from control_api import ApprovalInboxControl, WsgiGovernedReadApplication
 from execution_kernel import Principal
 from read_workflows import ReadWorkflowReport, WorkflowResultState
+
+EXPIRES_AT = datetime.now(timezone.utc) + timedelta(hours=1)
 
 
 @dataclass
@@ -57,6 +68,50 @@ def call(app, method, path, payload=b"", headers=None):
         lambda status, headers: responses.append((status, headers)),
     )
     return responses[0], json.loads(b"".join(body))
+
+
+def pending_approval(version: int = 0) -> ApprovalRequest:
+    return ApprovalRequest(
+        approval_id="approval-1",
+        org_id="org-1",
+        task_id="task-1",
+        capability="data.execute_read_query",
+        requester_id="user-1",
+        reason="restricted read",
+        expires_at=EXPIRES_AT,
+        version=version,
+    )
+
+
+class Approvals:
+    def __init__(self) -> None:
+        self.request = pending_approval()
+
+    def list_pending(self, principal, *, limit=20):
+        return (self.request,)[:limit]
+
+    def decide(self, principal, approval_id, decision, *, expected_version):
+        if approval_id != self.request.approval_id:
+            raise ApprovalNotFound("Approval request was not found.")
+        if expected_version != self.request.version:
+            raise ApprovalConflict("Approval request version is stale.")
+        if principal.user_id == self.request.requester_id:
+            raise ApprovalScopeError("Requester cannot approve their own request.")
+        status = (
+            ApprovalStatus.APPROVED
+            if decision is ApprovalDecision.APPROVE
+            else ApprovalStatus.REJECTED
+        )
+        self.request = self.request.decided(status, principal.user_id)
+        return self.request
+
+
+def approval_app(approvals=None, user: str = "approver-1"):
+    return WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal(user, "org-1", frozenset({"viewer"}))),
+        approvals=approvals,
+    )
 
 
 def test_http_adapter_submits_goal_and_replays_report_without_client_identity():
@@ -114,3 +169,72 @@ def test_http_adapter_preserves_safe_request_id_and_enforces_goal_limit():
     assert payload["error"] == "Invalid request."
     assert ("X-Request-ID", "request-123") in response[1]
     assert app.metrics.snapshot()["requests"]["request:400"] == 1
+
+
+def test_http_adapter_lists_pending_approvals():
+    response, payload = call(approval_app(ApprovalInboxControl(Approvals())), "GET", "/api/approvals")
+
+    assert response[0] == "200 OK"
+    assert payload["approvals"][0]["approval_id"] == "approval-1"
+    assert payload["approvals"][0]["status"] == "pending"
+    assert payload["approvals"][0]["version"] == 0
+
+
+def test_http_adapter_records_an_approval_decision():
+    response, payload = call(
+        approval_app(ApprovalInboxControl(Approvals())),
+        "POST",
+        "/api/approvals/approval-1/decide",
+        json.dumps({"decision": "approve", "version": 0}).encode(),
+    )
+
+    assert response[0] == "200 OK"
+    assert payload["approval"]["status"] == "approved"
+    assert payload["approval"]["approver_id"] == "approver-1"
+    assert payload["approval"]["version"] == 1
+
+
+def test_http_adapter_maps_approval_failures_to_status_codes():
+    app = approval_app(ApprovalInboxControl(Approvals()))
+    stale, _ = call(
+        app,
+        "POST",
+        "/api/approvals/approval-1/decide",
+        json.dumps({"decision": "approve", "version": 9}).encode(),
+    )
+    missing, _ = call(
+        app,
+        "POST",
+        "/api/approvals/approval-9/decide",
+        json.dumps({"decision": "approve", "version": 0}).encode(),
+    )
+    self_approval, _ = call(
+        approval_app(ApprovalInboxControl(Approvals()), user="user-1"),
+        "POST",
+        "/api/approvals/approval-1/decide",
+        json.dumps({"decision": "approve", "version": 0}).encode(),
+    )
+    malformed, _ = call(
+        app,
+        "POST",
+        "/api/approvals/approval-1/decide",
+        b'{"decision":"maybe"}',
+    )
+
+    assert stale[0] == "409 Conflict"
+    assert missing[0] == "404 Not Found"
+    assert self_approval[0] == "403 Forbidden"
+    assert malformed[0] == "400 Bad Request"
+
+
+def test_http_adapter_reports_unconfigured_approval_inbox():
+    list_response, _ = call(approval_app(), "GET", "/api/approvals")
+    decide_response, _ = call(
+        approval_app(),
+        "POST",
+        "/api/approvals/approval-1/decide",
+        json.dumps({"decision": "approve", "version": 0}).encode(),
+    )
+
+    assert list_response[0] == "501 Not Implemented"
+    assert decide_response[0] == "501 Not Implemented"

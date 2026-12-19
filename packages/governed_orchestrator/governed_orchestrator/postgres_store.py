@@ -6,10 +6,11 @@ import json
 import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, TypeVar
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
@@ -50,9 +51,26 @@ T = TypeVar("T")
 _MIGRATION = Path(__file__).resolve().parents[3] / "migrations" / "001_control_plane.sql"
 
 
+def _json_default(value: Any) -> Any:
+    if isinstance(value, (datetime, date, time, Decimal, UUID)):
+        return str(value)
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).hex()
+    raise TypeError(
+        f"Object of type {type(value).__name__} is not JSON serializable"
+    )
+
+
 def _jsonable(value: Any) -> Any:
     try:
-        return json.loads(json.dumps(value, separators=(",", ":"), sort_keys=True))
+        return json.loads(
+            json.dumps(
+                value,
+                separators=(",", ":"),
+                sort_keys=True,
+                default=_json_default,
+            )
+        )
     except (TypeError, ValueError) as exc:
         raise ValueError("Control-plane state must be JSON serializable.") from exc
 

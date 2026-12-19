@@ -155,6 +155,26 @@ class PostgresApprovalRepository:
                 raise ApprovalNotFound("Approval request was not found.")
         return self._expire_if_needed(_row_to_request(row))
 
+    def list_pending(
+        self, principal: Principal, *, limit: int = 20
+    ) -> tuple[ApprovalRequest, ...]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        with self._connect() as connection:
+            set_tenant_context(connection, principal.org_id)
+            rows = connection.execute(
+                f"SELECT {_COLUMNS} FROM approval_requests "
+                "WHERE org_id = %s AND status = %s AND expires_at > %s "
+                "ORDER BY created_at DESC, approval_id LIMIT %s",
+                (
+                    principal.org_id,
+                    ApprovalStatus.PENDING.value,
+                    datetime.now(timezone.utc),
+                    limit,
+                ),
+            ).fetchall()
+        return tuple(_row_to_request(row) for row in rows)
+
     def decide(
         self,
         approver: Principal,

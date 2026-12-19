@@ -1,6 +1,7 @@
 """Transport-neutral control boundary for governed read workflows."""
 
 from .asgi import AsgiGovernedReadApplication
+from .approvals import ApprovalInboxControl
 from .service import (
     GovernedReadControl,
     GoalRequest,
@@ -11,6 +12,7 @@ from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics
 
 __all__ = [
+    "ApprovalInboxControl",
     "AsgiGovernedReadApplication",
     "GovernedReadControl",
     "GoalRequest",

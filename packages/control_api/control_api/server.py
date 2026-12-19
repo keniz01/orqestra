@@ -6,9 +6,11 @@ import json
 from collections.abc import Mapping
 
 from control_api import (
+    ApprovalInboxControl,
     AsgiGovernedReadApplication,
     GovernedReadControl,
 )
+from approval_plane import PostgresApprovalRepository
 from control_api.audit import (
     GovernanceAuditSink,
     S3ObjectLockAuditSink,
@@ -127,6 +129,11 @@ def create_application() -> AsgiGovernedReadApplication:
     control_store = PostgresControlPlaneStore(control_database_dsn)
     audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
     control_store.set_event_sink(audit_sink.append)
+    approvals = ApprovalInboxControl(
+        PostgresApprovalRepository(
+            control_database_dsn, event_sink=audit_sink.append
+        )
+    )
     capability_executor, opa = build_capability_executor(
         tenant_bindings, audit_sink, database_id, catalog
     )
@@ -199,6 +206,7 @@ def create_application() -> AsgiGovernedReadApplication:
     return AsgiGovernedReadApplication(
         control,
         auth,
+        approvals=approvals,
         readiness_check=lambda: (
             bool(tenant_bindings)
             and control_store.check_ready()

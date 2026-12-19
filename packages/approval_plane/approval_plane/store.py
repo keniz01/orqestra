@@ -44,6 +44,11 @@ class ApprovalRepository(Protocol):
     def get(self, principal: Principal, approval_id: str) -> ApprovalRequest:
         ...
 
+    def list_pending(
+        self, principal: Principal, *, limit: int = 20
+    ) -> tuple[ApprovalRequest, ...]:
+        ...
+
     def decide(
         self,
         approver: Principal,

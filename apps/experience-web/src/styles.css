@@ -216,9 +216,34 @@ button:disabled {
   text-transform: capitalize;
 }
 
+.status-pending {
+  background: #eef1f5;
+  color: #475467;
+}
+
+.status-running {
+  background: #e8edff;
+  color: #3d50c6;
+}
+
 .status-completed {
   background: #d7f7e5;
   color: #087443;
+}
+
+.status-partial {
+  background: #fff4d6;
+  color: #8a5b00;
+}
+
+.status-blocked {
+  background: #fdecc8;
+  color: #7a4a00;
+}
+
+.status-failed {
+  background: #fde8e8;
+  color: #b42318;
 }
 
 .evidence-grid {

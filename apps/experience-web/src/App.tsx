@@ -1,4 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
+import Approvals from "./Approvals";
+import { apiBase, csrfToken } from "./api";
 
 type WorkflowReport = {
   goal: string;
@@ -20,22 +22,11 @@ type WorkflowResponse = {
   report: WorkflowReport;
 };
 
-const apiBase = import.meta.env.VITE_CONTROL_API_BASE_URL ?? "";
 const suggestedGoals = [
   "Compare monthly revenue for the last six months",
   "Which customer segments changed the most this quarter?",
   "Show the strongest drivers of the latest revenue change",
 ];
-
-function csrfToken(): string {
-  for (const item of document.cookie.split("; ")) {
-    const [name, ...rest] = item.split("=");
-    if (name.endsWith("orqestra_csrf")) {
-      return decodeURIComponent(rest.join("="));
-    }
-  }
-  return "";
-}
 
 export default function App() {
   const [goal, setGoal] = useState("");
@@ -167,6 +158,8 @@ export default function App() {
           </p>
         )}
       </section>
+
+      <Approvals />
 
       {history.length > 0 && (
         <section className="card history" aria-labelledby="history-heading">

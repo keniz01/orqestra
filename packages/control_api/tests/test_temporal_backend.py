@@ -262,6 +262,9 @@ def make_service(
     critic=None,
     replanner=None,
     max_replans: int = 1,
+    approvals=None,
+    approval_required: frozenset[str] = frozenset(),
+    approval_ttl_seconds: int = 3_600,
 ) -> tuple[WorkflowBackendService, _FakeTaskStore, _FakeReportStore]:
     tasks = _FakeTaskStore()
     reports = _FakeReportStore()
@@ -277,6 +280,9 @@ def make_service(
         critic=critic,
         replanner=replanner,
         max_replans=max_replans,
+        approvals=approvals,
+        approval_required=approval_required,
+        approval_ttl_seconds=approval_ttl_seconds,
         shadow_recorder=(
             (lambda matched, diffs: recorder.append((matched, diffs)))
             if recorder is not None
@@ -307,6 +313,106 @@ def test_temporal_mode_returns_temporal_assembled_report() -> None:
     assert outcome.report.values == {"discover": {"source": "temporal"}}
     assert executor.calls == []  # temporal worker executed, not process-local
     assert tasks.get(principal(), outcome.task.task_id).status is TaskStatus.COMPLETED
+
+
+class FakeApprovals:
+    def __init__(self) -> None:
+        self.created: list[tuple[str, str]] = []
+        self.approved: set[tuple[str, str]] = set()
+
+    def ensure_pending(self, principal, *, task_id, capability, reason, ttl_seconds):
+        from types import SimpleNamespace
+
+        key = (task_id, capability)
+        if key not in self.created:
+            self.created.append(key)
+        return SimpleNamespace(
+            approval_id=f"approval-{self.created.index(key) + 1}",
+            task_id=task_id,
+            capability=capability,
+        )
+
+    def is_approved(self, principal, *, task_id, capability):
+        return (task_id, capability) in self.approved
+
+
+def test_approval_required_parks_the_workflow_until_decided() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results)
+    approvals = FakeApprovals()
+    service, _tasks, _reports = make_service(
+        backend="temporal",
+        runtime=runtime,
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=_FakeLedger(),
+        approvals=approvals,
+        approval_required=frozenset({"catalog.search_semantic_metadata"}),
+    )
+
+    blocked = service.run_goal(
+        principal(), "show revenue", GovernedContext("org-1", ())
+    )
+
+    assert runtime.runs == []
+    assert blocked.task.status is TaskStatus.WAITING_APPROVAL
+    assert blocked.report is not None
+    assert blocked.report.state is WorkflowResultState.BLOCKED
+    assert blocked.report.values["approval_id"] == "approval-1"
+
+    approvals.approved.add(
+        (blocked.task.task_id, "catalog.search_semantic_metadata")
+    )
+    resumed = service.resume(principal(), blocked.task.task_id)
+
+    assert runtime.runs
+    assert resumed.task.status is TaskStatus.COMPLETED
+    assert resumed.report is not None
+    assert resumed.report.state is WorkflowResultState.COMPLETED
+
+
+def test_resume_requires_an_active_approval_and_waiting_task() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results)
+    approvals = FakeApprovals()
+    service, _tasks, _reports = make_service(
+        backend="temporal",
+        runtime=runtime,
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=_FakeLedger(),
+        approvals=approvals,
+        approval_required=frozenset({"catalog.search_semantic_metadata"}),
+    )
+    blocked = service.run_goal(
+        principal(), "show revenue", GovernedContext("org-1", ())
+    )
+
+    with pytest.raises(PermissionError):
+        service.resume(principal(), blocked.task.task_id)
+    assert runtime.runs == []
+
+    approvals.approved.add(
+        (blocked.task.task_id, "catalog.search_semantic_metadata")
+    )
+    service.resume(principal(), blocked.task.task_id)
+    with pytest.raises(ValueError, match="not waiting"):
+        service.resume(principal(), blocked.task.task_id)
+
+
+def test_approval_required_without_a_configured_plane_fails_closed() -> None:
+    step_results = FakeStepResults()
+    service, _tasks, _reports = make_service(
+        backend="temporal",
+        runtime=FakeRuntime(step_results),
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=_FakeLedger(),
+        approval_required=frozenset({"catalog.search_semantic_metadata"}),
+    )
+
+    with pytest.raises(PermissionError, match="not configured"):
+        service.run_goal(principal(), "show revenue", GovernedContext("org-1", ()))
 
 
 def test_partial_result_is_replanned_once_and_then_completes() -> None:

@@ -58,6 +58,11 @@ class GovernedWorkflowRunner(Protocol):
     ) -> tuple[ReadWorkflowReport, ...]:
         """List recent reports within the principal's tenant."""
 
+    def resume(
+        self, principal: Principal, trace_id: str
+    ) -> GovernedReadOutcome:
+        """Resume a workflow that is waiting for an approval decision."""
+
 
 class ReadContextProvider(Protocol):
     """Build policy-filtered context without accepting client-supplied secrets."""
@@ -90,6 +95,13 @@ class GovernedReadControl:
         if self._canceller is None:
             raise RuntimeError("Workflow cancellation is not configured.")
         self._canceller(principal, _required_text(trace_id, "trace_id"))
+
+    def resume(self, principal: Principal, trace_id: str) -> GoalResponse:
+        """Resume a workflow parked on an approval decision."""
+        outcome = self._service.resume(
+            principal, _required_text(trace_id, "trace_id")
+        )
+        return self._response(outcome)
 
     def report_for(
         self, principal: Principal, trace_id: str

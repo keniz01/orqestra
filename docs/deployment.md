@@ -125,6 +125,21 @@ cd ~/orqestra
 ./scripts/deploy-staging.sh up
 ```
 
+To run the full production service shape - Temporal server, UI, and worker,
+the embedding job worker, and the local Secrets Manager emulator - use one
+command:
+
+```bash
+./scripts/deploy-staging.sh up --full
+```
+
+`--full` is equivalent to `--temporal --embedding-worker --ministack`; the
+individual flags can be combined as needed. Set
+`ORQESTRA_WORKFLOW_BACKEND=temporal` in `.env` when Temporal should be
+authoritative, and layer untracked local overrides (host loopback mappings,
+published ports) with `ORQESTRA_COMPOSE_OVERRIDE=<file>`. Tear the full shape
+down with `./scripts/deploy-staging.sh down --full`.
+
 The control service initializes the schema from
 `migrations/001_control_plane.sql` when it starts. There is no separate
 migration container or command. A migration failure makes the control

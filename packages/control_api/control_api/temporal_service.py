@@ -48,6 +48,7 @@ from temporal_workflows import (
     shadow_verify,
 )
 
+from .approvals import ApprovalCoordinator
 from .temporal_runtime import TemporalRuntime
 
 ShadowRecorder = Callable[[bool, tuple[str, ...]], None]
@@ -83,11 +84,26 @@ class WorkflowBackendService:
         shadow_recorder: ShadowRecorder | None = None,
         replanner: ReadWorkflowReplanner | None = None,
         max_replans: int = 1,
+        approvals: ApprovalCoordinator | None = None,
+        approval_required: frozenset[str] = frozenset(),
+        approval_ttl_seconds: int = 3_600,
     ) -> None:
         if backend not in {"shadow", "temporal"}:
             raise ValueError("WorkflowBackendService requires shadow or temporal")
         if max_replans < 0:
             raise ValueError("max_replans must not be negative")
+        if approval_ttl_seconds < 1:
+            raise ValueError("approval_ttl_seconds must be positive")
+        normalized_approval_required = frozenset(
+            capability.strip()
+            for capability in approval_required
+            if isinstance(capability, str) and capability.strip()
+        )
+        if len(normalized_approval_required) != len(approval_required):
+            raise ValueError("approval_required must contain non-empty capabilities")
+        self._approvals = approvals
+        self._approval_required = normalized_approval_required
+        self._approval_ttl_seconds = approval_ttl_seconds
         self._replanner = replanner
         self._max_replans = max_replans
         self._backend = backend
@@ -108,7 +124,46 @@ class WorkflowBackendService:
         self, principal: Principal, goal: str, context: GovernedContext
     ) -> GovernedReadOutcome:
         plan = self._planner.plan_for(principal, goal, context)
+        required = self._required_approval(plan.steps)
+        if required is not None:
+            return self._await_approval(principal, plan, required)
         return self.run_plan(principal, plan)
+
+    def resume(
+        self, principal: Principal, trace_id: str
+    ) -> GovernedReadOutcome:
+        """Resume a workflow parked in ``waiting_approval`` after a decision."""
+
+        task = self._tasks.get(principal, trace_id)
+        if task.status is not TaskStatus.WAITING_APPROVAL:
+            raise ValueError("Workflow is not waiting for approval.")
+        required = self._required_approval(task.steps)
+        if required is None or not self._require_approvals().is_approved(
+            principal, task_id=task.task_id, capability=required
+        ):
+            raise PermissionError("Approval is not active for this workflow.")
+        task = self._tasks.transition(
+            principal,
+            task.task_id,
+            TaskStatus.RUNNING,
+            expected_version=task.version,
+        )
+        self._emit(
+            principal,
+            task.task_id,
+            "workflow.resumed",
+            "allow",
+            "Governed read workflow resumed after approval.",
+            payload={"backend": self._backend, "capability": required},
+        )
+        plan = ReadWorkflowPlan(
+            goal=task.goal,
+            steps=tuple(
+                ReadPlanStep(step.step_id, step.capability, step.input)
+                for step in task.steps
+            ),
+        )
+        return self._run_backend(principal, task, plan)
 
     def run_plan(
         self, principal: Principal, plan: ReadWorkflowPlan
@@ -151,6 +206,12 @@ class WorkflowBackendService:
     def _run_once(
         self, principal: Principal, plan: ReadWorkflowPlan
     ) -> GovernedReadOutcome:
+        task = self._create_running_task(principal, plan)
+        return self._run_backend(principal, task, plan)
+
+    def _create_running_task(
+        self, principal: Principal, plan: ReadWorkflowPlan
+    ) -> Task:
         task = self._tasks.create(
             principal,
             plan.goal,
@@ -173,9 +234,73 @@ class WorkflowBackendService:
             "Governed read workflow started.",
             payload={"backend": self._backend, "plan_steps": len(plan.steps)},
         )
+        return task
+
+    def _run_backend(
+        self, principal: Principal, task: Task, plan: ReadWorkflowPlan
+    ) -> GovernedReadOutcome:
         if self._backend == "shadow":
             return self._run_shadow(principal, task, plan)
         return self._run_temporal(principal, task, plan)
+
+    def _required_approval(self, steps) -> str | None:
+        for step in steps:
+            if step.capability in self._approval_required:
+                return step.capability
+        return None
+
+    def _require_approvals(self) -> ApprovalCoordinator:
+        if self._approvals is None:
+            raise PermissionError("Approval plane is not configured.")
+        return self._approvals
+
+    def _await_approval(
+        self,
+        principal: Principal,
+        plan: ReadWorkflowPlan,
+        capability: str,
+    ) -> GovernedReadOutcome:
+        """Park a workflow until a just-in-time approval request is decided."""
+
+        task = self._create_running_task(principal, plan)
+        approval = self._require_approvals().ensure_pending(
+            principal,
+            task_id=task.task_id,
+            capability=capability,
+            reason=f"Approval required for {capability}.",
+            ttl_seconds=self._approval_ttl_seconds,
+        )
+        task = self._tasks.transition(
+            principal,
+            task.task_id,
+            TaskStatus.WAITING_APPROVAL,
+            expected_version=task.version,
+        )
+        result = replace(
+            ReadWorkflowResult(
+                state=WorkflowResultState.BLOCKED,
+                reason=f"Approval required for {capability}.",
+                values={"approval_id": approval.approval_id},
+            ),
+            trace_id=task.task_id,
+        )
+        report = ReadWorkflowReport.from_result(
+            plan.goal, result, trace_id=task.task_id
+        )
+        self._reports.save(principal.org_id, report)
+        self._emit(
+            principal,
+            task.task_id,
+            "workflow.awaiting_approval",
+            "allow",
+            "Governed read workflow is waiting for approval.",
+            payload={
+                "approval_id": approval.approval_id,
+                "capability": capability,
+                "backend": self._backend,
+            },
+        )
+        return GovernedReadOutcome(task, result, report=report)
 
     def report_for(
         self, principal: Principal, trace_id: str

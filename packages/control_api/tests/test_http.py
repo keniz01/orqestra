@@ -53,6 +53,15 @@ class Control:
     def reports_for(self, principal, *, limit):
         return (self.report,)[:limit]
 
+    def resume(self, principal, trace_id):
+        if trace_id != self.report.trace_id:
+            raise ValueError("Workflow is not waiting for approval.")
+        return type(
+            "Response",
+            (),
+            {"trace_id": self.report.trace_id, "report": self.report},
+        )()
+
 
 def call(app, method, path, payload=b"", headers=None):
     environ = {
@@ -136,6 +145,21 @@ def test_http_adapter_submits_goal_and_replays_report_without_client_identity():
     history_response, history_payload = call(app, "GET", "/api/workflows")
     assert history_response[0] == "200 OK"
     assert history_payload["reports"][0]["trace_id"] == "task-1"
+
+
+def test_http_adapter_resumes_a_workflow_after_approval():
+    app = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+    )
+
+    resumed, payload = call(app, "POST", "/api/workflows/task-1/resume")
+    conflict, _ = call(app, "POST", "/api/workflows/task-2/resume")
+
+    assert resumed[0] == "200 OK"
+    assert payload["trace_id"] == "task-1"
+    assert payload["report"]["state"] == "completed"
+    assert conflict[0] == "409 Conflict"
 
 
 def test_http_adapter_rejects_malformed_goal_body():

@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping
 
 from control_api import (
+    ApprovalCoordinator,
     ApprovalInboxControl,
     AsgiGovernedReadApplication,
     GovernedReadControl,
@@ -129,11 +130,11 @@ def create_application() -> AsgiGovernedReadApplication:
     control_store = PostgresControlPlaneStore(control_database_dsn)
     audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
     control_store.set_event_sink(audit_sink.append)
-    approvals = ApprovalInboxControl(
-        PostgresApprovalRepository(
-            control_database_dsn, event_sink=audit_sink.append
-        )
+    approval_repository = PostgresApprovalRepository(
+        control_database_dsn, event_sink=audit_sink.append
     )
+    approvals = ApprovalInboxControl(approval_repository)
+    approval_coordinator = ApprovalCoordinator(approval_repository)
     capability_executor, opa = build_capability_executor(
         tenant_bindings, audit_sink, database_id, catalog
     )
@@ -178,6 +179,13 @@ def create_application() -> AsgiGovernedReadApplication:
     temporal_settings = temporal_settings_from_environment()
     metrics = RequestMetrics()
     runtime = TemporalRuntime(temporal_settings)
+    approval_required = frozenset(
+        capability.strip()
+        for capability in _read_setting(
+            "ORQESTRA_APPROVAL_REQUIRED_CAPABILITIES"
+        ).split(",")
+        if capability.strip()
+    )
     backend_service = WorkflowBackendService(
         backend=temporal_settings.backend,
         planner=planner,
@@ -190,6 +198,11 @@ def create_application() -> AsgiGovernedReadApplication:
         critic=EvidenceCritic(),
         replanner=NarrowingReadWorkflowReplanner(),
         max_replans=int(_required_setting("ORQESTRA_MAX_REPLANS", default="1")),
+        approvals=approval_coordinator,
+        approval_required=approval_required,
+        approval_ttl_seconds=int(
+            _required_setting("ORQESTRA_APPROVAL_TTL_SECONDS", default="3600")
+        ),
         shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
     )
     control = GovernedReadControl(

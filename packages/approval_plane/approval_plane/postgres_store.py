@@ -175,6 +175,21 @@ class PostgresApprovalRepository:
             ).fetchall()
         return tuple(_row_to_request(row) for row in rows)
 
+    def list_for_task(
+        self, principal: Principal, *, task_id: str, capability: str
+    ) -> tuple[ApprovalRequest, ...]:
+        if not task_id.strip() or not capability.strip():
+            raise ValueError("task_id and capability must be non-empty strings")
+        with self._connect() as connection:
+            set_tenant_context(connection, principal.org_id)
+            rows = connection.execute(
+                f"SELECT {_COLUMNS} FROM approval_requests "
+                "WHERE org_id = %s AND task_id = %s AND capability = %s "
+                "ORDER BY created_at DESC, approval_id",
+                (principal.org_id, task_id, capability),
+            ).fetchall()
+        return tuple(_row_to_request(row) for row in rows)
+
     def decide(
         self,
         approver: Principal,

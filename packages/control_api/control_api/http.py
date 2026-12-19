@@ -243,6 +243,58 @@ class WsgiGovernedReadApplication:
                 current_request_id,
                 started,
             )
+        if (
+            method == "POST"
+            and path.startswith("/api/workflows/")
+            and path.endswith("/resume")
+        ):
+            trace_id = path.removeprefix("/api/workflows/").removesuffix(
+                "/resume"
+            )
+            try:
+                response = self._control.resume(principal, trace_id)
+            except LookupError:
+                return self._response(
+                    start_response,
+                    "404 Not Found",
+                    {"error": "Report not found."},
+                    current_request_id,
+                    started,
+                )
+            except PermissionError:
+                return self._response(
+                    start_response,
+                    "403 Forbidden",
+                    {"error": "Request not authorized."},
+                    current_request_id,
+                    started,
+                )
+            except ValueError:
+                return self._response(
+                    start_response,
+                    "409 Conflict",
+                    {"error": "Workflow is not waiting for approval."},
+                    current_request_id,
+                    started,
+                )
+            except RuntimeError:
+                return self._response(
+                    start_response,
+                    "501 Not Implemented",
+                    {"error": "Approval resume is not configured."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "200 OK",
+                {
+                    "trace_id": response.trace_id,
+                    "report": _report_json(response.report),
+                },
+                current_request_id,
+                started,
+            )
         if method == "GET" and path.startswith("/api/workflows/"):
             trace_id = path.removeprefix("/api/workflows/")
             try:

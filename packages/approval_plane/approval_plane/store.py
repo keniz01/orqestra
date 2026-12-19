@@ -49,6 +49,11 @@ class ApprovalRepository(Protocol):
     ) -> tuple[ApprovalRequest, ...]:
         ...
 
+    def list_for_task(
+        self, principal: Principal, *, task_id: str, capability: str
+    ) -> tuple[ApprovalRequest, ...]:
+        ...
+
     def decide(
         self,
         approver: Principal,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import pytest
 
@@ -159,6 +160,39 @@ def test_pending_approvals_are_listed_newest_first_and_tenant_scoped():
 
     with pytest.raises(ValueError):
         store.list_pending(principal("approver"), limit=0)
+
+
+def test_approvals_can_be_listed_for_their_task_and_capability():
+    store = PostgresApprovalRepository(_dsn())
+    task_id = f"task-{uuid4()}"
+    first = store.create(
+        principal("requester"),
+        task_id=task_id,
+        capability="data.export_result",
+        reason="First request.",
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+    store.create(
+        principal("requester"),
+        task_id=task_id,
+        capability="data.execute_read_query",
+        reason="Other capability.",
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+
+    listed = store.list_for_task(
+        principal("approver"), task_id=task_id, capability="data.export_result"
+    )
+
+    assert [item.approval_id for item in listed] == [first.approval_id]
+    assert (
+        store.list_for_task(
+            principal("approver", "other-org"),
+            task_id=task_id,
+            capability="data.export_result",
+        )
+        == ()
+    )
 
 
 def test_postgres_approval_adapter_satisfies_repository_contract():

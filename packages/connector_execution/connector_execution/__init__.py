@@ -11,9 +11,14 @@ from .contracts import (
     ExecutionResult,
     ExecutionTimeout,
 )
-from .registry import ConnectorBindingRegistry, ConnectorResolutionError
+from .registry import (
+    ConnectorBindingRegistry,
+    ConnectorRegistry,
+    ConnectorResolutionError,
+)
 from .runner import AsyncConnector, AsyncConnectorRunner
 from .integration import GovernedConnectorRunner
+from .http_api import AsyncHttpApiConnector, HttpTransport
 from .postgres import AsyncPostgresConnector, execute_read_only_statement
 from .security import (
     Boto3SecretsManagerResolver,
@@ -26,6 +31,7 @@ from .security import (
 __all__ = [
     "AsyncConnector",
     "AsyncConnectorRunner",
+    "AsyncHttpApiConnector",
     "AsyncPostgresConnector",
     "Boto3SecretsManagerResolver",
     "BoundExecutionRequest",
@@ -34,6 +40,7 @@ __all__ = [
     "ConnectorBindingRegistry",
     "ConnectorCancelledError",
     "ConnectorIdentity",
+    "ConnectorRegistry",
     "ConnectorResolutionError",
     "ConnectorTimeoutError",
     "ExecutionRequest",
@@ -41,6 +48,7 @@ __all__ = [
     "ExecutionTimeout",
     "EgressPolicy",
     "GovernedConnectorRunner",
+    "HttpTransport",
     "SecretReference",
     "SecretResolver",
     "SecretsManagerUnavailableError",

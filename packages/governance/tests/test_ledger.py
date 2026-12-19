@@ -9,7 +9,6 @@ import pytest
 from execution_kernel import Principal
 from governance import (
     GovernanceEvent,
-    GovernanceEventBus,
     GovernanceRepository,
     LedgerConflict,
 )
@@ -120,16 +119,3 @@ def test_postgres_governance_ledger_is_idempotent_and_tenant_scoped():
     second_ledger = PostgresGovernanceLedger(PostgresControlPlaneStore(dsn))
     assert second_ledger.events_for(principal()) == (first,)
     assert second_ledger.events_for(Principal(user_id="other", org_id="org-2")) == ()
-
-
-def test_event_bus_persists_before_delivering_to_subscribers():
-    ledger = _ledger()
-    received = []
-    bus = GovernanceEventBus(ledger)
-    bus.subscribe("task.created", received.append)
-    current = event()
-
-    bus.publish(current)
-
-    assert received == [current]
-    assert ledger.events_for(principal()) == (current,)

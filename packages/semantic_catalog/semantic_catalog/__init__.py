@@ -26,7 +26,6 @@ from .semantic_models import (
     SemanticRelationship,
 )
 from .semantic_repository import SemanticFactRepository
-from .quality import QualityMetadata, QualityStatus
 from .retrieval import EmbeddingProvider, HashEmbeddingProvider
 
 __all__ = [
@@ -54,8 +53,6 @@ __all__ = [
     "LineageEdge",
     "EmbeddingProvider",
     "HashEmbeddingProvider",
-    "QualityMetadata",
-    "QualityStatus",
     "Table",
     "TableMetadata",
 ]

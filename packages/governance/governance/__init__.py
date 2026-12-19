@@ -7,7 +7,6 @@ from .ledger import (
 )
 from .models import GovernanceEvent
 
-from .event_bus import GovernanceEventBus
 from .submission import (
     GovernanceEventAppender,
     OpenMetadataSubmissionClient,
@@ -19,7 +18,6 @@ from .submission import (
 __all__ = [
     "GovernanceEvent",
     "GovernanceEventAppender",
-    "GovernanceEventBus",
     "GovernanceLedger",
     "GovernanceRepository",
     "LedgerConflict",

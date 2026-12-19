@@ -33,6 +33,7 @@ from .protocol import (
 from .planner import (
     AllowlistedPlanProvider,
     DeterministicReadWorkflowPlanner,
+    ChatCompletionsTypedPlanGenerator,
     HttpTypedPlanGenerator,
     ModelReadWorkflowPlanner,
     ModelProviderCircuitOpenError,
@@ -76,6 +77,7 @@ __all__ = [
     "estimate_tokens",
     "EvidenceCritic",
     "AllowlistedPlanProvider",
+    "ChatCompletionsTypedPlanGenerator",
     "HttpTypedPlanGenerator",
     "Evidence",
     "GovernedCapabilityResult",

@@ -17,6 +17,7 @@ def make_request(org_id: str = "org-1") -> CapabilityRequest:
         principal=Principal("user-1", org_id, frozenset({"viewer"})),
         capability="data.execute_read_query",
         database_id="analytics",
+        connector_id="warehouse-1",
         tables=("customers",),
         columns=frozenset({"id", "email"}),
     )

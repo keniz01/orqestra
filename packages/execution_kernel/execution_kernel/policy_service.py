@@ -18,6 +18,8 @@ class PolicyDecisionRequest:
     roles: frozenset[str]
     capability: str
     database_id: str
+    connector_id: str
+    action: str = "read"
     tables: tuple[str, ...] = ()
     columns: frozenset[str] = frozenset()
     purpose: str = "analytical_read"
@@ -29,12 +31,15 @@ class PolicyDecisionRequest:
             "tenant_id",
             "capability",
             "database_id",
+            "connector_id",
+            "action",
             "purpose",
         ):
             value = getattr(self, field_name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{field_name} must be a non-empty string")
             object.__setattr__(self, field_name, value.strip())
+        object.__setattr__(self, "action", self.action.lower())
         object.__setattr__(self, "roles", _normalized_strings(self.roles, "roles"))
         object.__setattr__(self, "tables", tuple(_normalized_strings(self.tables, "tables")))
         object.__setattr__(
@@ -53,6 +58,8 @@ class PolicyDecisionRequest:
             roles=request.principal.roles,
             capability=request.capability,
             database_id=request.database_id,
+            connector_id=request.connector_id,
+            action=request.action,
             tables=request.tables,
             columns=request.columns,
             purpose=request.purpose,

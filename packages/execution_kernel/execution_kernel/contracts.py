@@ -141,6 +141,8 @@ class CapabilityRequest:
     principal: Principal
     capability: str
     database_id: str
+    connector_id: str
+    action: str = "read"
     tables: tuple[str, ...] = ()
     columns: frozenset[str] = frozenset()
     purpose: str = "analytical_read"
@@ -153,6 +155,12 @@ class CapabilityRequest:
         )
         object.__setattr__(
             self, "database_id", _required_text(self.database_id, "database_id")
+        )
+        object.__setattr__(
+            self, "connector_id", _required_text(self.connector_id, "connector_id")
+        )
+        object.__setattr__(
+            self, "action", _required_text(self.action, "action").lower()
         )
         object.__setattr__(
             self,

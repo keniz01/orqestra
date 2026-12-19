@@ -99,6 +99,8 @@ class GovernedConnectorRunner:
             principal=request.principal,
             capability=self.CONNECTOR_CAPABILITY,
             database_id=request.database_id,
+            connector_id=binding.identity.connector_id,
+            action="read",
             purpose="connector_execution",
             task_id=request.task_id,
         )

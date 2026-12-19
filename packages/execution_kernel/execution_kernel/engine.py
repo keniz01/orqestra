@@ -76,6 +76,7 @@ class ExecutionKernel:
     """Authenticate-by-contract, authorize, validate, execute, and audit reads."""
 
     READ_CAPABILITY = "data.execute_read_query"
+    READ_ACTION = "read"
 
     def __init__(
         self,
@@ -267,6 +268,8 @@ class ExecutionKernel:
             principal=principal,
             capability=self.READ_CAPABILITY,
             database_id=database_id,
+            connector_id=binding.connector_id,
+            action=self.READ_ACTION,
             tables=validated.tables,
             columns=validated.columns,
             task_id=effective_task_id,

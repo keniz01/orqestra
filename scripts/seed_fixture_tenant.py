@@ -25,9 +25,11 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-for _pkg in sorted((_REPO_ROOT / "packages").iterdir()):
-    if _pkg.is_dir():
-        sys.path.insert(0, str(_pkg))
+_packages_dir = _REPO_ROOT / "packages"
+if _packages_dir.is_dir():
+    for _pkg in sorted(_packages_dir.iterdir()):
+        if _pkg.is_dir():
+            sys.path.insert(0, str(_pkg))
 
 from execution_kernel import Principal  # noqa: E402
 from memory_service import (  # noqa: E402

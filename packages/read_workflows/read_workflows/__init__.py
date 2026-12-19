@@ -51,6 +51,8 @@ from .catalog_reads import (
     GovernedCapabilityRouter,
 )
 from .read_plan import ReadPlanError, TypedReadPlan, compile_read_plan
+from .critic import EvidenceCritic
+from .replanner import NarrowingReadWorkflowReplanner
 from .guardrail import PromptGuardrail, PromptGuardrailViolation
 from .runner import ResultAssemblingReadWorkflowRunner
 from .serialization import (
@@ -72,6 +74,7 @@ __all__ = [
     "DeterministicReadWorkflowPlanner",
     "deserialize_governed_capability_result",
     "estimate_tokens",
+    "EvidenceCritic",
     "AllowlistedPlanProvider",
     "HttpTypedPlanGenerator",
     "Evidence",
@@ -100,6 +103,7 @@ __all__ = [
     "ModelProviderError",
     "ModelProviderResponseError",
     "ModelProviderUnavailableError",
+    "NarrowingReadWorkflowReplanner",
     "PromptGuardrail",
     "PromptGuardrailViolation",
     "ReferenceTypedPlanGenerator",

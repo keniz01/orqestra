@@ -54,10 +54,12 @@ from read_workflows import (
     CatalogReadPlanBuilder,
     ContextAssembler,
     ContextPolicy,
+    EvidenceCritic,
     GovernedCapabilityRouter,
     HttpTypedPlanGenerator,
     KernelCapabilityExecutor,
     ModelReadWorkflowPlanner,
+    NarrowingReadWorkflowReplanner,
     ReferenceTypedPlanGenerator,
     TypedPlanGenerator,
 )
@@ -178,6 +180,9 @@ def create_application() -> AsgiGovernedReadApplication:
         step_results=PostgresIdempotencyStore(control_store),
         ledger=PostgresGovernanceLedger(control_store),
         executor=capability_executor,
+        critic=EvidenceCritic(),
+        replanner=NarrowingReadWorkflowReplanner(),
+        max_replans=int(_required_setting("ORQESTRA_MAX_REPLANS", default="1")),
         shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
     )
     control = GovernedReadControl(

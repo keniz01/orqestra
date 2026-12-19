@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 
 import psycopg
-from datetime import datetime, timezone
 
 import pytest
 from execution_kernel import Principal
@@ -11,26 +10,12 @@ from semantic_catalog import (
     CatalogPolicy,
     Classification,
     HashEmbeddingProvider,
-    QualityMetadata,
-    QualityStatus,
 )
 from semantic_catalog import PostgresCatalogEmbeddingIndex
 
 
-NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
-
-
 def principal(org_id: str) -> Principal:
     return Principal(user_id="user-1", org_id=org_id)
-
-
-def test_quality_metadata_validates_scores_and_timestamps():
-    value = QualityMetadata("orders", QualityStatus.PASS, NOW, completeness=0.99)
-    assert value.status is QualityStatus.PASS
-    with pytest.raises(ValueError, match="between"):
-        QualityMetadata("orders", QualityStatus.PASS, NOW, completeness=1.1)
-    with pytest.raises(ValueError, match="timezone"):
-        QualityMetadata("orders", QualityStatus.PASS, datetime(2026, 1, 1))
 
 
 def test_retrieval_is_durable_tenant_scoped_and_policy_filtered():

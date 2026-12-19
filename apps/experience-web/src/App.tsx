@@ -285,8 +285,8 @@ export default function App() {
             <div className="critique">
               <h3>Review outcome</h3>
               <p>
-                <strong>{report.critique.state.replace("_", " ")}</strong>{" "}
-                {report.critique.reason}
+                <strong>{report.critique.state.replace("_", " ")}</strong>
+                {report.critique.reason ? ` ${report.critique.reason}` : null}
               </p>
             </div>
           )}

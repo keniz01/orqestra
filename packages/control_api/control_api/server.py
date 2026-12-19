@@ -37,7 +37,6 @@ from execution_kernel import (
     OpaPolicyEvaluator,
     OpaPolicyService,
     Principal,
-    QueryPlan,
     TenantBinding,
     TenantBindingRegistry,
 )
@@ -51,11 +50,13 @@ from governed_orchestrator import (
 from memory_service import PostgresMemoryStore
 from read_workflows import (
     AllowlistedPlanProvider,
+    CatalogMetadataSearch,
+    CatalogReadPlanBuilder,
     ContextAssembler,
     ContextPolicy,
+    GovernedCapabilityRouter,
     HttpTypedPlanGenerator,
     KernelCapabilityExecutor,
-    KernelReadRequest,
     ModelReadWorkflowPlanner,
     ReferenceTypedPlanGenerator,
     TypedPlanGenerator,
@@ -63,25 +64,12 @@ from read_workflows import (
 from semantic_catalog import PostgresSemanticCatalog
 
 
-class _ServerOwnedQueryBuilder:
-    def __init__(self, database_id: str) -> None:
-        self._database_id = database_id
-
-    def build(self, principal: Principal, step) -> KernelReadRequest:
-        del principal
-        # Staging probe: OPA binds decisions to concrete tables, so the
-        # placeholder read references a real tenant-scoped control table.
-        return KernelReadRequest(
-            database_id=self._database_id,
-            plan=QueryPlan("SELECT 1 AS governed_read FROM control_tasks LIMIT 1"),
-        )
-
-
 def build_capability_executor(
     tenant_bindings: dict[tuple[str, str], TenantBinding],
     audit_sink: GovernanceAuditSink,
     database_id: str,
-) -> tuple[KernelCapabilityExecutor, OpaPolicyService]:
+    catalog: PostgresSemanticCatalog,
+) -> tuple[GovernedCapabilityRouter, OpaPolicyService]:
     """Build the governed capability boundary shared by control and worker."""
     opa = OpaPolicyService.from_environment()
     policy = OpaPolicyEvaluator(
@@ -94,28 +82,22 @@ def build_capability_executor(
         executor=PostgresQueryExecutor(Boto3SecretsManagerResolver()),
         audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
     )
-    executor = KernelCapabilityExecutor(
+    data_reads = KernelCapabilityExecutor(
         kernel,
+        {"data.plan_read_query": CatalogReadPlanBuilder(catalog, database_id)},
+    )
+    executor = GovernedCapabilityRouter(
         {
-            "catalog.search_semantic_metadata": _ServerOwnedQueryBuilder(database_id),
-            "data.plan_read_query": _ServerOwnedQueryBuilder(database_id),
-        },
+            "catalog.search_semantic_metadata": CatalogMetadataSearch(catalog),
+            "data.plan_read_query": data_reads,
+        }
     )
     return executor, opa
 
 
 class _CatalogContextProvider:
-    def __init__(self, database_dsn: str, embedding_provider=None) -> None:
-        self._assembler = ContextAssembler(
-            PostgresSemanticCatalog(
-                database_dsn,
-                embedding_provider=embedding_provider,
-            ),
-            PostgresMemoryStore(
-                database_dsn,
-                embedding_provider=embedding_provider,
-            ),
-        )
+    def __init__(self, catalog: PostgresSemanticCatalog, memory: PostgresMemoryStore) -> None:
+        self._assembler = ContextAssembler(catalog, memory)
 
     def build(self, principal: Principal, goal: str):
         del goal
@@ -136,11 +118,15 @@ def create_application() -> AsgiGovernedReadApplication:
     database_id = _required_setting("ORQESTRA_DATABASE_ID", default="analytics")
     control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
     embedding_provider = embedding_provider_from_environment()
+    catalog = PostgresSemanticCatalog(
+        control_database_dsn,
+        embedding_provider=embedding_provider,
+    )
     control_store = PostgresControlPlaneStore(control_database_dsn)
     audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
     control_store.set_event_sink(audit_sink.append)
     capability_executor, opa = build_capability_executor(
-        tenant_bindings, audit_sink, database_id
+        tenant_bindings, audit_sink, database_id, catalog
     )
     provider_name = _required_setting("ORQESTRA_MODEL_PROVIDER", default="reference")
     model = _required_setting("ORQESTRA_MODEL", default="reference-v1")
@@ -196,7 +182,13 @@ def create_application() -> AsgiGovernedReadApplication:
     )
     control = GovernedReadControl(
         backend_service,
-        _CatalogContextProvider(control_database_dsn, embedding_provider),
+        _CatalogContextProvider(
+            catalog,
+            PostgresMemoryStore(
+                control_database_dsn,
+                embedding_provider=embedding_provider,
+            ),
+        ),
         canceller=backend_service.cancel,
     )
     return AsgiGovernedReadApplication(

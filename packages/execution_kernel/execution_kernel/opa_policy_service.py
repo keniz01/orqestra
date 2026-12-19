@@ -71,6 +71,8 @@ class OpaPolicyService:
             "tenant_id": request_data.tenant_id,
             "capability": request_data.capability,
             "database_id": request_data.database_id,
+            "connector_id": request_data.connector_id,
+            "action": request_data.action,
             "tables": list(request_data.tables),
             "referenced_columns": sorted(request_data.columns),
             "purpose": request_data.purpose,

@@ -27,6 +27,7 @@ def _request_data():
         roles=frozenset({"viewer"}),
         capability="data.execute_read_query",
         database_id="analytics",
+        connector_id="warehouse-1",
         tables=("customers",),
     )
 

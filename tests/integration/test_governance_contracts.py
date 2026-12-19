@@ -134,6 +134,7 @@ def test_policy_is_fail_closed_and_connector_credentials_are_rejected(
         principal=governance_harness.actor,
         capability="data.execute_read_query",
         database_id="analytics",
+        connector_id="warehouse-1",
     )
 
     class UnavailablePolicy:

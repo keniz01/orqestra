@@ -25,6 +25,7 @@ fi
   tests/integration/test_live_postgres.py \
   tests/integration/test_governance_contracts.py \
   tests/integration/test_fixture_tenant.py \
+  tests/integration/test_embedding_worker_live.py \
   tests/integration/test_phase3_exit.py \
   tests/integration/test_phase4_exit.py \
   packages/governed_orchestrator/tests/test_postgres_store.py \

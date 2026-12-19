@@ -29,6 +29,7 @@ def test_live_provider_returns_a_governed_plan() -> None:
         model=os.environ.get("ORQESTRA_MODEL", "eval-model"),
         prompt_version="eval-v1",
         allowed_capabilities=frozenset({CAPABILITY}),
+        api_key=os.environ.get("ORQESTRA_MODEL_API_KEY") or None,
     )
 
     plan = generator.generate(

@@ -16,11 +16,13 @@ from governed_orchestrator import (
     PostgresControlPlaneStore,
     PostgresIdempotencyStore,
 )
+from semantic_catalog import PostgresSemanticCatalog
 from temporal_workflows import GovernedActivities, create_governed_worker
 
 from .audit import GovernanceAuditSink
 from .server import _immutable_audit_sink, _tenant_bindings, build_capability_executor
 from .settings import (
+    embedding_provider_from_environment,
     required_setting,
     temporal_settings_from_environment,
 )
@@ -37,10 +39,15 @@ async def _run() -> None:
     )
     audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
     control_store.set_event_sink(audit_sink.append)
+    catalog = PostgresSemanticCatalog(
+        required_setting("ORQESTRA_CONTROL_DATABASE_DSN"),
+        embedding_provider=embedding_provider_from_environment(),
+    )
     executor, _opa = build_capability_executor(
         _tenant_bindings(),
         audit_sink,
         required_setting("ORQESTRA_DATABASE_ID", default="analytics"),
+        catalog,
     )
     activities = GovernedActivities(
         executor=executor,

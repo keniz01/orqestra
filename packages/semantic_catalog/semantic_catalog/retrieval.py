@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from hashlib import sha256
 from typing import Protocol
 
@@ -10,7 +11,7 @@ from typing import Protocol
 
 
 class EmbeddingProvider(Protocol):
-    def embed(self, text: str) -> tuple[float, ...]:
+    def embed(self, text: str) -> Sequence[float]:
         ...
 
 

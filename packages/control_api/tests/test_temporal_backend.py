@@ -8,8 +8,10 @@ from read_workflows import (
     CapabilityResultState,
     DeterministicReadWorkflowPlanner,
     Evidence,
+    EvidenceCritic,
     GovernedCapabilityResult,
     GovernedContext,
+    NarrowingReadWorkflowReplanner,
     ReadPlanStep,
     WorkflowResultState,
     serialize_governed_capability_result,
@@ -146,7 +148,11 @@ def principal() -> Principal:
     return Principal(user_id="user-1", org_id="org-1", roles=frozenset({"viewer"}))
 
 
-def succeeded(step: ReadPlanStep, value: object = {"rows": 1}) -> GovernedCapabilityResult:
+def succeeded(
+    step: ReadPlanStep,
+    value: object = {"rows": 1},
+    confidence: float | None = 0.9,
+) -> GovernedCapabilityResult:
     return GovernedCapabilityResult(
         step_id=step.step_id,
         capability=step.capability,
@@ -161,7 +167,7 @@ def succeeded(step: ReadPlanStep, value: object = {"rows": 1}) -> GovernedCapabi
                 query_hash=f"hash-{step.step_id}",
             ),
         ),
-        confidence=0.9,
+        confidence=confidence,
         query_hash=f"hash-{step.step_id}",
     )
 
@@ -202,11 +208,13 @@ class FakeRuntime:
         available: bool = True,
         temporal_state: str = "succeeded",
         fail: bool = False,
+        confidences: list[float | None] | None = None,
     ) -> None:
         self.step_results = step_results
         self.available = available
         self.temporal_state = temporal_state
         self.fail = fail
+        self.confidences = confidences
         self.cancelled: list[tuple[str, str]] = []
         self.runs: list[str] = []
 
@@ -216,7 +224,12 @@ class FakeRuntime:
             raise RuntimeError("temporal unavailable")
         outcomes = []
         for step in steps:
-            result = succeeded(step, value={"source": "temporal"})
+            confidence = (
+                self.confidences.pop(0)
+                if self.confidences
+                else 0.9
+            )
+            result = succeeded(step, value={"source": "temporal"}, confidence=confidence)
             self.step_results.put(principal.org_id, workflow_id, result)
             outcomes.append(
                 StepOutcome(
@@ -246,6 +259,9 @@ def make_service(
     executor: FakeExecutor,
     ledger: _FakeLedger,
     recorder: list[tuple[bool, tuple[str, ...]]] | None = None,
+    critic=None,
+    replanner=None,
+    max_replans: int = 1,
 ) -> tuple[WorkflowBackendService, _FakeTaskStore, _FakeReportStore]:
     tasks = _FakeTaskStore()
     reports = _FakeReportStore()
@@ -258,6 +274,9 @@ def make_service(
         step_results=step_results,
         ledger=ledger,
         executor=executor,
+        critic=critic,
+        replanner=replanner,
+        max_replans=max_replans,
         shadow_recorder=(
             (lambda matched, diffs: recorder.append((matched, diffs)))
             if recorder is not None
@@ -288,6 +307,51 @@ def test_temporal_mode_returns_temporal_assembled_report() -> None:
     assert outcome.report.values == {"discover": {"source": "temporal"}}
     assert executor.calls == []  # temporal worker executed, not process-local
     assert tasks.get(principal(), outcome.task.task_id).status is TaskStatus.COMPLETED
+
+
+def test_partial_result_is_replanned_once_and_then_completes() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results, confidences=[None, 0.9])
+    service, _tasks, _reports = make_service(
+        backend="temporal",
+        runtime=runtime,
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=_FakeLedger(),
+        critic=EvidenceCritic(),
+        replanner=NarrowingReadWorkflowReplanner(),
+    )
+
+    outcome = service.run_goal(
+        principal(), "show revenue", GovernedContext("org-1", ())
+    )
+
+    assert len(runtime.runs) == 2
+    assert outcome.report is not None
+    assert outcome.report.state is WorkflowResultState.COMPLETED
+
+
+def test_replanning_stays_bounded_when_the_result_keeps_needing_review() -> None:
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results, confidences=[None, None, None])
+    service, _tasks, _reports = make_service(
+        backend="temporal",
+        runtime=runtime,
+        step_results=step_results,
+        executor=FakeExecutor(),
+        ledger=_FakeLedger(),
+        critic=EvidenceCritic(),
+        replanner=NarrowingReadWorkflowReplanner(),
+        max_replans=1,
+    )
+
+    outcome = service.run_goal(
+        principal(), "show revenue", GovernedContext("org-1", ())
+    )
+
+    assert len(runtime.runs) == 2
+    assert outcome.report is not None
+    assert outcome.report.state is WorkflowResultState.PARTIAL
 
 
 def test_shadow_mode_returns_legacy_result_and_records_match() -> None:

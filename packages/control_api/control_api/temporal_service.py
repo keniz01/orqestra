@@ -122,6 +122,7 @@ class WorkflowBackendService:
             critique = outcome.result.critique
             if (
                 critique is None
+                or critique.state is not CritiqueState.NEEDS_REVIEW
                 or outcome.result.state is not WorkflowResultState.PARTIAL
                 or self._replanner is None
                 or attempt >= self._max_replans
@@ -391,19 +392,23 @@ class WorkflowBackendService:
     def _review(
         self, plan: ReadWorkflowPlan, result: ReadWorkflowResult
     ) -> ReadWorkflowResult:
-        # Mirrors GovernedReadOrchestrator._review: production wires no critic,
-        # so completed results receive an accepted synthetic critique.
-        if result.state is not WorkflowResultState.COMPLETED:
+        if result.state not in {
+            WorkflowResultState.COMPLETED,
+            WorkflowResultState.PARTIAL,
+        }:
             return result
-        critique = (
-            self._critic.critique(plan, result)
-            if self._critic is not None
-            else WorkflowCritique(
+        if self._critic is None:
+            # Without a configured critic, completed results keep the accepted
+            # critique the report contract expects; partial results stay as-is.
+            if result.state is not WorkflowResultState.COMPLETED:
+                return result
+            critique = WorkflowCritique(
                 state=CritiqueState.ACCEPTED,
                 reason="Evidence and confidence requirements were satisfied.",
                 confidence=result.confidence,
             )
-        )
+        else:
+            critique = self._critic.critique(plan, result)
         if critique.state is CritiqueState.ACCEPTED:
             return replace(result, critique=critique)
         state = (

@@ -25,7 +25,11 @@ from .contracts import (
     ExecutionTimeout,
 )
 from .runner import AsyncConnector, AsyncConnectorRunner
-from .registry import ConnectorBindingRegistry, ConnectorResolutionError
+from .registry import (
+    ConnectorBindingRegistry,
+    ConnectorRegistry,
+    ConnectorResolutionError,
+)
 
 
 class GovernedConnectorRunner:
@@ -41,12 +45,14 @@ class GovernedConnectorRunner:
         audit_sink: Callable[[AuditEvent], None],
         capabilities: CapabilityRegistry | None = None,
         runner: AsyncConnectorRunner | None = None,
+        connectors: ConnectorRegistry | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
         self._policy = policy
         self._bindings = bindings
         self._audit_sink = audit_sink
         self._runner = runner or AsyncConnectorRunner(bindings)
+        self._connectors = connectors
         self._clock = clock
         self._capabilities = capabilities or CapabilityRegistry(
             (
@@ -61,7 +67,7 @@ class GovernedConnectorRunner:
     async def run(
         self,
         request: ExecutionRequest,
-        connector: AsyncConnector,
+        connector: AsyncConnector | None = None,
         *,
         timeout: ExecutionTimeout,
         cancellation: CancellationToken | None = None,
@@ -79,6 +85,20 @@ class GovernedConnectorRunner:
         except ConnectorResolutionError as exc:
             self._emit(request, "deny", str(exc), query_hash=query_hash)
             raise
+        if connector is None:
+            if self._connectors is None:
+                self._emit(
+                    request,
+                    "deny",
+                    "No connector implementation was supplied.",
+                    query_hash=query_hash,
+                )
+                raise PermissionError("No connector implementation was supplied.")
+            try:
+                connector = self._connectors.require(binding.identity.connector_id)
+            except ConnectorResolutionError as exc:
+                self._emit(request, "deny", str(exc), query_hash=query_hash)
+                raise
 
         effective_request = replace(
             request,

@@ -43,7 +43,7 @@ async def _run() -> None:
         required_setting("ORQESTRA_CONTROL_DATABASE_DSN"),
         embedding_provider=embedding_provider_from_environment(),
     )
-    executor, _opa = build_capability_executor(
+    executor, _opa, _kernel = build_capability_executor(
         _tenant_bindings(),
         audit_sink,
         catalog,

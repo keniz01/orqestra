@@ -175,3 +175,54 @@ def test_asgi_scim_route_is_absent_without_a_directory_service():
     )
 
     assert sent[0]["status"] == 404
+
+
+def test_asgi_mcp_route_dispatches_post_requests_and_records_metrics():
+    from control_api import RequestMetrics
+
+    class _Mcp:
+        def __init__(self):
+            self.calls = []
+
+        def handle(self, *, authorization, body):
+            self.calls.append((authorization, body))
+            return 200, {"jsonrpc": "2.0", "id": 1, "result": {}}
+
+    mcp = _Mcp()
+    metrics = RequestMetrics()
+    sent = call(
+        AsgiGovernedReadApplication(
+            Control(), Resolver(), mcp=mcp, metrics=metrics
+        ),
+        {
+            "type": "http",
+            "path": "/api/mcp",
+            "method": "POST",
+            "headers": [(b"authorization", b"Bearer token-1")],
+        },
+        [{"type": "http.request", "body": b'{"jsonrpc":"2.0"}', "more_body": False}],
+    )
+
+    assert sent[0]["status"] == 200
+    assert mcp.calls == [("Bearer token-1", b'{"jsonrpc":"2.0"}')]
+    assert metrics.snapshot()["requests"]["mcp:200"] == 1
+
+
+def test_asgi_mcp_route_requires_configuration_and_post():
+    sent = call(
+        AsgiGovernedReadApplication(Control(), Resolver()),
+        {"type": "http", "path": "/api/mcp", "method": "POST", "headers": []},
+        [],
+    )
+    assert sent[0]["status"] == 404
+
+    class _Mcp:
+        def handle(self, *, authorization, body):
+            raise AssertionError("GET must not dispatch")
+
+    sent = call(
+        AsgiGovernedReadApplication(Control(), Resolver(), mcp=_Mcp()),
+        {"type": "http", "path": "/api/mcp", "method": "GET", "headers": []},
+        [],
+    )
+    assert sent[0]["status"] == 405

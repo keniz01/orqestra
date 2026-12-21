@@ -28,7 +28,7 @@ from .delegation import (
 )
 
 _PROTOCOL_VERSION = "2025-06-18"
-_READ_CAPABILITY = "data.execute_read_query"
+GOVERNED_READ_CAPABILITY = "data.execute_read_query"
 _TOOL_NAME = "governed_read"
 _MAX_SQL_CHARS = 20_000
 _MAX_PARAMS = 100
@@ -144,7 +144,7 @@ class McpGovernedReadServer:
             return _error(request_id, -32602, "Invalid params.")
         try:
             verified = self._verifier.verify_with_claims(
-                token, capability=_READ_CAPABILITY
+                token, capability=GOVERNED_READ_CAPABILITY
             )
         except (DelegationTokenError, DelegationDenied):
             return _tool_error(request_id, "Request denied.")
@@ -213,7 +213,7 @@ class McpGovernedReadServer:
                 event_type="delegation_decision",
                 user_id=claims.issuer_user_id,
                 org_id=claims.org_id,
-                capability=_READ_CAPABILITY,
+                capability=GOVERNED_READ_CAPABILITY,
                 database_id=database_id.strip() or "unknown",
                 decision=decision,
                 reason=reason,

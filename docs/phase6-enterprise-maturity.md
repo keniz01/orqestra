@@ -22,6 +22,7 @@ work required before a production launch decision.
 | SCIM 2.0 User provisioning with tenant-scoped bearer tokens and session revocation on deactivation | `packages/control_api/control_api/directory.py`, `migrations/006_directory.sql` |
 | SAML brokering at the IdP (the application remains OIDC-only) | `docs/deployment.md` |
 | Multi-source catalog context with fail-closed source-to-database resolution | `packages/read_workflows/read_workflows/catalog_reads.py`, `packages/control_api/control_api/server.py` |
+| HTTP hosting of the MCP tool surface with bearer delegation auth and kernel execution | `packages/control_api/control_api/mcp_endpoint.py`, `packages/execution_kernel/execution_kernel/mcp.py` |
 | Prompt-injection guardrails and deterministic evaluation harness | `packages/memory_service/memory_service/guardrail.py`, `evals/read-workflows` |
 | Capacity smoke and backup/restore drills | `scripts/capacity_smoke.py`, `scripts/test-staging-recovery.sh` |
 | Tenant audit export | `GET /api/audit`, `apps/experience-web/src/App.tsx` |
@@ -38,7 +39,7 @@ work required before a production launch decision.
 
 ## Missing
 
-- Hosting the MCP endpoint and scheduled workflows and operational agents.
+- Scheduled workflows and operational agents.
 - Formal security sign-off (the packet is ready in
   [`security-signoff.md`](security-signoff.md)).
 

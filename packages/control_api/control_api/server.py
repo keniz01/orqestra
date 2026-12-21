@@ -23,6 +23,7 @@ from control_api.directory import (
     ScimUserService,
     SessionRevocations,
 )
+from control_api.mcp_endpoint import McpHttpEndpoint
 from control_api.model_routing import model_plan_provider_from_environment
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
 from control_api.session_auth import SessionSecurityConfiguration
@@ -43,7 +44,9 @@ from control_api.settings import (
 )
 from connector_execution import Boto3SecretsManagerResolver
 from execution_kernel import (
+    DelegationTokenVerifier,
     ExecutionKernel,
+    McpGovernedReadServer,
     OpaPolicyEvaluator,
     OpaPolicyService,
     Principal,
@@ -51,6 +54,7 @@ from execution_kernel import (
     TenantBindingRegistry,
 )
 from governed_orchestrator import (
+    PostgresAgentRegistry,
     PostgresControlPlaneStore,
     PostgresGovernanceLedger,
     PostgresIdempotencyStore,
@@ -78,7 +82,7 @@ def build_capability_executor(
     audit_sink: GovernanceAuditSink,
     catalog: PostgresSemanticCatalog,
     metrics: RequestMetrics | None = None,
-) -> tuple[GovernedCapabilityRouter, OpaPolicyService]:
+) -> tuple[GovernedCapabilityRouter, OpaPolicyService, ExecutionKernel]:
     """Build the governed capability boundary shared by control and worker."""
     opa = OpaPolicyService.from_environment()
     policy = OpaPolicyEvaluator(
@@ -110,7 +114,7 @@ def build_capability_executor(
             "data.plan_read_query": data_reads,
         }
     )
-    return executor, opa
+    return executor, opa, kernel
 
 
 class _CatalogContextProvider:
@@ -165,7 +169,7 @@ def create_application() -> AsgiGovernedReadApplication:
         if scim_credentials is not None
         else None
     )
-    capability_executor, opa = build_capability_executor(
+    capability_executor, opa, kernel = build_capability_executor(
         tenant_bindings, audit_sink, catalog, metrics
     )
     planner = ModelReadWorkflowPlanner(
@@ -174,6 +178,7 @@ def create_application() -> AsgiGovernedReadApplication:
             observer=metrics.record_provider_event,
         )
     )
+    mcp = _mcp_endpoint(kernel, control_store, audit_sink)
     temporal_settings = temporal_settings_from_environment()
     runtime = TemporalRuntime(temporal_settings)
     approval_required = frozenset(
@@ -233,6 +238,7 @@ def create_application() -> AsgiGovernedReadApplication:
         metrics=metrics,
         auth_service=session_auth,
         scim=scim,
+        mcp=mcp,
         max_concurrent_requests=int(
             _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
         ),
@@ -242,7 +248,7 @@ def create_application() -> AsgiGovernedReadApplication:
         max_goal_chars=int(
             _required_setting("ORQESTRA_MAX_GOAL_CHARS", default="2000")
         ),
-        metrics_enabled=_metrics_enabled(),
+        metrics_enabled=_boolean_setting("ORQESTRA_METRICS_ENABLED"),
     )
 
 
@@ -286,11 +292,36 @@ def _tenant_bindings() -> dict[tuple[str, str], TenantBinding]:
     return bindings
 
 
-def _metrics_enabled() -> bool:
-    value = _read_setting("ORQESTRA_METRICS_ENABLED").lower() or "false"
+def _boolean_setting(name: str) -> bool:
+    value = _read_setting(name).lower() or "false"
     if value not in {"true", "false", "1", "0"}:
-        raise ValueError("ORQESTRA_METRICS_ENABLED must be a boolean.")
+        raise ValueError(f"{name} must be a boolean.")
     return value in {"true", "1"}
+
+
+def _mcp_endpoint(
+    kernel: ExecutionKernel,
+    control_store: PostgresControlPlaneStore,
+    audit_sink: GovernanceAuditSink,
+) -> McpHttpEndpoint | None:
+    if not _boolean_setting("ORQESTRA_MCP_ENABLED"):
+        return None
+    secret = _required_setting("ORQESTRA_DELEGATION_SECRET").encode("utf-8")
+    verifier = DelegationTokenVerifier(
+        secret, PostgresAgentRegistry(control_store)
+    )
+    server = McpGovernedReadServer(
+        verifier=verifier,
+        execute=lambda principal, delegation, database_id, plan: kernel.execute(
+            principal=principal,
+            database_id=database_id,
+            plan=plan,
+            task_id=delegation.task_id,
+            delegation=delegation,
+        ),
+        audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
+    )
+    return McpHttpEndpoint(server, verifier)
 
 
 def _immutable_audit_sink(metrics: RequestMetrics | None = None):

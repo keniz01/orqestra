@@ -20,6 +20,7 @@ security-sensitive operation fails the operation.
 | Production requires an external WORM bucket | `packages/control_api/control_api/settings.py`, `docker-compose.prod.yml` |
 | Database-level evidence with pgaudit | `Dockerfile.postgres`, `docker-compose.yml`, `tests/integration/test_live_postgres.py` |
 | Local Object Lock verification (delete, retention shortening, overwrite denied) | `docker-compose.wave2-worm.yml`, verified 2026-12-21 |
+| Legal-hold enforcement (held version rejects deletion after retention expiry; deletes after release) | Local RustFS probe, verified 2026-12-21 |
 
 Audited activity includes authentication and session lifecycle, policy
 decisions and OPA failures, tenant/database resolution, capability execution,

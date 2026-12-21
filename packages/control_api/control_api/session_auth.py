@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from execution_kernel import Principal
 
+from .directory import SessionRevocations
 from .session_store import OpaqueSessionStore
 from .settings import read_setting as _read_setting
 
@@ -59,15 +60,23 @@ class SessionPrincipalResolver:
         self,
         store: OpaqueSessionStore,
         configuration: SessionSecurityConfiguration,
+        *,
+        revocations: SessionRevocations | None = None,
     ) -> None:
         self._store = store
         self._configuration = configuration
+        self._revocations = revocations
 
     def resolve(self, environ: dict[str, object]) -> Principal:
         session_id = _cookie(environ, self._configuration.session_cookie_name)
         record = self._store.load(session_id)
         if record is None:
             raise PermissionError("Authentication required.")
+        if self._revocations is not None and _is_revoked(
+            record, self._revocations
+        ):
+            self._store.revoke(session_id)
+            raise PermissionError("Session is no longer valid.")
         if _is_state_changing(environ) and csrf_failure_reason(
             environ,
             record,
@@ -75,6 +84,21 @@ class SessionPrincipalResolver:
         ):
             raise PermissionError("CSRF validation failed.")
         return _principal_from_session(record)
+
+
+def _is_revoked(
+    record: Mapping[str, object], revocations: SessionRevocations
+) -> bool:
+    issued_at_ns = record.get("issued_at_ns")
+    org_id = record.get("org_id")
+    user_id = record.get("user_id")
+    if (
+        not isinstance(issued_at_ns, int)
+        or not isinstance(org_id, str)
+        or not isinstance(user_id, str)
+    ):
+        return True
+    return revocations.is_revoked(org_id, user_id, issued_at_ns)
 
 
 def csrf_failure_reason(

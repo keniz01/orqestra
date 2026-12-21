@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import secrets
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from execution_kernel import Principal
@@ -106,6 +107,7 @@ class OpaqueSessionStore:
         *,
         ttl_seconds: int = 3_600,
         key_prefix: str = "orqestra:session:",
+        clock: Callable[[], int] = time.time_ns,
     ) -> None:
         if ttl_seconds < 1:
             raise ValueError("ttl_seconds must be positive")
@@ -114,6 +116,7 @@ class OpaqueSessionStore:
         self._backend = backend
         self._ttl_seconds = ttl_seconds
         self._key_prefix = key_prefix
+        self._clock = clock
 
     @classmethod
     def from_environment(cls) -> OpaqueSessionStore:
@@ -138,6 +141,7 @@ class OpaqueSessionStore:
             "attributes": dict(principal.attributes),
             "access_token": access_token,
             "csrf_token": csrf_token or secrets.token_urlsafe(32),
+            "issued_at_ns": self._clock(),
         }
         self._backend.setex(
             self._key(session_id),
@@ -172,6 +176,10 @@ class OpaqueSessionStore:
     @property
     def backend(self) -> SessionBackend:
         return self._backend
+
+    @property
+    def ttl_seconds(self) -> int:
+        return self._ttl_seconds
 
     def _key(self, session_id: str) -> str:
         return f"{self._key_prefix}{session_id}"

@@ -19,6 +19,8 @@ work required before a production launch decision.
 | Immutable external audit retention through an Object Lock sink | `packages/control_api/control_api/audit.py` |
 | Model provider boundary (reference planner, HTTP typed plan, OpenAI-compatible chat) | `packages/read_workflows` |
 | Per-tenant model/provider routing with fail-closed tenant coverage and per-route circuit breakers | `packages/control_api/control_api/model_routing.py`, `packages/read_workflows/read_workflows/planner.py` |
+| SCIM 2.0 User provisioning with tenant-scoped bearer tokens and session revocation on deactivation | `packages/control_api/control_api/directory.py`, `migrations/006_directory.sql` |
+| SAML brokering at the IdP (the application remains OIDC-only) | `docs/deployment.md` |
 | Prompt-injection guardrails and deterministic evaluation harness | `packages/memory_service/memory_service/guardrail.py`, `evals/read-workflows` |
 | Capacity smoke and backup/restore drills | `scripts/capacity_smoke.py`, `scripts/test-staging-recovery.sh` |
 | Tenant audit export | `GET /api/audit`, `apps/experience-web/src/App.tsx` |
@@ -27,7 +29,8 @@ work required before a production launch decision.
 
 ## Partial
 
-- **Enterprise identity.** OIDC only; SAML and SCIM are not implemented.
+- **Enterprise identity.** SCIM Groups are not implemented; group-to-role
+  mapping remains IdP-claim-owned.
 - **Multi-source connectors.** Two families are registered; catalog ingestion
   still assumes a single primary source.
 

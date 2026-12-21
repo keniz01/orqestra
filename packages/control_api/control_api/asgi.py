@@ -11,6 +11,7 @@ from urllib.parse import parse_qs
 
 from .auth_flow import OidcSessionAuth
 from .approvals import ApprovalInboxControl
+from .directory import ScimUserService
 from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics, render_prometheus
 from .session_auth import cookie_value, session_id_from_environ
@@ -32,6 +33,7 @@ class AsgiGovernedReadApplication:
         *,
         approvals: ApprovalInboxControl | None = None,
         auth_service: OidcSessionAuth | None = None,
+        scim: ScimUserService | None = None,
         readiness_check: ReadinessCheck | None = None,
         shutdown_callback: Callable[[], None] | None = None,
         metrics: RequestMetrics | None = None,
@@ -55,6 +57,7 @@ class AsgiGovernedReadApplication:
         self._readiness_check = readiness_check or (lambda: True)
         self._shutdown_callback = shutdown_callback
         self._auth_service = auth_service
+        self._scim = scim
         self._concurrency = asyncio.Semaphore(max_concurrent_requests)
         self._max_body_bytes = max_body_bytes
 
@@ -103,6 +106,9 @@ class AsgiGovernedReadApplication:
                 content_type=b"text/plain; version=0.0.4; charset=utf-8",
             )
             return
+        if path.startswith("/scim/v2/"):
+            await self._scim_route(scope, receive, send, path)
+            return
 
         if self._concurrency.locked():
             await self._send_json(send, 503, {"error": "Service busy."})
@@ -150,6 +156,43 @@ class AsgiGovernedReadApplication:
             }
         )
         await send({"type": "http.response.body", "body": body})
+
+    async def _scim_route(
+        self,
+        scope: dict[str, Any],
+        receive: Receive,
+        send: Send,
+        path: str,
+    ) -> None:
+        scim = self._scim
+        if scim is None:
+            await self._send_json(send, 404, {"error": "Not found."})
+            return
+        try:
+            body = await _read_body(receive, max_body_bytes=self._max_body_bytes)
+        except ValueError:
+            await self._send_json(send, 400, {"error": "Invalid request."})
+            return
+        result = scim.handle(
+            authorization=_header(scope, "authorization"),
+            method=str(scope.get("method", "GET")).upper(),
+            path=path,
+            query=_query_values(scope),
+            body=body,
+        )
+        payload = b""
+        if result.payload is not None:
+            payload = json.dumps(
+                result.payload, separators=(",", ":")
+            ).encode("utf-8")
+        await self._send_response(
+            send,
+            result.status,
+            payload,
+            content_type=(
+                b"application/scim+json" if result.payload is not None else None
+            ),
+        )
 
     async def _auth_route(
         self,
@@ -269,29 +312,28 @@ class AsgiGovernedReadApplication:
         body: bytes,
         *,
         headers: list[tuple[bytes, bytes]] | None = None,
-        content_type: bytes = b"application/json",
+        content_type: bytes | None = b"application/json",
     ) -> None:
+        response_headers = list(headers or [])
+        if content_type is not None:
+            response_headers.append((b"content-type", content_type))
+        response_headers.extend(
+            [
+                (b"content-length", str(len(body)).encode("ascii")),
+                (b"cache-control", b"no-store"),
+            ]
+        )
         await send(
             {
                 "type": "http.response.start",
                 "status": status,
-                "headers": [
-                    *(headers or []),
-                    (b"content-type", content_type),
-                    (b"content-length", str(len(body)).encode("ascii")),
-                    (b"cache-control", b"no-store"),
-                ],
+                "headers": response_headers,
             }
         )
         await send({"type": "http.response.body", "body": body})
 
 
-async def _as_wsgi_environ(
-    scope: dict[str, Any],
-    receive: Receive,
-    *,
-    max_body_bytes: int = 16_384,
-) -> dict[str, object]:
+async def _read_body(receive: Receive, *, max_body_bytes: int) -> bytes:
     body = bytearray()
     while True:
         message = await receive()
@@ -304,7 +346,16 @@ async def _as_wsgi_environ(
         if len(body) > max_body_bytes:
             raise ValueError("Request body is too large.")
         if not message.get("more_body", False):
-            break
+            return bytes(body)
+
+
+async def _as_wsgi_environ(
+    scope: dict[str, Any],
+    receive: Receive,
+    *,
+    max_body_bytes: int = 16_384,
+) -> dict[str, object]:
+    body = await _read_body(receive, max_body_bytes=max_body_bytes)
 
     environ: dict[str, object] = {
         "REQUEST_METHOD": str(scope.get("method", "GET")),

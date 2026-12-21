@@ -16,7 +16,13 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from execution_kernel import AgentIdentity, Principal, set_tenant_context
+from execution_kernel import (
+    AgentIdentity,
+    DirectoryConflict,
+    DirectoryUser,
+    Principal,
+    set_tenant_context,
+)
 from governance import GovernanceEvent, LedgerConflict
 from read_workflows import (
     CritiqueState,
@@ -593,6 +599,90 @@ class PostgresControlPlaneStore:
             raise LookupError("Agent identity was not found.")
         return _agent_from_row(row)
 
+    def get_directory_user(self, org_id: str, user_id: str) -> DirectoryUser | None:
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            row = connection.execute(
+                """
+                SELECT org_id, user_id, user_name, active, version,
+                       created_at, updated_at
+                FROM directory_users
+                WHERE org_id = %s AND user_id = %s
+                """,
+                (org_id, user_id),
+            ).fetchone()
+        return _directory_user_from_row(row) if row is not None else None
+
+    def list_directory_users(
+        self,
+        org_id: str,
+        *,
+        user_name: str | None = None,
+        start_index: int = 1,
+        count: int = 100,
+    ) -> tuple[tuple[DirectoryUser, ...], int]:
+        if start_index < 1:
+            raise ValueError("start_index must be positive")
+        if not 0 <= count <= 100:
+            raise ValueError("count must be between 0 and 100")
+        condition = "org_id = %s"
+        parameters: list[object] = [org_id]
+        if user_name is not None:
+            condition += " AND user_name = %s"
+            parameters.append(user_name)
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            total_row = connection.execute(
+                f"SELECT count(*) AS total FROM directory_users WHERE {condition}",
+                parameters,
+            ).fetchone()
+            rows = connection.execute(
+                f"""
+                SELECT org_id, user_id, user_name, active, version,
+                       created_at, updated_at
+                FROM directory_users
+                WHERE {condition}
+                ORDER BY user_name, user_id
+                OFFSET %s LIMIT %s
+                """,
+                [*parameters, start_index - 1, count],
+            ).fetchall()
+        total = int(total_row["total"]) if total_row is not None else 0
+        return tuple(_directory_user_from_row(row) for row in rows), total
+
+    def upsert_directory_user(
+        self,
+        org_id: str,
+        *,
+        user_id: str,
+        user_name: str,
+        active: bool,
+    ) -> DirectoryUser:
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            try:
+                row = connection.execute(
+                    """
+                    INSERT INTO directory_users (org_id, user_id, user_name, active)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (org_id, user_id) DO UPDATE SET
+                        user_name = excluded.user_name,
+                        active = excluded.active,
+                        version = directory_users.version + 1,
+                        updated_at = now()
+                    RETURNING org_id, user_id, user_name, active, version,
+                              created_at, updated_at
+                    """,
+                    (org_id, user_id, user_name, active),
+                ).fetchone()
+            except psycopg.errors.UniqueViolation as exc:
+                raise DirectoryConflict(
+                    "Directory user name is already in use."
+                ) from exc
+        if row is None:
+            raise LookupError("Directory user was not persisted.")
+        return _directory_user_from_row(row)
+
     def _emit(self, event: GovernanceEvent) -> None:
         if self._event_sink is not None:
             self._event_sink(event)
@@ -767,3 +857,15 @@ class PostgresAgentRegistry:
 
     def get(self, org_id: str, agent_id: str) -> AgentIdentity | None:
         return self._store.get_agent(org_id, agent_id)
+
+
+def _directory_user_from_row(row: Mapping[str, Any]) -> DirectoryUser:
+    return DirectoryUser(
+        org_id=row["org_id"],
+        user_id=row["user_id"],
+        user_name=row["user_name"],
+        active=bool(row["active"]),
+        version=int(row["version"]),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )

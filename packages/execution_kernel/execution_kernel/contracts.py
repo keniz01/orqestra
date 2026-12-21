@@ -36,6 +36,39 @@ class Principal:
 
 
 @dataclass(frozen=True, slots=True)
+class DirectoryUser:
+    """A tenant-owned identity provisioned through the identity directory."""
+
+    org_id: str
+    user_id: str
+    user_name: str
+    active: bool
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+    def __post_init__(self) -> None:
+        for field_name in ("org_id", "user_id", "user_name"):
+            object.__setattr__(
+                self,
+                field_name,
+                _required_text(getattr(self, field_name), field_name),
+            )
+        if not isinstance(self.active, bool):
+            raise ValueError("active must be a boolean")
+        if self.version < 1:
+            raise ValueError("version must be positive")
+        for field_name in ("created_at", "updated_at"):
+            value = getattr(self, field_name)
+            if not isinstance(value, datetime) or value.tzinfo is None:
+                raise ValueError(f"{field_name} must include timezone information")
+
+
+class DirectoryConflict(ValueError):
+    """Raised when directory provisioning conflicts with an existing identity."""
+
+
+@dataclass(frozen=True, slots=True)
 class TenantBinding:
     """Server-owned mapping from an organization/database pair to a data source."""
 

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from control_api.session_auth import (
@@ -146,3 +148,77 @@ def test_session_cookie_headers_are_host_only_and_secure():
     assert "Domain=" not in session_cookie
     assert "HttpOnly" not in csrf_cookie
     assert clear_session_cookie_headers(configuration)[0].endswith("Secure")
+
+
+def _revocable_session():
+    from control_api.directory import SessionRevocations
+
+    store = OpaqueSessionStore(FakeBackend(), clock=lambda: 1_000)
+    configuration = SessionSecurityConfiguration(
+        secure_cookies=True,
+        allowed_origins=("https://app.example.test",),
+        session_cookie_name="__Host-orqestra_session",
+        csrf_cookie_name="__Host-orqestra_csrf",
+    )
+    session_id, record = store.create(
+        Principal(user_id="user-1", org_id="org-1"),
+        access_token="server-token",
+        csrf_token="csrf-1",
+    )
+    session_cookie, _ = session_cookie_headers(
+        session_id, record, configuration, max_age=3600
+    )
+    revocations = SessionRevocations(store.backend, clock=lambda: 2_000)
+    return store, configuration, session_id, session_cookie, revocations
+
+
+def test_session_principal_rejects_and_revokes_a_deactivated_session():
+    store, configuration, session_id, session_cookie, revocations = (
+        _revocable_session()
+    )
+    revocations.revoke("org-1", "user-1")
+    resolver = SessionPrincipalResolver(
+        store, configuration, revocations=revocations
+    )
+
+    with pytest.raises(PermissionError, match="no longer valid"):
+        resolver.resolve(
+            {"REQUEST_METHOD": "GET", "HTTP_COOKIE": session_cookie}
+        )
+
+    assert store.load(session_id) is None
+
+
+def test_session_principal_accepts_a_session_issued_after_revocation():
+    store, configuration, _, session_cookie, revocations = _revocable_session()
+    revocations_before = revocations.revoked_at("org-1", "user-1")
+    assert revocations_before == 0
+    resolver = SessionPrincipalResolver(
+        store, configuration, revocations=revocations
+    )
+
+    principal = resolver.resolve(
+        {"REQUEST_METHOD": "GET", "HTTP_COOKIE": session_cookie}
+    )
+
+    assert principal.user_id == "user-1"
+
+
+def test_session_principal_fails_closed_without_an_issue_time():
+    store, configuration, session_id, session_cookie, revocations = (
+        _revocable_session()
+    )
+    raw = store.backend.get(f"orqestra:session:{session_id}")
+    record = json.loads(raw)
+    record.pop("issued_at_ns")
+    store.backend.setex(
+        f"orqestra:session:{session_id}", 3_600, json.dumps(record)
+    )
+    resolver = SessionPrincipalResolver(
+        store, configuration, revocations=revocations
+    )
+
+    with pytest.raises(PermissionError, match="no longer valid"):
+        resolver.resolve(
+            {"REQUEST_METHOD": "GET", "HTTP_COOKIE": session_cookie}
+        )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import secrets
 from dataclasses import dataclass
 
+from .directory import SessionRevocations
 from .oidc_client import AuthlibOidcClient, AuthorizationRequest, OidcStateStore
 from .session_auth import (
     SessionPrincipalResolver,
@@ -32,6 +33,7 @@ class OidcSessionAuth:
         security: SessionSecurityConfiguration,
         *,
         configuration: AuthFlowConfiguration | None = None,
+        revocations: SessionRevocations | None = None,
     ) -> None:
         self.client = client
         self.sessions = sessions
@@ -45,7 +47,9 @@ class OidcSessionAuth:
             sessions.backend,
             ttl_seconds=self.configuration.state_ttl_seconds,
         )
-        self.session_resolver = SessionPrincipalResolver(sessions, security)
+        self.session_resolver = SessionPrincipalResolver(
+            sessions, security, revocations=revocations
+        )
         self.state_cookie_name = (
             "__Host-orqestra_oidc_state"
             if security.secure_cookies

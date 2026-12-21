@@ -18,6 +18,11 @@ from control_api.audit import (
     persist_kernel_audit,
 )
 from control_api.auth_flow import OidcSessionAuth
+from control_api.directory import (
+    ScimCredentials,
+    ScimUserService,
+    SessionRevocations,
+)
 from control_api.model_routing import model_plan_provider_from_environment
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
 from control_api.session_auth import SessionSecurityConfiguration
@@ -114,10 +119,14 @@ def create_application() -> AsgiGovernedReadApplication:
 
     metrics = RequestMetrics()
     sessions = OpaqueSessionStore.from_environment()
+    revocations = SessionRevocations(
+        sessions.backend, ttl_seconds=sessions.ttl_seconds
+    )
     session_auth = OidcSessionAuth(
         AuthlibOidcClient(OidcClientConfiguration.from_environment()),
         sessions,
         SessionSecurityConfiguration.from_environment(),
+        revocations=revocations,
     )
     auth = session_auth.session_resolver
     tenant_bindings = _tenant_bindings()
@@ -138,6 +147,17 @@ def create_application() -> AsgiGovernedReadApplication:
     )
     approvals = ApprovalInboxControl(approval_repository)
     approval_coordinator = ApprovalCoordinator(approval_repository)
+    scim_credentials = ScimCredentials.from_environment()
+    scim = (
+        ScimUserService(
+            control_store,
+            scim_credentials,
+            revocations,
+            audit_sink=audit_sink.append,
+        )
+        if scim_credentials is not None
+        else None
+    )
     capability_executor, opa = build_capability_executor(
         tenant_bindings, audit_sink, database_id, catalog, metrics
     )
@@ -205,6 +225,7 @@ def create_application() -> AsgiGovernedReadApplication:
         shutdown_callback=runtime.close,
         metrics=metrics,
         auth_service=session_auth,
+        scim=scim,
         max_concurrent_requests=int(
             _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
         ),

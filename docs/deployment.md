@@ -124,6 +124,32 @@ docker compose -p orqestra-keycloak -f docker-compose.keycloak.yml down
 Do not use the harness issuer, client, or test credentials for staging or
 production, and do not commit `.local/` or other generated secret files.
 
+## Enterprise SAML and SCIM
+
+SAML is terminated by the identity provider, not by this application. Configure
+Keycloak or Authentik as a broker: register the enterprise IdP as a SAML
+identity provider in the broker realm, map its subject to `sub`, and propagate
+the tenant and roles claims consumed by
+`packages/control_api/control_api/oidc_client.py`. The control service keeps
+speaking OIDC only; no SAML assertion is parsed in application code. Direct SP
+support is not implemented.
+
+SCIM provisioning is handled by the control API. Set `ORQESTRA_SCIM_CREDENTIALS`
+to a JSON object mapping each tenant to an uppercase setting name that holds its
+bearer token, for example `{"org-1": "ORQESTRA_SCIM_TOKEN_ORG1"}`. Each token is
+read through the normal `_FILE`-first setting mechanism, must be unique per
+tenant, and is presented as `Authorization: Bearer`. The tenant is derived from
+the token, never from the request body. `externalId` is required and must equal
+the OIDC `sub` of the user, because deactivation revokes sessions issued before
+the deactivation timestamp. Token settings are dynamic, so pass them to the
+Compose service through a local override or the deployment environment.
+
+SCIM endpoints are `GET/POST /scim/v2/Users` and
+`GET/PUT/PATCH/DELETE /scim/v2/Users/{id}`. Supported User fields are
+`userName`, `externalId`, and `active`; `password` and `groups` are rejected.
+Deactivation (PATCH `active=false`, DELETE, or PUT with `active=false`) keeps
+the directory record and revokes existing sessions.
+
 ## Deploy locally
 
 The deployment script checks Docker Desktop and Compose v2, validates required

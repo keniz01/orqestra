@@ -135,3 +135,43 @@ def test_asgi_readiness_probe_is_recorded():
     )
 
     assert metrics.snapshot()["signals"]["readiness:not_ready"] == 1
+
+
+def test_asgi_scim_route_forwards_tenant_token_requests():
+    from control_api.directory import ScimResult
+
+    class _Scim:
+        def __init__(self):
+            self.calls = []
+
+        def handle(self, **kwargs):
+            self.calls.append(kwargs)
+            return ScimResult(200, {"schemas": ["test"]})
+
+    scim = _Scim()
+    sent = call(
+        AsgiGovernedReadApplication(Control(), Resolver(), scim=scim),
+        {
+            "type": "http",
+            "path": "/scim/v2/Users",
+            "query_string": b"count=1",
+            "method": "GET",
+            "headers": [(b"authorization", b"Bearer token-1")],
+        },
+        [{"type": "http.request", "body": b"", "more_body": False}],
+    )
+
+    assert sent[0]["status"] == 200
+    assert dict(sent[0]["headers"])[b"content-type"] == b"application/scim+json"
+    assert scim.calls[0]["authorization"] == "Bearer token-1"
+    assert scim.calls[0]["query"] == {"count": "1"}
+
+
+def test_asgi_scim_route_is_absent_without_a_directory_service():
+    sent = call(
+        AsgiGovernedReadApplication(Control(), Resolver()),
+        {"type": "http", "path": "/scim/v2/Users", "method": "GET", "headers": []},
+        [],
+    )
+
+    assert sent[0]["status"] == 404

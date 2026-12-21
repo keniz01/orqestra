@@ -17,7 +17,7 @@ from connector_execution import (
     SecretReference,
 )
 from connector_execution.contracts import BoundExecutionRequest, ExecutionRequest
-from execution_kernel import Principal
+from execution_kernel import DirectoryConflict, Principal
 from governed_orchestrator import PostgresControlPlaneStore
 from memory_service import (
     MemoryClassification,
@@ -846,3 +846,30 @@ def test_every_application_table_enforces_forced_row_level_security():
         and (not enabled or not forced or policies == 0)
     ]
     assert offenders == []
+
+
+def test_directory_users_are_tenant_scoped_and_versioned():
+    dsn = _dsn()
+    store = PostgresControlPlaneStore(dsn)
+    created = store.upsert_directory_user(
+        "org-dir-1", user_id="user-1", user_name="ada", active=True
+    )
+    assert created.version == 1
+
+    updated = store.upsert_directory_user(
+        "org-dir-1", user_id="user-1", user_name="ada lovelace", active=False
+    )
+    assert updated.version == 2
+    assert updated.active is False
+
+    assert store.get_directory_user("org-dir-2", "user-1") is None
+    users, total = store.list_directory_users(
+        "org-dir-1", user_name="ada lovelace"
+    )
+    assert total == 1
+    assert users[0].user_id == "user-1"
+
+    with pytest.raises(DirectoryConflict):
+        store.upsert_directory_user(
+            "org-dir-1", user_id="user-2", user_name="ada lovelace", active=True
+        )

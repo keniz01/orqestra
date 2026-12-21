@@ -73,3 +73,15 @@ def test_opaque_session_store_revokes_corrupt_and_explicit_sessions():
     store.revoke(session_id)
 
     assert store.load(session_id) is None
+
+
+def test_opaque_session_store_records_the_issue_time():
+    store = OpaqueSessionStore(FakeBackend(), ttl_seconds=120, clock=lambda: 1_234)
+
+    _, record = store.create(
+        Principal(user_id="user-1", org_id="org-1"),
+        access_token="server-side-token",
+    )
+
+    assert record["issued_at_ns"] == 1_234
+    assert store.ttl_seconds == 120

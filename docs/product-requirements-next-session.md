@@ -53,8 +53,8 @@ operations.
 | F-6 | Per-connector OPA action policies | Policy currently covers only the kernel read capability | P1 |
 | F-7 | Additional connector families beyond PostgreSQL | Registered connector adapters | P1 |
 | F-8 | Approval inbox UX + JIT approval flow | Approval plane exists server-side; no UI | P1 |
-| F-9 | Agent identity / delegated capability tokens + MCP surface | Local complete 2026-12-21: tenant agent registry, signed delegation tokens (forgery, expiry, scope, revocation tested), and a transport-neutral MCP tool server; hosting the MCP endpoint remains a deployment choice | P2 |
-| F-10 | Audit UI/export and operational dashboards | Roadmap Phase 6 | P2 |
+| F-9 | Agent identity / delegated capability tokens + MCP surface | Complete: tenant agent registry, signed delegation tokens, and an HTTP-hosted MCP endpoint (`POST /api/mcp`) executing through the kernel | P2 |
+| F-10 | Audit UI/export and operational dashboards | Complete: tenant audit export plus Prometheus `/metrics`, alert rules, and a Grafana dashboard in `deploy/monitoring/` | P2 |
 | F-11 | Capacity validation and backup/restore drills | Local staging 2026-12-21: `scripts/capacity_smoke.py` completed 8/8 concurrent governed reads (p50 2.05s, p95 2.07s); Temporal backup/restore drill matched row counts; control-DB drill runs in `test-staging-recovery.sh` | P2 |
 
 ### C. Security-plan phases still open
@@ -84,7 +84,7 @@ operations.
 
 | ID | Requirement | Prio |
 |---|---|---|
-| F-25 | Missing phase docs (roadmap 5–6, hardening-plan phase 6) | P2 |
+| F-25 | Missing phase docs (roadmap 5–6, hardening-plan phase 6) | Done: `phase5-product-experience.md`, `phase6-enterprise-maturity.md`, `phase6-audit-evidence.md` | P2 |
 
 ## 3. Out of scope
 

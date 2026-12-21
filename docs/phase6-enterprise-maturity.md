@@ -1,6 +1,6 @@
 # Phase 6 enterprise and operational maturity
 
-**Status:** In progress
+**Status:** Complete at the application boundary; operator items deferred
 **As of:** 2026-12-21
 **Roadmap:** "Enterprise and operational maturity" in
 [`ai-native-roadmap.md`](ai-native-roadmap.md)
@@ -44,8 +44,38 @@ work required before a production launch decision.
 - Formal security sign-off (the packet is ready in
   [`security-signoff.md`](security-signoff.md)).
 
+## Release gates
+
+Every roadmap release gate is verified in local staging; production acceptance
+of the operator items below remains open.
+
+| Gate | Evidence |
+|---|---|
+| Tenant isolation tests pass | Forced-RLS guard over every deployed table, cross-tenant negative tests, and SCIM/schedule tenant-scoping tests |
+| Policy failures remain fail-closed | OPA test suite, malformed/outage/timeout tests, deny-by-default Rego |
+| No capability bypasses the execution kernel | Control workflows and the MCP endpoint both execute through `ExecutionKernel`; no direct database session in either path |
+| Classification and retention are explicit | Catalog classifications, Presidio redaction boundary, Object Lock retention settings |
+| Audit events are attributable and replayable | Hash-chained ledger, chain verification, and `scripts/verify-audit-evidence.py` read-back |
+| Adversarial prompt-injection and tool-abuse tests pass | Deterministic guardrail evals and MCP delegation-denial tests |
+| Resource budgets are enforced | Plan/workflow budgets, connector row/byte/time limits, request concurrency limits |
+| Rollback and cancellation are verified | Temporal cancellation tests, `scripts/test-staging-recovery.sh`, digest-pinned rollback runbook |
+
+## Deferred operator items
+
+| Item | Why it is deferred |
+|---|---|
+| Production IdP and per-customer SAML federation | Identity infrastructure is operated outside this repository |
+| Object Lock bucket in COMPLIANCE mode with legal-hold ownership | Cloud/storage account ownership |
+| Real AWS Secrets Manager entries and rotation automation | Account and secret ownership |
+| Network egress policy enforcement | Network/platform ownership |
+| Temporal production namespace, mutual TLS, dual-run window | Production environment does not exist yet |
+| Formal security sign-off and penetration test | Accountable owner decision; packet in [`security-signoff.md`](security-signoff.md) |
+
 ## Exit criteria
 
-Production launch criteria are satisfied for the defined autonomy levels. The
-remaining work is tracked as F-9 to F-11 and the operator items in
-[`product-requirements-next-session.md`](product-requirements-next-session.md).
+Production launch criteria are satisfied for the defined autonomy levels once
+the deferred operator items above are accepted or completed. Application-boundary
+work is complete; see F-6 and F-7 in
+[`product-requirements-next-session.md`](product-requirements-next-session.md)
+for the remaining product-depth items (per-connector OPA action policies and
+additional connector families).

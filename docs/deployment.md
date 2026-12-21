@@ -70,6 +70,17 @@ model provider, set the existing `ORQESTRA_MODEL_PROVIDER`, `ORQESTRA_MODEL`,
 and the secret files readable only by the local macOS user. The API key file
 may be empty for the reference provider.
 
+For per-tenant routing, set `ORQESTRA_MODEL_ROUTES` (or
+`ORQESTRA_MODEL_ROUTES_FILE`) to a JSON object with a non-empty `routes` list.
+Each route accepts `org_id` (omit for the default route), `task_kind`
+(`goal_plan`), `provider` (`reference` or `http`), `model`, `prompt_version`,
+`endpoint` (HTTP only), `api_key_setting` (an uppercase setting name read through
+the normal secret-file mechanism), and `timeout_seconds`. Startup fails closed
+unless every configured tenant resolves to a route, duplicate routes are
+rejected, and each route keeps its own provider instance and circuit breaker.
+When the setting is absent, the single route from the legacy model settings
+above is used.
+
 Production also requires an S3-compatible bucket with Object Lock enabled in
 COMPLIANCE mode. Set `ORQESTRA_AUDIT_WORM_BUCKET`, optionally
 `ORQESTRA_AUDIT_WORM_ENDPOINT`, and retain the default
@@ -235,7 +246,7 @@ prerequisite is absent; there is no permissive fallback:
 | Immutable audit (WORM) | `ORQESTRA_ENVIRONMENT=production` requires `ORQESTRA_AUDIT_WORM_BUCKET` | Startup raises in production without a bucket |
 | Connector egress/secrets | Server-owned bindings only; egress denied before secret resolution at execution time | Startup has no connector credentials; requests fail closed |
 | Embeddings | Production requires a configured `ORQESTRA_EMBEDDING_PROVIDER` (`ollama`/`openai`) | Startup raises in production when unset/`none` |
-| Model planning | `ORQESTRA_MODEL_PROVIDER` defaults to the deterministic reference planner; electing `http` additionally requires `ORQESTRA_MODEL_ENDPOINT` | Startup raises on a non-allowlisted provider; every plan is policy-validated before execution in both modes |
+| Model planning | `ORQESTRA_MODEL_PROVIDER` defaults to the deterministic reference planner; electing `http` additionally requires `ORQESTRA_MODEL_ENDPOINT`. `ORQESTRA_MODEL_ROUTES[_FILE]` optionally overrides per tenant and must cover every configured tenant. | Startup raises on a non-allowlisted provider, duplicate route, or uncovered tenant; every plan is policy-validated before execution in both modes |
 
 Secret values are read through `<NAME>_FILE` first and plain environment
 second (`control_api.settings`), so approved secret-file injections

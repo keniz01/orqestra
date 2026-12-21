@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 
 from control_api import (
@@ -18,6 +17,7 @@ from control_api.audit import (
     persist_kernel_audit,
 )
 from control_api.auth_flow import OidcSessionAuth
+from control_api.model_routing import model_plan_provider_from_environment
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
 from control_api.session_auth import SessionSecurityConfiguration
 from control_api.session_store import OpaqueSessionStore
@@ -26,6 +26,7 @@ from control_api.observability import RequestMetrics
 from control_api.settings import (
     embedding_provider_from_environment,
     is_production_environment,
+    load_json_object,
     temporal_settings_from_environment,
 )
 from control_api.temporal_runtime import TemporalRuntime
@@ -52,19 +53,15 @@ from governed_orchestrator import (
 )
 from memory_service import PostgresMemoryStore
 from read_workflows import (
-    AllowlistedPlanProvider,
     CatalogMetadataSearch,
     CatalogReadPlanBuilder,
     ContextAssembler,
     ContextPolicy,
     EvidenceCritic,
     GovernedCapabilityRouter,
-    HttpTypedPlanGenerator,
     KernelCapabilityExecutor,
     ModelReadWorkflowPlanner,
     NarrowingReadWorkflowReplanner,
-    ReferenceTypedPlanGenerator,
-    TypedPlanGenerator,
 )
 from semantic_catalog import PostgresSemanticCatalog
 
@@ -138,42 +135,9 @@ def create_application() -> AsgiGovernedReadApplication:
     capability_executor, opa = build_capability_executor(
         tenant_bindings, audit_sink, database_id, catalog
     )
-    provider_name = _required_setting("ORQESTRA_MODEL_PROVIDER", default="reference")
-    model = _required_setting("ORQESTRA_MODEL", default="reference-v1")
-    allowed_capabilities = frozenset(
-        {
-            "catalog.search_semantic_metadata",
-            "data.plan_read_query",
-        }
-    )
-    if provider_name == "reference":
-        generators: dict[str, TypedPlanGenerator] = {"reference-v1": ReferenceTypedPlanGenerator()}
-    elif provider_name == "http":
-        generators = {
-            model: HttpTypedPlanGenerator(
-                endpoint=_required_setting("ORQESTRA_MODEL_ENDPOINT"),
-                model=model,
-                prompt_version=_required_setting(
-                    "ORQESTRA_PROMPT_VERSION", default="goal-context-v1"
-                ),
-                api_key=_read_setting("ORQESTRA_MODEL_API_KEY") or None,
-                allowed_capabilities=allowed_capabilities,
-                timeout_seconds=float(
-                    _required_setting("ORQESTRA_MODEL_TIMEOUT", default="10")
-                ),
-            )
-        }
-    else:
-        raise ValueError("ORQESTRA_MODEL_PROVIDER is not allowlisted.")
     planner = ModelReadWorkflowPlanner(
-        AllowlistedPlanProvider(
-            provider=provider_name,
-            model=model,
-            prompt_version=_required_setting(
-                "ORQESTRA_PROMPT_VERSION", default="goal-context-v1"
-            ),
-            generators=generators,
-            allowed_capabilities=allowed_capabilities,
+        model_plan_provider_from_environment(
+            {org_id for org_id, _ in tenant_bindings}
         )
     )
     temporal_settings = temporal_settings_from_environment()
@@ -250,7 +214,7 @@ def _tenant_bindings() -> dict[tuple[str, str], TenantBinding]:
     raw = _read_setting("ORQESTRA_TENANT_DATABASES")
     if not raw:
         raise ValueError("ORQESTRA_TENANT_DATABASES or ORQESTRA_TENANT_DATABASES_FILE is required.")
-    data = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
+    data = load_json_object(raw, label="Tenant database configuration")
     if not isinstance(data, Mapping):
         raise ValueError("Tenant database configuration must be a JSON object.")
     bindings: dict[tuple[str, str], TenantBinding] = {}
@@ -284,17 +248,6 @@ def _tenant_bindings() -> dict[tuple[str, str], TenantBinding]:
     if not bindings:
         raise ValueError("Tenant database configuration must not be empty.")
     return bindings
-
-
-def _reject_duplicate_keys(
-    pairs: list[tuple[str, object]],
-) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"Duplicate tenant database mapping: {key}.")
-        result[key] = value
-    return result
 
 
 def _immutable_audit_sink():

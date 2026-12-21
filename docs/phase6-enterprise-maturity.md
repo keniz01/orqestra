@@ -18,6 +18,7 @@ work required before a production launch decision.
 | Registered connector families (PostgreSQL, HTTP JSON) | `packages/connector_execution/connector_execution/registry.py` |
 | Immutable external audit retention through an Object Lock sink | `packages/control_api/control_api/audit.py` |
 | Model provider boundary (reference planner, HTTP typed plan, OpenAI-compatible chat) | `packages/read_workflows` |
+| Per-tenant model/provider routing with fail-closed tenant coverage and per-route circuit breakers | `packages/control_api/control_api/model_routing.py`, `packages/read_workflows/read_workflows/planner.py` |
 | Prompt-injection guardrails and deterministic evaluation harness | `packages/memory_service/memory_service/guardrail.py`, `evals/read-workflows` |
 | Capacity smoke and backup/restore drills | `scripts/capacity_smoke.py`, `scripts/test-staging-recovery.sh` |
 | Tenant audit export | `GET /api/audit`, `apps/experience-web/src/App.tsx` |
@@ -26,8 +27,6 @@ work required before a production launch decision.
 ## Partial
 
 - **Enterprise identity.** OIDC only; SAML and SCIM are not implemented.
-- **Model/provider routing.** Providers are selected per deployment, not
-  routed per task or tenant.
 - **Multi-source connectors.** Two families are registered; catalog ingestion
   still assumes a single primary source.
 - **Dashboards and alerts.** Thresholds are documented in

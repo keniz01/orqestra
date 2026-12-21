@@ -9,6 +9,7 @@ rather than blanking a setting.
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,6 +53,23 @@ def required_setting(name: str, *, default: str | None = None) -> str:
 
 def is_production_environment() -> bool:
     return read_setting("ORQESTRA_ENVIRONMENT").lower() in _PRODUCTION_ENVIRONMENTS
+
+
+def load_json_object(raw: str, *, label: str) -> dict[str, object]:
+    """Parse a server-owned JSON object, rejecting duplicate keys."""
+
+    def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"{label} contains a duplicate key: {key}.")
+            result[key] = value
+        return result
+
+    data = json.loads(raw, object_pairs_hook=_pairs)
+    if not isinstance(data, dict):
+        raise ValueError(f"{label} must be a JSON object.")
+    return data
 
 
 WORKFLOW_BACKENDS = frozenset({"shadow", "temporal"})

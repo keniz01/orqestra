@@ -1,6 +1,6 @@
 # AI-Native Platform Roadmap
 
-**Status:** Phase 0 approved; Phase 1–4 foundations implemented
+**Status:** Phase 0 approved; Phases 1–6 implemented at the application boundary (Phase 6 operator items deferred)
 **Decision gate:** Phase 5 product implementation
 **Last reviewed:** 2026-11-27
 
@@ -114,7 +114,7 @@ Retain expert SQL as a capability-backed mode.
 **Exit:** users can complete the primary analytical workflows without authoring
 SQL while retaining expert control.
 
-## Phase 6 — Enterprise and operational maturity
+## Phase 6 — Enterprise and operational maturity — **APPLICATION BOUNDARY COMPLETE; OPERATOR ITEMS DEFERRED**
 
 Add:
 
@@ -131,7 +131,7 @@ Add:
 - capacity testing, dashboards, alerts, backup/restore drills, and formal
   security sign-off.
 
-**Exit:** production launch criteria are satisfied for defined autonomy levels.
+**Exit:** production launch criteria are satisfied for defined autonomy levels. Local staging evidence and the deferred operator items are recorded in [`phase6-enterprise-maturity.md`](phase6-enterprise-maturity.md).
 
 ## Phase 7 — Controlled expansion beyond read-only
 

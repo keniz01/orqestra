@@ -39,7 +39,10 @@ services:
       # clients (worker role and the CLI that registers the namespace).
       TEMPORAL_TLS_FRONTEND_CERT: /etc/temporal/certs/temporal.crt
       TEMPORAL_TLS_FRONTEND_KEY: /etc/temporal/certs/temporal.key
+      TEMPORAL_TLS_SERVER_CERT: /etc/temporal/certs/temporal.crt
+      TEMPORAL_TLS_SERVER_KEY: /etc/temporal/certs/temporal.key
       TEMPORAL_TLS_SERVER_CA_CERT: /etc/temporal/certs/ca.crt
+      TEMPORAL_TLS_INTERNODE_SERVER_NAME: temporal
       TEMPORAL_TLS_FRONTEND_SERVER_NAME: temporal
       TEMPORAL_TLS: "true"
       TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt

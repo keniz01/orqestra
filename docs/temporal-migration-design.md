@@ -38,7 +38,11 @@ actions, not completed claims.
   (`scripts/setup-local-temporal-tls.sh`); production auth policy, mutual
   TLS, and persistence/backup remain operator-owned.
 - Dual-run/shadow metrics during the bounded migration window, then caller
-  cutover and historical-state verification.
+  cutover and historical-state verification. Local staging 2026-12-21: the
+  governed read workload ran in `shadow` and the comparison matched with no
+  differences (`workflow.shadow_verified`); after cutover to `temporal` the
+  same goal completed with the identical query hash and row set. A longer
+  window and historical-state verification against production remain.
 
 Legacy table and custom-code removal already happened locally
 (`migrations/002_drop_legacy_workflow_engine.sql`); what remains is the same

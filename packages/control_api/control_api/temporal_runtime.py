@@ -10,6 +10,7 @@ success-shaped fallback.
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from collections.abc import Callable, Coroutine, Sequence
 from concurrent.futures import Future
@@ -20,6 +21,8 @@ from read_workflows import ReadPlanStep
 from temporalio.client import Client
 
 from .settings import TemporalSettings
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class TemporalRuntimeUnavailableError(RuntimeError):
@@ -42,6 +45,12 @@ class TemporalRuntime:
     ) -> None:
         if not settings.enabled:
             raise ValueError("TemporalRuntime requires a non-legacy backend")
+        _LOGGER.info(
+            "temporal_runtime_configured address=%s tls=%s ca=%s",
+            settings.address,
+            settings.tls,
+            settings.tls_ca is not None,
+        )
         self._factory = client_factory or (lambda: self._connect(settings))
         self._connect_timeout = connect_timeout_seconds
         self._call_timeout = call_timeout_seconds

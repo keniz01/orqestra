@@ -341,11 +341,13 @@ class WorkflowBackendService:
         self, principal: Principal, task: Task, plan: ReadWorkflowPlan
     ) -> GovernedReadOutcome:
         temporal_outcome: GovernedWorkflowOutcome | None = None
+        temporal_error: str | None = None
         try:
             temporal_outcome = self._runtime.run_workflow(
                 principal, task.task_id, plan.steps
             )
-        except Exception:
+        except Exception as exc:
+            temporal_error = type(exc).__name__
             temporal_outcome = None
         legacy_results = [
             self._execute_legacy_step(principal, task.task_id, step)
@@ -356,7 +358,11 @@ class WorkflowBackendService:
                 principal,
                 task.task_id,
                 matched=False,
-                differences=("temporal unavailable or failed",),
+                differences=(
+                    "temporal unavailable or failed"
+                    if temporal_error is None
+                    else f"temporal unavailable or failed ({temporal_error})",
+                ),
             )
         else:
             report = shadow_verify(

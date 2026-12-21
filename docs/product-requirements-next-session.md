@@ -75,7 +75,7 @@ operations.
 | F-18 | Per-tenant database roles | Local staging 2026-12-21: roles provisioned; read allowed, write denied, RLS bypass denied, missing context returns no rows |
 | F-19 | Network egress policy | Allowlist documented in `docs/network-egress-allowlist.md`; enforcement evidence remains operator-owned |
 | F-20 | WORM/Object Lock bucket | Local staging 2026-12-21: `docker-compose.wave2-worm.yml` (RustFS) enforces COMPLIANCE retention; delete, retention shortening, and overwrite denied; production bucket remains operator-owned |
-| F-21 | Temporal production namespace/TLS/backup + dual-run window + cutover | Local staging 2026-12-21: server-authenticated TLS verified end-to-end (correct CA connects; plaintext, system trust store, and CA-without-TLS rejected), and the backup/restore drill matches row counts; mutual TLS and the dual-run window remain |
+| F-21 | Temporal production namespace/TLS/backup + dual-run window + cutover | Local staging 2026-12-21: server-authenticated TLS verified end-to-end (correct CA connects; plaintext, system trust store, and CA-without-TLS rejected), and the backup/restore drill matches row counts; the bounded dual-run window matched with no differences and the cutover to `temporal` reproduced the same query hash and rows; mutual TLS remains |
 | F-22 | Presidio/OpenMetadata production endpoints | Local staging 2026-12-21: live Presidio redaction verified (anonymizer payload fixed to the documented top-level `new_value`), cross-tenant denied; OpenMetadata overlay verified earlier |
 | F-23 | Authenticated ZAP scan |
 | F-24 | Formal security sign-off | Packet ready for signature in `docs/security-signoff.md` |

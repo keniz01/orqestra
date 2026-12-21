@@ -24,6 +24,8 @@ bypass row-level security.
 | `semantic_facts` | `org_id` | Forced RLS; `app.org_id` policy | Complete repository slice |
 | `catalog_embeddings` | `org_id` | Forced RLS; `app.org_id` policy | Complete repository slice |
 | `embedding_jobs` | `org_id` | Forced RLS; `app.org_id` policy | Complete repository slice |
+| `temporal_step_results` | `org_id` | Forced RLS; `app.org_id` policy (migration 002) | Complete |
+| `approval_requests` | `org_id` | Forced RLS; `app.org_id` policy (migrations 003–004) | Complete |
 
 ## Migration invariants
 
@@ -41,8 +43,11 @@ bypass row-level security.
 ## Remaining work
 
 1. Operator action: apply `scripts/provision-postgres-roles.sql` per tenant
-   database and run role smoke tests (wave2 action 3).
-2. Verify the inventory against every production query and retained table as
-   new tables land.
+   database and run role smoke tests (wave2 action 3). Applied and smoke-tested
+   on local staging (2026-12-21); production tenant databases remain
+   operator-owned.
+2. `test_every_application_table_enforces_forced_row_level_security` now fails
+   the live suite when any deployed table lacks forced RLS or a policy, so the
+   inventory cannot drift silently.
 3. Workflow reliability tables were removed at Temporal cutover (migration
    002); `temporal_step_results` carries the same forced-RLS tenant policy.

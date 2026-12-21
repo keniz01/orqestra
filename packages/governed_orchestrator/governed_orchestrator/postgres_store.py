@@ -466,9 +466,12 @@ class PostgresControlPlaneStore:
         principal: Principal,
         *,
         task_id: str | None = None,
+        limit: int | None = None,
     ) -> tuple[GovernanceEvent, ...]:
         if task_id is not None and not task_id.strip():
             raise ValueError("task_id must not be empty when provided")
+        if limit is not None and limit < 1:
+            raise ValueError("limit must be positive when provided")
         query = """
             SELECT * FROM governance_events
             WHERE org_id = %s
@@ -477,10 +480,16 @@ class PostgresControlPlaneStore:
         if task_id is not None:
             query += " AND task_id = %s"
             params.append(task_id)
-        query += " ORDER BY sequence"
+        if limit is None:
+            query += " ORDER BY sequence"
+        else:
+            query += " ORDER BY sequence DESC LIMIT %s"
+            params.append(limit)
         with self._connect() as connection:
             set_tenant_context(connection, principal.org_id)
             rows = connection.execute(query, tuple(params)).fetchall()
+        if limit is not None:
+            rows = rows[::-1]
         return tuple(_event_from_row(row) for row in rows)
 
     def save_report(self, org_id: str, report: ReadWorkflowReport) -> None:
@@ -586,8 +595,14 @@ class PostgresGovernanceLedger:
     def append(self, event: GovernanceEvent) -> None:
         self._store.append(event)
 
-    def events_for(self, principal: Principal, *, task_id: str | None = None) -> tuple[GovernanceEvent, ...]:
-        return self._store.events_for(principal, task_id=task_id)
+    def events_for(
+        self,
+        principal: Principal,
+        *,
+        task_id: str | None = None,
+        limit: int | None = None,
+    ) -> tuple[GovernanceEvent, ...]:
+        return self._store.events_for(principal, task_id=task_id, limit=limit)
 
 
 class PostgresWorkflowReportStore:

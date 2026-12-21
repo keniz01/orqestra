@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from execution_kernel import Principal
+from governance import GovernanceEvent
 from governed_orchestrator import GovernedReadOutcome
 from read_workflows import GovernedContext, ReadWorkflowReport
 
@@ -80,10 +81,13 @@ class GovernedReadControl:
         context_provider: ReadContextProvider,
         *,
         canceller: Callable[[Principal, str], None] | None = None,
+        audit_reader: Callable[[Principal, int], tuple[GovernanceEvent, ...]]
+        | None = None,
     ) -> None:
         self._service = service
         self._context_provider = context_provider
         self._canceller = canceller
+        self._audit_reader = audit_reader
 
     def submit(self, principal: Principal, request: GoalRequest) -> GoalResponse:
         context = self._context_provider.build(principal, request.goal)
@@ -115,6 +119,15 @@ class GovernedReadControl:
         if limit < 1 or limit > 100:
             raise ValueError("limit must be between 1 and 100")
         return self._service.reports_for(principal, limit=limit)
+
+    def audit_events(
+        self, principal: Principal, *, limit: int = 100
+    ) -> tuple[GovernanceEvent, ...]:
+        if limit < 1 or limit > 500:
+            raise ValueError("limit must be between 1 and 500")
+        if self._audit_reader is None:
+            raise RuntimeError("Audit export is not configured.")
+        return self._audit_reader(principal, limit)
 
     @staticmethod
     def _response(outcome: GovernedReadOutcome) -> GoalResponse:

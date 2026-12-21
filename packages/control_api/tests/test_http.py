@@ -15,6 +15,7 @@ from approval_plane import (
 )
 from control_api import ApprovalInboxControl, WsgiGovernedReadApplication
 from execution_kernel import Principal
+from governance import GovernanceEvent
 from read_workflows import ReadWorkflowReport, WorkflowResultState
 
 EXPIRES_AT = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -52,6 +53,17 @@ class Control:
 
     def reports_for(self, principal, *, limit):
         return (self.report,)[:limit]
+
+    def audit_events(self, principal, *, limit):
+        return (
+            GovernanceEvent(
+                org_id=principal.org_id,
+                event_type="workflow.started",
+                actor_user_id=principal.user_id,
+                decision="allow",
+                reason="test event",
+            ),
+        )[:limit]
 
     def resume(self, principal, trace_id):
         if trace_id != self.report.trace_id:
@@ -262,3 +274,30 @@ def test_http_adapter_reports_unconfigured_approval_inbox():
 
     assert list_response[0] == "501 Not Implemented"
     assert decide_response[0] == "501 Not Implemented"
+
+
+def test_audit_export_returns_tenant_events():
+    app = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+    )
+
+    response, payload = call(app, "GET", "/api/audit", headers={"QUERY_STRING": "limit=10"})
+
+    assert response[0] == "200 OK"
+    assert [event["event_type"] for event in payload["events"]] == [
+        "workflow.started"
+    ]
+    assert payload["events"][0]["org_id"] == "org-1"
+
+
+def test_audit_export_rejects_an_invalid_limit():
+    app = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+    )
+
+    response, payload = call(app, "GET", "/api/audit", headers={"QUERY_STRING": "limit=nope"})
+
+    assert response[0] == "400 Bad Request"
+    assert payload == {"error": "Invalid request."}

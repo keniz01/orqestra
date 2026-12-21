@@ -57,6 +57,30 @@ export default function App() {
     };
   }, []);
 
+  async function downloadAudit() {
+    setError("");
+    try {
+      const response = await fetch(`${apiBase}/api/audit?limit=500`, {
+        credentials: "include",
+      });
+      if (!response.ok) {
+        throw new Error("Audit export failed.");
+      }
+      const payload = (await response.json()) as unknown;
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "orqestra-audit.json";
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Audit export failed.");
+    }
+  }
+
   async function submitGoal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -160,6 +184,21 @@ export default function App() {
       </section>
 
       <Approvals />
+
+      <section className="card" aria-labelledby="audit-heading">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Audit</p>
+            <h2 id="audit-heading">Tenant audit trail</h2>
+          </div>
+          <button className="suggestion" type="button" onClick={downloadAudit}>
+            Export audit trail
+          </button>
+        </div>
+        <p className="section-intro">
+          Download this tenant's recorded governance events as JSON.
+        </p>
+      </section>
 
       {history.length > 0 && (
         <section className="card history" aria-labelledby="history-heading">

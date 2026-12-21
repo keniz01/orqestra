@@ -1,0 +1,55 @@
+groups:
+  - name: orqestra-control
+    rules:
+      - alert: OrqestraAuthenticationFailures
+        expr: sum(rate(orqestra_http_requests_total{status=~"401|403"}[1m])) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Authentication failures exceed the documented threshold.
+      - alert: OrqestraProviderFailures
+        expr: sum(rate(orqestra_model_provider_events_total{event="failure"}[1m])) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Model provider failures exceed the documented threshold.
+      - alert: OrqestraProviderCircuitOpen
+        expr: increase(orqestra_model_provider_events_total{event="circuit_open"}[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: A model provider circuit breaker opened.
+      - alert: OrqestraCapabilityDenials
+        expr: sum(rate(orqestra_policy_decisions_total{decision="deny"}[1m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Capability denials are sustained.
+      - alert: OrqestraRequestLatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(orqestra_http_request_duration_seconds_bucket[5m]))) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: p95 request latency exceeds two seconds.
+      - alert: OrqestraReadinessFailures
+        expr: increase(orqestra_readiness_checks_total{result="not_ready"}[5m]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: Readiness probes failed three or more times.
+      - alert: OrqestraWorkflowFailures
+        expr: increase(orqestra_workflow_outcomes_total{state=~"failed|blocked"}[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: A governed workflow reached a failed or blocked terminal state.
+      - alert: OrqestraAuditDeliveryFailure
+        expr: increase(orqestra_audit_delivery_failures_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Immutable audit evidence delivery failed.

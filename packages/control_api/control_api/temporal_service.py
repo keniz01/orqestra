@@ -87,6 +87,7 @@ class WorkflowBackendService:
         approvals: ApprovalCoordinator | None = None,
         approval_required: frozenset[str] = frozenset(),
         approval_ttl_seconds: int = 3_600,
+        outcome_recorder: Callable[[str], None] | None = None,
     ) -> None:
         if backend not in {"shadow", "temporal"}:
             raise ValueError("WorkflowBackendService requires shadow or temporal")
@@ -117,6 +118,7 @@ class WorkflowBackendService:
         self._runner = runner or ResultAssemblingReadWorkflowRunner()
         self._critic = critic
         self._shadow_recorder = shadow_recorder
+        self._outcome_recorder = outcome_recorder
 
     # -- goal entry point (same shape GovernedReadControl expects) ----------
 
@@ -491,6 +493,8 @@ class WorkflowBackendService:
         self, principal: Principal, task: Task, result: ReadWorkflowResult
     ) -> GovernedReadOutcome:
         updated = replace(result, trace_id=task.task_id)
+        if self._outcome_recorder is not None:
+            self._outcome_recorder(updated.state.value)
         report = ReadWorkflowReport.from_result(
             task.goal, updated, trace_id=task.task_id
         )

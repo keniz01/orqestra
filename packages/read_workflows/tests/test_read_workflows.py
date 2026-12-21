@@ -477,3 +477,22 @@ def test_routed_plan_provider_assert_covers_every_tenant():
 
     with pytest.raises(PermissionError, match="route"):
         provider.assert_covers(["org-1", "org-2"])
+
+
+def test_http_plan_generator_reports_provider_failures_and_circuit_opening():
+    events: list[str] = []
+    generator = _http_generator(
+        _Transport([OSError("down")]),
+        retry_policy=RetryPolicy(max_attempts=1),
+        circuit_failure_threshold=1,
+        observer=events.append,
+    )
+
+    with pytest.raises(RuntimeError, match="provider"):
+        generator.generate(
+            Principal(user_id="user-1", org_id="org-1"),
+            "read revenue",
+            GovernedContext("org-1"),
+        )
+
+    assert events == ["failure", "circuit_open"]

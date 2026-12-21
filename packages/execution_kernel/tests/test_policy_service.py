@@ -82,3 +82,24 @@ def test_adapter_fails_closed_on_tenant_mismatch():
 
     assert decision.allowed is False
     assert "tenant mismatch" in decision.reason
+
+
+def test_adapter_records_each_decision_including_failures():
+    class AllowingService:
+        def decide(self, request):
+            return PolicyDecisionResponse(True, "allowed", provenance())
+
+    class FailingService:
+        def decide(self, request):
+            raise ConnectionError("service is down")
+
+    decisions: list[bool] = []
+
+    OpaPolicyEvaluator(
+        AllowingService(), decision_recorder=decisions.append
+    ).evaluate(make_request())
+    OpaPolicyEvaluator(
+        FailingService(), decision_recorder=decisions.append
+    ).evaluate(make_request())
+
+    assert decisions == [True, False]

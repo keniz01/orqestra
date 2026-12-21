@@ -148,14 +148,22 @@ class OpaPolicyEvaluator(PolicyEvaluator):
         *,
         timeout_seconds: float = 1.0,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        decision_recorder: Callable[[bool], None] | None = None,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         self._service = service
         self._timeout_seconds = timeout_seconds
         self._clock = clock
+        self._decision_recorder = decision_recorder
 
     def evaluate(self, request: CapabilityRequest) -> PolicyDecision:
+        decision = self._evaluate(request)
+        if self._decision_recorder is not None:
+            self._decision_recorder(decision.allowed)
+        return decision
+
+    def _evaluate(self, request: CapabilityRequest) -> PolicyDecision:
         decision_request = PolicyDecisionRequest.from_capability_request(request)
         executor = ThreadPoolExecutor(max_workers=1)
         try:

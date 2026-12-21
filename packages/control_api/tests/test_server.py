@@ -6,6 +6,7 @@ import pytest
 from control_api.audit import (
     GovernanceAuditSink,
     ImmutableAuditDeliveryError,
+    ObservedAuditSink,
     S3ObjectLockAuditSink,
     persist_kernel_audit,
 )
@@ -159,3 +160,40 @@ def test_production_audit_sink_requires_and_wires_worm_configuration(
 def test_production_audit_sink_fails_without_worm_bucket():
     with pytest.raises(ValueError, match="Audit WORM bucket must not be empty"):
         S3ObjectLockAuditSink.from_environment(bucket="")
+
+
+def test_observed_audit_sink_counts_failures_and_keeps_failing_closed():
+    failures: list[None] = []
+
+    class _Sink:
+        def __init__(self) -> None:
+            self.events = []
+
+        def append(self, event) -> None:
+            if getattr(event, "org_id", None) == "org-fail":
+                raise ImmutableAuditDeliveryError("external sink unavailable")
+            self.events.append(event)
+
+    sink = _Sink()
+    observed = ObservedAuditSink(sink, on_failure=lambda: failures.append(None))
+    good = GovernanceEvent(
+        org_id="org-1",
+        event_type="test",
+        actor_user_id="user-1",
+        decision="allow",
+        reason="test",
+    )
+    bad = GovernanceEvent(
+        org_id="org-fail",
+        event_type="test",
+        actor_user_id="user-1",
+        decision="allow",
+        reason="test",
+    )
+
+    observed.append(good)
+    with pytest.raises(ImmutableAuditDeliveryError):
+        observed.append(bad)
+
+    assert sink.events == [good]
+    assert failures == [None]

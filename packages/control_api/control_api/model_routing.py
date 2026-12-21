@@ -7,7 +7,7 @@ settings. Client input, goals, and model output never choose a route.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from read_workflows import (
     DEFAULT_TASK_KIND,
@@ -42,12 +42,14 @@ _SETTING_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 
 def model_plan_provider_from_environment(
     org_ids: Iterable[str],
+    *,
+    observer: Callable[[str], None] | None = None,
 ) -> RoutedPlanProvider:
     """Build the routed plan provider and require coverage for every tenant."""
 
     raw = read_setting("ORQESTRA_MODEL_ROUTES")
     if not raw:
-        provider = RoutedPlanProvider((_legacy_route(),))
+        provider = RoutedPlanProvider((_legacy_route(observer),))
     else:
         data = load_json_object(raw, label="Model route configuration")
         unknown = set(data) - {"routes"}
@@ -58,12 +60,14 @@ def model_plan_provider_from_environment(
             raise ValueError(
                 "Model route configuration requires a non-empty routes list."
             )
-        provider = RoutedPlanProvider([_route(entry) for entry in entries])
+        provider = RoutedPlanProvider(
+            [_route(entry, observer) for entry in entries]
+        )
     provider.assert_covers(tuple(org_ids))
     return provider
 
 
-def _legacy_route() -> ModelRoute:
+def _legacy_route(observer: Callable[[str], None] | None) -> ModelRoute:
     return _build_route(
         org_id=None,
         task_kind=DEFAULT_TASK_KIND,
@@ -75,10 +79,13 @@ def _legacy_route() -> ModelRoute:
         endpoint=read_setting("ORQESTRA_MODEL_ENDPOINT"),
         api_key_setting="ORQESTRA_MODEL_API_KEY",
         timeout_seconds=required_setting("ORQESTRA_MODEL_TIMEOUT", default="10"),
+        observer=observer,
     )
 
 
-def _route(entry: object) -> ModelRoute:
+def _route(
+    entry: object, observer: Callable[[str], None] | None
+) -> ModelRoute:
     if not isinstance(entry, Mapping):
         raise ValueError("Each model route must be a JSON object.")
     unknown = set(entry) - _ROUTE_FIELDS
@@ -113,6 +120,7 @@ def _route(entry: object) -> ModelRoute:
             "timeout_seconds",
             required_setting("ORQESTRA_MODEL_TIMEOUT", default="10"),
         ),
+        observer=observer,
     )
 
 
@@ -126,6 +134,7 @@ def _build_route(
     endpoint: object,
     api_key_setting: object,
     timeout_seconds: object,
+    observer: Callable[[str], None] | None,
 ) -> ModelRoute:
     if provider not in _PROVIDERS:
         raise ValueError("ORQESTRA model provider is not allowlisted.")
@@ -164,6 +173,7 @@ def _build_route(
             api_key=read_setting(api_key_setting) or None,
             allowed_capabilities=PLANNING_ALLOWED_CAPABILITIES,
             timeout_seconds=timeout,
+            observer=observer,
         )
     return ModelRoute(
         provider=provider,

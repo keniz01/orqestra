@@ -13,6 +13,7 @@ from control_api import (
 from approval_plane import PostgresApprovalRepository
 from control_api.audit import (
     GovernanceAuditSink,
+    ObservedAuditSink,
     S3ObjectLockAuditSink,
     persist_kernel_audit,
 )
@@ -71,12 +72,14 @@ def build_capability_executor(
     audit_sink: GovernanceAuditSink,
     database_id: str,
     catalog: PostgresSemanticCatalog,
+    metrics: RequestMetrics | None = None,
 ) -> tuple[GovernedCapabilityRouter, OpaPolicyService]:
     """Build the governed capability boundary shared by control and worker."""
     opa = OpaPolicyService.from_environment()
     policy = OpaPolicyEvaluator(
         opa,
         timeout_seconds=float(_required_setting("ORQESTRA_OPA_TIMEOUT", default="1.0")),
+        decision_recorder=metrics.record_policy if metrics is not None else None,
     )
     kernel = ExecutionKernel(
         tenants=TenantBindingRegistry(tenant_bindings),
@@ -109,6 +112,7 @@ class _CatalogContextProvider:
 def create_application() -> AsgiGovernedReadApplication:
     """Build the service from server-owned environment and secret-file settings."""
 
+    metrics = RequestMetrics()
     sessions = OpaqueSessionStore.from_environment()
     session_auth = OidcSessionAuth(
         AuthlibOidcClient(OidcClientConfiguration.from_environment()),
@@ -125,7 +129,9 @@ def create_application() -> AsgiGovernedReadApplication:
         embedding_provider=embedding_provider,
     )
     control_store = PostgresControlPlaneStore(control_database_dsn)
-    audit_sink = GovernanceAuditSink(control_store, _immutable_audit_sink())
+    audit_sink = GovernanceAuditSink(
+        control_store, _immutable_audit_sink(metrics)
+    )
     control_store.set_event_sink(audit_sink.append)
     approval_repository = PostgresApprovalRepository(
         control_database_dsn, event_sink=audit_sink.append
@@ -133,15 +139,15 @@ def create_application() -> AsgiGovernedReadApplication:
     approvals = ApprovalInboxControl(approval_repository)
     approval_coordinator = ApprovalCoordinator(approval_repository)
     capability_executor, opa = build_capability_executor(
-        tenant_bindings, audit_sink, database_id, catalog
+        tenant_bindings, audit_sink, database_id, catalog, metrics
     )
     planner = ModelReadWorkflowPlanner(
         model_plan_provider_from_environment(
-            {org_id for org_id, _ in tenant_bindings}
+            {org_id for org_id, _ in tenant_bindings},
+            observer=metrics.record_provider_event,
         )
     )
     temporal_settings = temporal_settings_from_environment()
-    metrics = RequestMetrics()
     runtime = TemporalRuntime(temporal_settings)
     approval_required = frozenset(
         capability.strip()
@@ -169,6 +175,7 @@ def create_application() -> AsgiGovernedReadApplication:
             _required_setting("ORQESTRA_APPROVAL_TTL_SECONDS", default="3600")
         ),
         shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
+        outcome_recorder=metrics.record_workflow,
     )
     control = GovernedReadControl(
         backend_service,
@@ -207,6 +214,7 @@ def create_application() -> AsgiGovernedReadApplication:
         max_goal_chars=int(
             _required_setting("ORQESTRA_MAX_GOAL_CHARS", default="2000")
         ),
+        metrics_enabled=_metrics_enabled(),
     )
 
 
@@ -250,10 +258,17 @@ def _tenant_bindings() -> dict[tuple[str, str], TenantBinding]:
     return bindings
 
 
-def _immutable_audit_sink():
+def _metrics_enabled() -> bool:
+    value = _read_setting("ORQESTRA_METRICS_ENABLED").lower() or "false"
+    if value not in {"true", "false", "1", "0"}:
+        raise ValueError("ORQESTRA_METRICS_ENABLED must be a boolean.")
+    return value in {"true", "1"}
+
+
+def _immutable_audit_sink(metrics: RequestMetrics | None = None):
     if not is_production_environment():
         return None
-    return S3ObjectLockAuditSink.from_environment(
+    sink = S3ObjectLockAuditSink.from_environment(
         bucket=_required_setting("ORQESTRA_AUDIT_WORM_BUCKET"),
         prefix=_required_setting("ORQESTRA_AUDIT_WORM_PREFIX", default="orqestra-audit"),
         endpoint_url=_read_setting("ORQESTRA_AUDIT_WORM_ENDPOINT") or None,
@@ -262,6 +277,9 @@ def _immutable_audit_sink():
             _required_setting("ORQESTRA_AUDIT_WORM_RETENTION_DAYS", default="2555")
         ),
     )
+    if metrics is None:
+        return sink
+    return ObservedAuditSink(sink, on_failure=metrics.record_audit_delivery_failure)
 
 
 _app: AsgiGovernedReadApplication | None = None

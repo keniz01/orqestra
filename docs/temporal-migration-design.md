@@ -35,8 +35,10 @@ actions, not completed claims.
 - Provisioned production Temporal namespace, worker identity, TLS/auth, and
   persistence/backup (wave2-operations action 6). Local staging runs the
   frontend with server-authenticated TLS from a generated local CA
-  (`scripts/setup-local-temporal-tls.sh`); production auth policy, mutual
-  TLS, and persistence/backup remain operator-owned.
+  (`scripts/setup-local-temporal-tls.sh`); mutual TLS is verified locally
+  through an nginx gRPC proxy (`docker-compose.wave2-temporal-mtls.yml`,
+  `tests/integration/test_temporal_mtls_live.py`). Production auth policy and
+  certificate ownership remain operator-owned.
 - Dual-run/shadow metrics during the bounded migration window, then caller
   cutover and historical-state verification. Local staging 2026-12-21: the
   governed read workload ran in `shadow` and the comparison matched with no

@@ -160,3 +160,51 @@ def test_temporal_tls_ca_must_be_readable(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="not readable"):
         temporal_settings_from_environment()
+
+
+def test_temporal_tls_client_certificate_builds_mutual_tls_config(monkeypatch, tmp_path):
+    from temporalio.client import TLSConfig
+
+    from control_api.settings import temporal_settings_from_environment
+
+    ca = tmp_path / "ca.crt"
+    ca.write_bytes(b"ca-certificate")
+    cert = tmp_path / "client.crt"
+    cert.write_bytes(b"client-certificate")
+    key = tmp_path / "client.key"
+    key.write_bytes(b"client-key")
+    monkeypatch.setenv("ORQESTRA_WORKFLOW_BACKEND", "temporal")
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_ADDRESS", "temporal:7233")
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS", "true")
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS_CA_FILE", str(ca))
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS_CLIENT_CERT_FILE", str(cert))
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS_CLIENT_KEY_FILE", str(key))
+
+    config = temporal_settings_from_environment().tls_config
+
+    assert isinstance(config, TLSConfig)
+    assert config.server_root_ca_cert == b"ca-certificate"
+    assert config.client_cert == b"client-certificate"
+    assert config.client_private_key == b"client-key"
+
+
+def test_temporal_tls_client_certificate_requires_key_and_tls(monkeypatch, tmp_path):
+    from control_api.settings import temporal_settings_from_environment
+
+    cert = tmp_path / "client.crt"
+    cert.write_bytes(b"client-certificate")
+    monkeypatch.setenv("ORQESTRA_WORKFLOW_BACKEND", "temporal")
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS", "true")
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS_CLIENT_CERT_FILE", str(cert))
+    monkeypatch.delenv("ORQESTRA_TEMPORAL_TLS_CLIENT_KEY_FILE", raising=False)
+
+    with pytest.raises(ValueError, match="together"):
+        temporal_settings_from_environment()
+
+    key = tmp_path / "client.key"
+    key.write_bytes(b"client-key")
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS_CLIENT_KEY_FILE", str(key))
+    monkeypatch.setenv("ORQESTRA_TEMPORAL_TLS", "false")
+
+    with pytest.raises(ValueError, match="requires ORQESTRA_TEMPORAL_TLS"):
+        temporal_settings_from_environment()

@@ -55,7 +55,7 @@ operations.
 | F-8 | Approval inbox UX + JIT approval flow | Approval plane exists server-side; no UI | P1 |
 | F-9 | Agent identity / delegated capability tokens + MCP surface | Roadmap Phase 6 | P2 |
 | F-10 | Audit UI/export and operational dashboards | Roadmap Phase 6 | P2 |
-| F-11 | Capacity validation and backup/restore drills | Roadmap Phase 6 | P2 |
+| F-11 | Capacity validation and backup/restore drills | Local staging 2026-12-21: `scripts/capacity_smoke.py` completed 8/8 concurrent governed reads (p50 2.05s, p95 2.07s); Temporal backup/restore drill matched row counts; control-DB drill runs in `test-staging-recovery.sh` | P2 |
 
 ### C. Security-plan phases still open
 

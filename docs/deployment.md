@@ -365,8 +365,9 @@ clients.
 - **Connector secret rotation:** rotate the JSON secret in AWS Secrets Manager
   (or the local emulator) under the binding's `connectors/<org>/<database>`
   reference; the runtime role reads are audited by the secret manager.
-  Rotation needs no redeploy. Record rotation evidence per
-  `docs/security-hardening-wave2-operations.md` operator action 2.
+  Rotation needs no redeploy. After rotating, append redacted evidence to the
+  ledger with
+  `python3 scripts/record-rotation-evidence.py --org <org> --actor <actor> --credential connectors/<org>/<database>`.
 - **Session/identity rotation:** OIDC signing-key rotation is owned by the
   issuer; existing opaque sessions remain valid until TTL or explicit
   revocation. Revoke sessions server-side (Redis) when credentials are
@@ -391,6 +392,9 @@ clients.
   bucket/Object Lock retention configured at deploy time
   (`ORQESTRA_AUDIT_WORM_RETENTION_DAYS`, default 2555). Legal hold is an
   operator action on the bucket; application code never deletes audit rows.
+- **Evidence read-back:** `python3 scripts/verify-audit-evidence.py --org <org>`
+  recomputes every retained object hash, cross-checks it against the ledger,
+  and fails on any missing, extra, or tampered object.
 
 ## Networking and optional HTTPS
 

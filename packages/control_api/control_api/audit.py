@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
-from execution_kernel import AuditEvent
+from execution_kernel import AuditEvent, Principal
 from governance import GovernanceEvent
 
 
@@ -70,7 +70,7 @@ class S3ObjectLockAuditSink:
         )
 
     def append(self, event: GovernanceEvent) -> None:
-        payload = _immutable_payload(event)
+        payload = immutable_audit_payload(event)
         body = json.dumps(
             payload,
             sort_keys=True,
@@ -143,7 +143,7 @@ class GovernanceAuditSink:
             self._immutable_sink.append(event)
 
 
-def _immutable_payload(event: GovernanceEvent) -> dict[str, Any]:
+def immutable_audit_payload(event: GovernanceEvent) -> dict[str, Any]:
     return {
         "event_id": event.event_id,
         "org_id": event.org_id,
@@ -157,6 +157,41 @@ def _immutable_payload(event: GovernanceEvent) -> dict[str, Any]:
         "payload": dict(event.payload),
         "occurred_at": event.occurred_at.astimezone(timezone.utc).isoformat(),
     }
+
+
+def record_credential_rotation(
+    appender: GovernanceEventAppender,
+    principal: Principal,
+    *,
+    credential_reference: str,
+    rotated_at: datetime | None = None,
+) -> GovernanceEvent:
+    """Append a redacted credential-rotation event; never the secret value."""
+
+    if not isinstance(credential_reference, str) or not credential_reference.strip():
+        raise ValueError("credential_reference must be a non-empty string")
+    reference = credential_reference.strip()
+    if len(reference) > 512 or any(
+        ord(character) < 32 or ord(character) == 127 for character in reference
+    ):
+        raise ValueError("credential_reference must be bounded text")
+    timestamp = rotated_at or datetime.now(timezone.utc)
+    if timestamp.tzinfo is None:
+        raise ValueError("rotated_at must include timezone information")
+    event = GovernanceEvent(
+        org_id=principal.org_id,
+        event_type="credential.rotated",
+        actor_user_id=principal.user_id,
+        decision="allow",
+        reason="Credential rotated.",
+        capability="credential.rotation",
+        payload={
+            "credential_reference": reference,
+            "rotated_at": timestamp.astimezone(timezone.utc).isoformat(),
+        },
+    )
+    appender.append(event)
+    return event
 
 
 def _raise_immutable_delivery_error(

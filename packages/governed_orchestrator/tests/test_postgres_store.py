@@ -162,3 +162,36 @@ def test_postgres_governance_audit_chain_detects_tampering():
 
     with pytest.raises(LedgerConflict, match="hash chain"):
         store.verify_audit_chain(principal)
+
+
+def test_postgres_events_for_limit_returns_the_newest_events_in_order():
+    dsn = _dsn()
+    org_id = f"org-limit-{__import__('uuid').uuid4()}"
+    principal = Principal("user-1", org_id, frozenset({"viewer"}))
+    store = PostgresControlPlaneStore(dsn)
+    first = GovernanceEvent(
+        org_id=org_id,
+        event_type="test.first",
+        actor_user_id="user-1",
+        decision="allow",
+        reason="first",
+    )
+    second = GovernanceEvent(
+        org_id=org_id,
+        event_type="test.second",
+        actor_user_id="user-1",
+        decision="allow",
+        reason="second",
+    )
+    store.append(first)
+    store.append(second)
+
+    assert [event.event_type for event in store.events_for(principal)] == [
+        "test.first",
+        "test.second",
+    ]
+    assert [
+        event.event_type for event in store.events_for(principal, limit=1)
+    ] == ["test.second"]
+    with pytest.raises(ValueError):
+        store.events_for(principal, limit=0)

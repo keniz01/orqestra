@@ -208,6 +208,35 @@ class WsgiGovernedReadApplication:
                 current_request_id,
                 started,
             )
+        if method == "GET" and path == "/api/audit":
+            try:
+                limit = int(parse_qs(str(environ.get("QUERY_STRING", ""))).get(
+                    "limit", ["100"]
+                )[0])
+                events = self._control.audit_events(principal, limit=limit)
+            except (TypeError, ValueError):
+                return self._response(
+                    start_response,
+                    "400 Bad Request",
+                    {"error": "Invalid request."},
+                    current_request_id,
+                    started,
+                )
+            except RuntimeError:
+                return self._response(
+                    start_response,
+                    "501 Not Implemented",
+                    {"error": "Audit export is not configured."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "200 OK",
+                {"events": [_audit_json(event) for event in events]},
+                current_request_id,
+                started,
+            )
         if method == "POST" and path.startswith("/api/workflows/") and path.endswith("/cancel"):
             trace_id = path.removeprefix("/api/workflows/").removesuffix("/cancel")
             try:
@@ -458,6 +487,22 @@ def _report_json(report: ReadWorkflowReport) -> dict[str, object]:
             if report.critique is not None
             else None
         ),
+    }
+
+
+def _audit_json(event) -> dict[str, object]:
+    return {
+        "event_id": event.event_id,
+        "org_id": event.org_id,
+        "event_type": event.event_type,
+        "actor_user_id": event.actor_user_id,
+        "decision": event.decision,
+        "reason": event.reason,
+        "task_id": event.task_id,
+        "approval_id": event.approval_id,
+        "capability": event.capability,
+        "payload": dict(event.payload),
+        "occurred_at": event.occurred_at.isoformat(),
     }
 
 

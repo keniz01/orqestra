@@ -19,6 +19,10 @@ class Control:
     def report_for(self, principal, trace_id):
         return None
 
+    def reports_for(self, principal, *, limit):
+        self.limit = limit
+        return ()
+
 
 def call(app, scope, messages):
     received = iter(messages)
@@ -67,3 +71,21 @@ def test_asgi_bridges_authenticated_request_to_wsgi_boundary():
 
     assert sent[0]["status"] == 404
     assert json.loads(sent[1]["body"]) == {"error": "Report not found."}
+
+
+def test_asgi_forwards_the_query_string_to_the_wsgi_boundary():
+    control = Control()
+    sent = call(
+        AsgiGovernedReadApplication(control, Resolver()),
+        {
+            "type": "http",
+            "path": "/api/workflows",
+            "query_string": b"limit=2",
+            "method": "GET",
+            "headers": [],
+        },
+        [{"type": "http.request", "body": b"", "more_body": False}],
+    )
+
+    assert sent[0]["status"] == 200
+    assert control.limit == 2

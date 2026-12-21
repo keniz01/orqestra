@@ -14,6 +14,62 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$report_dir"
 cp "$script_dir/zap-baseline.conf" "$report_dir/zap-baseline.conf"
 
+# Optional authenticated scan: log in once through the deployment's OIDC flow
+# and inject the resulting session cookie into every ZAP request. The cookie
+# is written to the mounted report directory, never to the command line.
+auth_args=()
+if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
+  : "${ZAP_AUTH_PASSWORD_FILE:?Set ZAP_AUTH_PASSWORD_FILE for an authenticated scan}"
+  auth_base="${ZAP_AUTH_BASE_URL:-$target}"
+  jar="$(mktemp)"
+  trap 'rm -f "$jar"' EXIT
+  login_html="$(curl -s -c "$jar" -b "$jar" -L "$auth_base/auth/login")"
+  action="$(
+    printf '%s' "$login_html" |
+      grep -o 'action="[^"]*"' |
+      head -1 |
+      sed 's/^action="//; s/"$//'
+  )"
+  if [[ -z "$action" ]]; then
+    printf 'ZAP auth: no login form at %s/auth/login\n' "$auth_base" >&2
+    exit 1
+  fi
+  curl -s -c "$jar" -b "$jar" -L -o /dev/null \
+    --data-urlencode "username=$ZAP_AUTH_USER" \
+    --data-urlencode "password=$(cat "$ZAP_AUTH_PASSWORD_FILE")" \
+    --data-urlencode "credentialId=" \
+    "$action"
+  cookie="$(
+    awk 'NF >= 7 && ($6 == "orqestra_session" || $6 == "orqestra_csrf") {
+      printf "%s=%s; ", $6, $7
+    }' "$jar"
+  )"
+  if [[ "$cookie" != *"orqestra_session="* ]]; then
+    printf 'ZAP auth: login did not yield a session\n' >&2
+    exit 1
+  fi
+  status="$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$auth_base/api/workflows")"
+  if [[ "$status" != "200" ]]; then
+    printf 'ZAP auth: session is not accepted by the target (HTTP %s)\n' "$status" >&2
+    exit 1
+  fi
+  {
+    printf 'replacer.full_list(0).description=auth-cookie\n'
+    printf 'replacer.full_list(0).enabled=true\n'
+    printf 'replacer.full_list(0).matchtype=REQ_HEADER\n'
+    printf 'replacer.full_list(0).matchstr=Cookie\n'
+    printf 'replacer.full_list(0).regex=false\n'
+    printf 'replacer.full_list(0).replacement=%s\n' "$cookie"
+  } >"$report_dir/auth.properties"
+  chmod 600 "$report_dir/auth.properties"
+  auth_args+=(-z "-configfile /zap/wrk/auth.properties")
+fi
+
+spider_args=()
+if [[ "${ZAP_AJAX_SPIDER:-false}" == "true" ]]; then
+  spider_args+=(-j)
+fi
+
 network_args=()
 if [[ -n "${ZAP_NETWORK:-}" ]]; then
   network_args+=(--network "$ZAP_NETWORK")
@@ -31,5 +87,7 @@ docker run --rm \
   zap-baseline.py \
   -t "$target" \
   -c zap-baseline.conf \
+  "${spider_args[@]}" \
+  "${auth_args[@]}" \
   -r zap-report.html \
   -J zap-report.json

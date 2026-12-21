@@ -1,0 +1,47 @@
+# Phase 6 enterprise and operational maturity
+
+**Status:** In progress
+**As of:** 2026-12-21
+**Roadmap:** "Enterprise and operational maturity" in
+[`ai-native-roadmap.md`](ai-native-roadmap.md)
+
+Phase 6 covers the enterprise identity, agent, integration, and operations
+work required before a production launch decision.
+
+## Implemented
+
+| Capability | Where |
+|---|---|
+| OIDC authorization-code flow with opaque Redis sessions and CSRF | `packages/control_api/control_api/oidc_client.py`, `auth_flow.py`, `session_auth.py` |
+| Just-in-time approvals with TTL, separation of duties, and an inbox | `packages/approval_plane`, `packages/control_api/control_api/approvals.py` |
+| Capability delegation contracts and result budgets | `packages/execution_kernel/execution_kernel/contracts.py` |
+| Registered connector families (PostgreSQL, HTTP JSON) | `packages/connector_execution/connector_execution/registry.py` |
+| Immutable external audit retention through an Object Lock sink | `packages/control_api/control_api/audit.py` |
+| Model provider boundary (reference planner, HTTP typed plan, OpenAI-compatible chat) | `packages/read_workflows` |
+| Prompt-injection guardrails and deterministic evaluation harness | `packages/memory_service/memory_service/guardrail.py`, `evals/read-workflows` |
+| Capacity smoke and backup/restore drills | `scripts/capacity_smoke.py`, `scripts/test-staging-recovery.sh` |
+| Tenant audit export | `GET /api/audit`, `apps/experience-web/src/App.tsx` |
+
+## Partial
+
+- **Enterprise identity.** OIDC only; SAML and SCIM are not implemented.
+- **Model/provider routing.** Providers are selected per deployment, not
+  routed per task or tenant.
+- **Multi-source connectors.** Two families are registered; catalog ingestion
+  still assumes a single primary source.
+- **Dashboards and alerts.** Thresholds are documented in
+  [`operational-controls.md`](operational-controls.md); there is no dashboard
+  or alerting integration.
+
+## Missing
+
+- MCP-compatible capability adapters.
+- Scheduled workflows and operational agents.
+- Formal security sign-off (the packet is ready in
+  [`security-signoff.md`](security-signoff.md)).
+
+## Exit criteria
+
+Production launch criteria are satisfied for the defined autonomy levels. The
+remaining work is tracked as F-9 to F-11 and the operator items in
+[`product-requirements-next-session.md`](product-requirements-next-session.md).

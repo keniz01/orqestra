@@ -25,6 +25,7 @@ class GovernanceLedger(Protocol):
         principal: Principal,
         *,
         task_id: str | None = None,
+        limit: int | None = None,
     ) -> tuple[GovernanceEvent, ...]:
         ...
 

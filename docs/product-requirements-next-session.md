@@ -55,14 +55,14 @@ operations.
 | F-8 | Approval inbox UX + JIT approval flow | Approval plane exists server-side; no UI | P1 |
 | F-9 | Agent identity / delegated capability tokens + MCP surface | Roadmap Phase 6 | P2 |
 | F-10 | Audit UI/export and operational dashboards | Roadmap Phase 6 | P2 |
-| F-11 | Capacity validation and backup/restore drills | Roadmap Phase 6 | P2 |
+| F-11 | Capacity validation and backup/restore drills | Local staging 2026-12-21: `scripts/capacity_smoke.py` completed 8/8 concurrent governed reads (p50 2.05s, p95 2.07s); Temporal backup/restore drill matched row counts; control-DB drill runs in `test-staging-recovery.sh` | P2 |
 
 ### C. Security-plan phases still open
 
 | ID | Requirement | Prio |
 |---|---|---|
-| F-12 | Phase 3: forced RLS on all remaining tenant-sensitive tables; dedicated read-only roles applied | P1 |
-| F-13 | Phase 4: consolidate to one governed query pipeline | P1 |
+| F-12 | Phase 3: forced RLS on all remaining tenant-sensitive tables; dedicated read-only roles applied | Local staging 2026-12-21: live guard test enforces forced RLS + policy on every deployed table; tenant read-only role applied and smoke-tested; a restricted control-runtime role is blocked by `FOR UPDATE` on the append-only ledger | P1 |
+| F-13 | Phase 4: consolidate to one governed query pipeline | Complete: both production entries share `connector_execution.execute_read_only_statement`, with parity tests in `tests/integration/test_query_pipeline_parity.py` | P1 |
 | F-14 | Phases 7–8: production Presidio/OpenMetadata integration; production secret-manager client and adapter-specific network enforcement | P1 |
 | F-15 | Phase 9: final sweep of unused policy/masking/audit modules | P2 |
 
@@ -77,7 +77,7 @@ operations.
 | F-20 | WORM/Object Lock bucket | Local staging 2026-12-21: `docker-compose.wave2-worm.yml` (RustFS) enforces COMPLIANCE retention; delete, retention shortening, and overwrite denied; production bucket remains operator-owned |
 | F-21 | Temporal production namespace/TLS/backup + dual-run window + cutover | Local staging 2026-12-21: server-authenticated TLS verified end-to-end (correct CA connects; plaintext, system trust store, and CA-without-TLS rejected), and the backup/restore drill matches row counts; the bounded dual-run window matched with no differences and the cutover to `temporal` reproduced the same query hash and rows; mutual TLS remains |
 | F-22 | Presidio/OpenMetadata production endpoints | Local staging 2026-12-21: live Presidio redaction verified (anonymizer payload fixed to the documented top-level `new_value`), cross-tenant denied; OpenMetadata overlay verified earlier |
-| F-23 | Authenticated ZAP scan |
+| F-23 | Authenticated ZAP scan | Local staging 2026-12-21: `run-zap-baseline.sh` supports session injection; scan verified the session (HTTP 200) and crawled authenticated API routes; 0 failures/warnings |
 | F-24 | Formal security sign-off | Packet ready for signature in `docs/security-signoff.md` |
 
 ### E. Documentation

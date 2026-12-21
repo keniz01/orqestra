@@ -815,3 +815,34 @@ def test_postgres_catalog_and_embedding_index_are_tenant_scoped():
         ("warehouse", 1.0, "warehouse customer metadata"),
     )
     assert index.search(other_principal, "warehouse") == ()
+
+
+def test_every_application_table_enforces_forced_row_level_security():
+    """Guard the tenant-isolation inventory against new unprotected tables."""
+
+    # Throwaway table created by the connector test above; it carries no
+    # tenant-owned state and is never part of the deployed schema.
+    non_application_tables = frozenset({"orqestra_live_revenue"})
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        rows = connection.execute(
+            """
+            SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+                   (SELECT count(*) FROM pg_policies p
+                    WHERE p.schemaname = 'public' AND p.tablename = c.relname)
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind = 'r'
+            ORDER BY c.relname
+            """
+        ).fetchall()
+
+    assert rows
+    offenders = [
+        (name, enabled, forced, policies)
+        for name, enabled, forced, policies in rows
+        if name not in non_application_tables
+        and (not enabled or not forced or policies == 0)
+    ]
+    assert offenders == []

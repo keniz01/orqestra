@@ -186,6 +186,7 @@ def create_application() -> AsgiGovernedReadApplication:
         ).split(",")
         if capability.strip()
     )
+    ledger = PostgresGovernanceLedger(control_store)
     backend_service = WorkflowBackendService(
         backend=temporal_settings.backend,
         planner=planner,
@@ -193,7 +194,7 @@ def create_application() -> AsgiGovernedReadApplication:
         tasks=PostgresTaskRepository(control_store),
         reports=PostgresWorkflowReportStore(control_store),
         step_results=PostgresIdempotencyStore(control_store),
-        ledger=PostgresGovernanceLedger(control_store),
+        ledger=ledger,
         executor=capability_executor,
         critic=EvidenceCritic(),
         replanner=NarrowingReadWorkflowReplanner(),
@@ -215,6 +216,9 @@ def create_application() -> AsgiGovernedReadApplication:
             ),
         ),
         canceller=backend_service.cancel,
+        audit_reader=lambda principal, limit: ledger.events_for(
+            principal, limit=limit
+        ),
     )
     return AsgiGovernedReadApplication(
         control,

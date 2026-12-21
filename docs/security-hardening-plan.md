@@ -220,7 +220,7 @@ Require the reference read-only controls from:
 
 Delete any production fallback that permits unscoped database access.
 
-## Phase 4: replace the custom query security boundary
+## Phase 4: replace the custom query security boundary — **COMPLETE (single session core)**
 
 Reduce `packages/execution_kernel/execution_kernel/engine.py` to one thin
 orchestration layer around a single governed pipeline:

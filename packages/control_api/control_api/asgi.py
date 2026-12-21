@@ -298,6 +298,7 @@ async def _as_wsgi_environ(
     environ: dict[str, object] = {
         "REQUEST_METHOD": str(scope.get("method", "GET")),
         "PATH_INFO": str(scope.get("path", "")),
+        "QUERY_STRING": str(scope.get("query_string", b"").decode("latin-1")),
         "CONTENT_LENGTH": str(len(body)),
         "wsgi.input": io.BytesIO(body),
     }

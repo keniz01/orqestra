@@ -46,6 +46,8 @@ Note: `phaseN-*` names for phases 1–4 follow the AI-native roadmap; the
 - [Runtime security baseline inventory](security-baseline-inventory.md)
 - [Security exception register](security-exception-register.md)
 - [Tenant isolation inventory](tenant-isolation-inventory.md)
+- [Network egress allowlist](network-egress-allowlist.md)
+- [Security sign-off packet](security-signoff.md)
 
 Superseded handoff/status snapshots are retained under
 [`archive/README.md`](archive/README.md).

@@ -140,6 +140,19 @@ the tenant and roles claims consumed by
 speaking OIDC only; no SAML assertion is parsed in application code. Direct SP
 support is not implemented.
 
+The brokered flow is reproducible locally. The harness configures a second
+Keycloak realm as the SAML IdP, a SAML client for the broker, and the broker
+identity provider, then verifies the complete login:
+
+```bash
+./scripts/setup-local-saml-broker.sh
+python3 scripts/verify-saml-broker.py .local/keycloak/saml-user-password
+```
+
+The verifier drives the browser flow with curl's cookie jar (SAML request,
+IdP login, broker response, OIDC callback) and requires a session-protected
+API call to return HTTP 200.
+
 SCIM provisioning is handled by the control API. Set `ORQESTRA_SCIM_CREDENTIALS`
 to a JSON object mapping each tenant to an uppercase setting name that holds its
 bearer token, for example `{"org-1": "ORQESTRA_SCIM_TOKEN_ORG1"}`. Each token is

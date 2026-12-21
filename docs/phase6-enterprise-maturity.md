@@ -20,7 +20,7 @@ work required before a production launch decision.
 | Model provider boundary (reference planner, HTTP typed plan, OpenAI-compatible chat) | `packages/read_workflows` |
 | Per-tenant model/provider routing with fail-closed tenant coverage and per-route circuit breakers | `packages/control_api/control_api/model_routing.py`, `packages/read_workflows/read_workflows/planner.py` |
 | SCIM 2.0 User provisioning with tenant-scoped bearer tokens and session revocation on deactivation | `packages/control_api/control_api/directory.py`, `migrations/006_directory.sql` |
-| SAML brokering at the IdP (the application remains OIDC-only) | `docs/deployment.md` |
+| SAML brokering at the IdP, verified end-to-end by a local broker harness (the application remains OIDC-only) | `scripts/setup-local-saml-broker.sh`, `scripts/verify-saml-broker.py`, `docs/deployment.md` |
 | Multi-source catalog context with fail-closed source-to-database resolution | `packages/read_workflows/read_workflows/catalog_reads.py`, `packages/control_api/control_api/server.py` |
 | HTTP hosting of the MCP tool surface with bearer delegation auth and kernel execution | `packages/control_api/control_api/mcp_endpoint.py`, `packages/execution_kernel/execution_kernel/mcp.py` |
 | Prompt-injection guardrails and deterministic evaluation harness | `packages/memory_service/memory_service/guardrail.py`, `evals/read-workflows` |

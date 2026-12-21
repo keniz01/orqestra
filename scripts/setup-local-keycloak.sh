@@ -176,5 +176,56 @@ jq -e \
      // dotted("https://app.read-only-database-explorer.org/roles")) | index("viewer"))' \
   <<<"$token_payload" >/dev/null
 
-printf 'Keycloak OIDC harness is ready at %s (realm: orqestra, client: orqestra-api).\n' \
+token_kid() {
+  curl --fail --silent --show-error \
+    -X POST "http://127.0.0.1:${keycloak_port}/realms/orqestra/protocol/openid-connect/token" \
+    --user "orqestra-api:$(cat "$client_secret_file")" \
+    --data-urlencode grant_type=password \
+    --data-urlencode username=orqestra-test \
+    --data-urlencode "password=$(cat "$test_password_file")" \
+    --data-urlencode scope=openid |
+    jq -r '.id_token' |
+    cut -d. -f1 |
+    tr '_-' '/+' |
+    awk '{l=length($0)%4; if (l==2) $0=$0"=="; else if (l==3) $0=$0"="; print}' |
+    base64 --decode 2>/dev/null |
+    jq -r '.kid'
+}
+
+realm_id="$(kcadm get realms/orqestra | jq -r '.id')"
+rotated_key_name="rsa-generated-rotated"
+pre_rotation_kid_file="$state_dir/pre-rotation-signing-kid"
+rotated_key_id="$(
+  kcadm get components -r orqestra |
+    jq -r --arg name "$rotated_key_name" \
+      '.[] | select(.name == $name) | .id' |
+    head -n1
+)"
+if [[ -z "$rotated_key_id" ]]; then
+  token_kid >"$pre_rotation_kid_file"
+  kcadm create components -r orqestra \
+    -s name="$rotated_key_name" \
+    -s providerId=rsa-generated \
+    -s providerType=org.keycloak.keys.KeyProvider \
+    -s parentId="$realm_id" \
+    -s 'config.priority=["200"]' \
+    -s 'config.enabled=["true"]' \
+    -s 'config.active=["true"]' \
+    -s 'config.keyUse=["SIG"]' \
+    -s 'config.algorithm=["RS256"]' \
+    -s 'config.keySize=["2048"]' >/dev/null
+fi
+
+pre_rotation_kid="$(cat "$pre_rotation_kid_file")"
+rotated_kid="$(token_kid)"
+if [[ "$rotated_kid" == "$pre_rotation_kid" ]]; then
+  echo "Keycloak signing key did not rotate." >&2
+  exit 1
+fi
+jwks="$(curl --fail --silent \
+  "http://127.0.0.1:${keycloak_port}/realms/orqestra/protocol/openid-connect/certs")"
+jq -e --arg kid "$rotated_kid" 'any(.keys[]; .kid == $kid)' <<<"$jwks" >/dev/null
+jq -e --arg kid "$pre_rotation_kid" 'any(.keys[]; .kid == $kid)' <<<"$jwks" >/dev/null
+
+printf 'Keycloak OIDC harness is ready at %s (realm: orqestra, client: orqestra-api, signing key rotated).\n' \
   "$discovery_url"

@@ -52,6 +52,7 @@ from .catalog_reads import (
     CatalogMetadataSearch,
     CatalogReadPlanBuilder,
     GovernedCapabilityRouter,
+    SourceDatabaseResolver,
 )
 from .read_plan import ReadPlanError, TypedReadPlan, compile_read_plan
 from .critic import EvidenceCritic
@@ -86,6 +87,7 @@ __all__ = [
     "Evidence",
     "GovernedCapabilityResult",
     "GovernedCapabilityRouter",
+    "SourceDatabaseResolver",
     "GovernedContext",
     "ResultAssemblingReadWorkflowRunner",
     "KernelCapabilityExecutor",

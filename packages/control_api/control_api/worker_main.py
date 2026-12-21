@@ -46,7 +46,6 @@ async def _run() -> None:
     executor, _opa = build_capability_executor(
         _tenant_bindings(),
         audit_sink,
-        required_setting("ORQESTRA_DATABASE_ID", default="analytics"),
         catalog,
     )
     activities = GovernedActivities(

@@ -68,6 +68,7 @@ from read_workflows import (
     KernelCapabilityExecutor,
     ModelReadWorkflowPlanner,
     NarrowingReadWorkflowReplanner,
+    SourceDatabaseResolver,
 )
 from semantic_catalog import PostgresSemanticCatalog
 
@@ -75,7 +76,6 @@ from semantic_catalog import PostgresSemanticCatalog
 def build_capability_executor(
     tenant_bindings: dict[tuple[str, str], TenantBinding],
     audit_sink: GovernanceAuditSink,
-    database_id: str,
     catalog: PostgresSemanticCatalog,
     metrics: RequestMetrics | None = None,
 ) -> tuple[GovernedCapabilityRouter, OpaPolicyService]:
@@ -92,9 +92,17 @@ def build_capability_executor(
         executor=PostgresQueryExecutor(Boto3SecretsManagerResolver()),
         audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
     )
+    databases: dict[str, set[str]] = {}
+    for org_id, bound_database_id in tenant_bindings:
+        databases.setdefault(org_id, set()).add(bound_database_id)
+    source_databases = SourceDatabaseResolver(databases)
     data_reads = KernelCapabilityExecutor(
         kernel,
-        {"data.plan_read_query": CatalogReadPlanBuilder(catalog, database_id)},
+        {
+            "data.plan_read_query": CatalogReadPlanBuilder(
+                catalog, source_databases.resolve
+            )
+        },
     )
     executor = GovernedCapabilityRouter(
         {
@@ -130,7 +138,6 @@ def create_application() -> AsgiGovernedReadApplication:
     )
     auth = session_auth.session_resolver
     tenant_bindings = _tenant_bindings()
-    database_id = _required_setting("ORQESTRA_DATABASE_ID", default="analytics")
     control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
     embedding_provider = embedding_provider_from_environment()
     catalog = PostgresSemanticCatalog(
@@ -159,7 +166,7 @@ def create_application() -> AsgiGovernedReadApplication:
         else None
     )
     capability_executor, opa = build_capability_executor(
-        tenant_bindings, audit_sink, database_id, catalog, metrics
+        tenant_bindings, audit_sink, catalog, metrics
     )
     planner = ModelReadWorkflowPlanner(
         model_plan_provider_from_environment(

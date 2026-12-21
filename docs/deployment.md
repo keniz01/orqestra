@@ -63,6 +63,12 @@ tenant database runs on the MacBook host, use `host.docker.internal` in that
 target; do not use Linux-only host-gateway assumptions. Do not publish database
 ports.
 
+A tenant may bind several logical databases. Catalog sources resolve to those
+databases by source ID: a tenant with one database maps every source to it,
+while a tenant with several databases must use catalog source IDs that equal
+the logical database IDs. An unbound or ambiguous source fails closed before a
+query is built.
+
 Set `ORQESTRA_MODEL_PROVIDER=reference` for the built-in provider. For an HTTP
 model provider, set the existing `ORQESTRA_MODEL_PROVIDER`, `ORQESTRA_MODEL`,
 `ORQESTRA_MODEL_ENDPOINT`, `ORQESTRA_MODEL_API_KEY_FILE`, and

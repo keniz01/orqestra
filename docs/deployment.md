@@ -156,6 +156,19 @@ SCIM endpoints are `GET/POST /scim/v2/Users` and
 Deactivation (PATCH `active=false`, DELETE, or PUT with `active=false`) keeps
 the directory record and revokes existing sessions.
 
+## MCP tool endpoint
+
+The control service can host the governed-read MCP tool surface at
+`POST /api/mcp`. It is disabled by default. Enable it with
+`ORQESTRA_MCP_ENABLED=true` and provide a delegation signing secret of at least
+32 bytes through `ORQESTRA_DELEGATION_SECRET` or
+`ORQESTRA_DELEGATION_SECRET_FILE`. Requests must present a signed delegation
+token both as `Authorization: Bearer` and inside the tool call. Tokens are
+checked against tenant-owned agent identities in `agent_identities`, the kernel
+resolves only server-owned database bindings, and every call is audited. Add
+the secret through a deployment override; the default Compose stack does not
+mount it.
+
 ## Deploy locally
 
 The deployment script checks Docker Desktop and Compose v2, validates required

@@ -27,7 +27,7 @@ from .delegation import (
     DelegationTokenVerifier,
     VerifiedDelegation,
 )
-from .mcp import McpGovernedReadServer
+from .mcp import GOVERNED_READ_CAPABILITY, McpGovernedReadServer
 from .engine import (
     ApprovalChecker,
     CancellableQueryExecutor,
@@ -65,6 +65,7 @@ __all__ = [
     "DelegationTokenError",
     "DelegationTokenIssuer",
     "DelegationTokenVerifier",
+    "GOVERNED_READ_CAPABILITY",
     "McpGovernedReadServer",
     "VerifiedDelegation",
     "ExecutionContext",

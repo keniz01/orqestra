@@ -6,12 +6,14 @@ import io
 import json
 import asyncio
 from collections.abc import Awaitable, Callable
+from time import monotonic
 from typing import Any
 from urllib.parse import parse_qs
 
 from .auth_flow import OidcSessionAuth
 from .approvals import ApprovalInboxControl
 from .directory import ScimUserService
+from .mcp_endpoint import McpHttpEndpoint
 from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics, render_prometheus
 from .session_auth import cookie_value, session_id_from_environ
@@ -34,6 +36,7 @@ class AsgiGovernedReadApplication:
         approvals: ApprovalInboxControl | None = None,
         auth_service: OidcSessionAuth | None = None,
         scim: ScimUserService | None = None,
+        mcp: McpHttpEndpoint | None = None,
         readiness_check: ReadinessCheck | None = None,
         shutdown_callback: Callable[[], None] | None = None,
         metrics: RequestMetrics | None = None,
@@ -58,6 +61,7 @@ class AsgiGovernedReadApplication:
         self._shutdown_callback = shutdown_callback
         self._auth_service = auth_service
         self._scim = scim
+        self._mcp = mcp
         self._concurrency = asyncio.Semaphore(max_concurrent_requests)
         self._max_body_bytes = max_body_bytes
 
@@ -109,6 +113,9 @@ class AsgiGovernedReadApplication:
         if path.startswith("/scim/v2/"):
             await self._scim_route(scope, receive, send, path)
             return
+        if path == "/api/mcp":
+            await self._mcp_route(scope, receive, send)
+            return
 
         if self._concurrency.locked():
             await self._send_json(send, 503, {"error": "Service busy."})
@@ -156,6 +163,40 @@ class AsgiGovernedReadApplication:
             }
         )
         await send({"type": "http.response.body", "body": body})
+
+    async def _mcp_route(
+        self,
+        scope: dict[str, Any],
+        receive: Receive,
+        send: Send,
+    ) -> None:
+        mcp = self._mcp
+        if mcp is None:
+            await self._send_json(send, 404, {"error": "Not found."})
+            return
+        if str(scope.get("method", "")).upper() != "POST":
+            await self._send_json(send, 405, {"error": "Method not allowed."})
+            return
+        started_at = monotonic()
+        try:
+            body = await _read_body(receive, max_body_bytes=self._max_body_bytes)
+        except ValueError:
+            self._metrics.record("mcp", 400, monotonic() - started_at)
+            await self._send_json(send, 400, {"error": "Invalid request."})
+            return
+        status, payload = mcp.handle(
+            authorization=_header(scope, "authorization"), body=body
+        )
+        self._metrics.record("mcp", status, monotonic() - started_at)
+        if payload is None:
+            await self._send_response(send, status, b"", content_type=None)
+            return
+        await self._send_response(
+            send,
+            status,
+            json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers=[(b"www-authenticate", b"Bearer")] if status == 401 else None,
+        )
 
     async def _scim_route(
         self,

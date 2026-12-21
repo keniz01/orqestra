@@ -365,9 +365,11 @@ clients.
 - **Connector secret rotation:** rotate the JSON secret in AWS Secrets Manager
   (or the local emulator) under the binding's `connectors/<org>/<database>`
   reference; the runtime role reads are audited by the secret manager.
-  Rotation needs no redeploy. After rotating, append redacted evidence to the
-  ledger with
-  `python3 scripts/record-rotation-evidence.py --org <org> --actor <actor> --credential connectors/<org>/<database>`.
+  Rotation needs no redeploy. Use
+  `python3 scripts/rotate-connector-secret.py --org <org> --credential connectors/<org>/<database> --value-file <new-secret-file>`
+  to write the new value, verify the read-back, and append redacted
+  `credential.rotated` evidence; `scripts/record-rotation-evidence.py` records
+  evidence alone when rotation is performed by another tool.
 - **Session/identity rotation:** OIDC signing-key rotation is owned by the
   issuer; existing opaque sessions remain valid until TTL or explicit
   revocation. Revoke sessions server-side (Redis) when credentials are

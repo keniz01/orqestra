@@ -31,7 +31,7 @@ from .protocol import (
     planner_input,
 )
 from .planner import (
-    AllowlistedPlanProvider,
+    DEFAULT_TASK_KIND,
     DeterministicReadWorkflowPlanner,
     ChatCompletionsTypedPlanGenerator,
     HttpTypedPlanGenerator,
@@ -40,9 +40,11 @@ from .planner import (
     ModelProviderError,
     ModelProviderResponseError,
     ModelProviderUnavailableError,
+    ModelRoute,
     PlannedGoal,
     ReferenceTypedPlanGenerator,
     RetryPolicy,
+    RoutedPlanProvider,
     TypedPlanGenerator,
 )
 from .execution import KernelCapabilityExecutor, KernelReadRequest, ReadQueryBuilder
@@ -76,9 +78,11 @@ __all__ = [
     "deserialize_governed_capability_result",
     "estimate_tokens",
     "EvidenceCritic",
-    "AllowlistedPlanProvider",
+    "DEFAULT_TASK_KIND",
     "ChatCompletionsTypedPlanGenerator",
     "HttpTypedPlanGenerator",
+    "ModelRoute",
+    "RoutedPlanProvider",
     "Evidence",
     "GovernedCapabilityResult",
     "GovernedCapabilityRouter",

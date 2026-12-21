@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from threading import Lock
 from typing import Protocol
@@ -25,6 +25,7 @@ from .guardrail import PromptGuardrail
 
 MAX_GOAL_LENGTH = 4_096
 MAX_PROVIDER_RESPONSE_BYTES = 1_000_000
+DEFAULT_TASK_KIND = "goal_plan"
 
 
 @dataclass(frozen=True, slots=True)
@@ -549,39 +550,88 @@ def _parse_provider_plan(
     )
 
 
-class AllowlistedPlanProvider:
-    """Select one configured plan generator and reject unapproved capabilities."""
+@dataclass(frozen=True, slots=True)
+class ModelRoute:
+    """One server-owned model selection for a tenant and task kind."""
 
-    def __init__(
-        self,
-        *,
-        provider: str,
-        model: str,
-        prompt_version: str,
-        generators: dict[str, TypedPlanGenerator],
-        allowed_capabilities: frozenset[str],
-    ) -> None:
-        if not provider.strip() or not model.strip() or not prompt_version.strip():
-            raise ValueError("provider, model, and prompt_version are required")
-        if not allowed_capabilities:
+    provider: str
+    model: str
+    prompt_version: str
+    generator: TypedPlanGenerator
+    allowed_capabilities: frozenset[str]
+    org_id: str | None = None
+    task_kind: str = DEFAULT_TASK_KIND
+
+    def __post_init__(self) -> None:
+        for field_name in ("provider", "model", "prompt_version", "task_kind"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field_name} must be a non-empty string")
+            object.__setattr__(self, field_name, value.strip())
+        if self.org_id is not None:
+            if not isinstance(self.org_id, str) or not self.org_id.strip():
+                raise ValueError("org_id must be a non-empty string")
+            object.__setattr__(self, "org_id", self.org_id.strip())
+        if not self.allowed_capabilities:
             raise ValueError("allowed_capabilities must not be empty")
-        self._provider = provider
-        self._model = model
-        self._prompt_version = prompt_version
-        self._generators = dict(generators)
-        self._allowed_capabilities = frozenset(allowed_capabilities)
+        object.__setattr__(
+            self, "allowed_capabilities", frozenset(self.allowed_capabilities)
+        )
+        if not callable(getattr(self.generator, "generate", None)):
+            raise ValueError("generator must implement generate")
+
+
+class RoutedPlanProvider:
+    """Resolve a server-owned model route from the principal's tenant."""
+
+    def __init__(self, routes: tuple[ModelRoute, ...] | list[ModelRoute]) -> None:
+        routes = tuple(routes)
+        if not routes:
+            raise ValueError("at least one model route is required")
+        table: dict[tuple[str | None, str], ModelRoute] = {}
+        for route in routes:
+            if not isinstance(route, ModelRoute):
+                raise TypeError("routes must be ModelRoute values")
+            key = (route.org_id, route.task_kind)
+            if key in table:
+                raise ValueError("duplicate model route for tenant and task kind")
+            table[key] = route
+        self._routes = table
+
+    def route_for(
+        self, org_id: str, task_kind: str = DEFAULT_TASK_KIND
+    ) -> ModelRoute:
+        if not isinstance(org_id, str) or not org_id.strip():
+            raise ValueError("org_id must be a non-empty string")
+        if not isinstance(task_kind, str) or not task_kind.strip():
+            raise ValueError("task_kind must be a non-empty string")
+        route = self._routes.get((org_id.strip(), task_kind.strip()))
+        if route is None:
+            route = self._routes.get((None, task_kind.strip()))
+        if route is None:
+            raise PermissionError("No model route is configured for this tenant.")
+        return route
+
+    def assert_covers(
+        self, org_ids: Iterable[str], task_kind: str = DEFAULT_TASK_KIND
+    ) -> None:
+        for org_id in org_ids:
+            self.route_for(org_id, task_kind)
 
     def plan(
-        self, principal: Principal, goal: str, context: GovernedContext
+        self,
+        principal: Principal,
+        goal: str,
+        context: GovernedContext,
+        *,
+        task_kind: str = DEFAULT_TASK_KIND,
     ) -> ReadWorkflowPlan:
-        generator = self._generators.get(self._model)
-        if generator is None:
-            raise PermissionError("Configured model is not allowlisted.")
-        plan = generator.generate(principal, goal, context)
+        route = self.route_for(principal.org_id, task_kind)
+        plan = route.generator.generate(principal, goal, context)
         if not isinstance(plan, ReadWorkflowPlan):
             raise TypeError("Model provider must return a typed workflow plan.")
         if any(
-            step.capability not in self._allowed_capabilities for step in plan.steps
+            step.capability not in route.allowed_capabilities for step in plan.steps
         ):
             raise PermissionError("Model plan requested a capability outside the allowlist.")
         references = _context_references(context)
@@ -590,9 +640,9 @@ class AllowlistedPlanProvider:
             steps=plan.steps,
             budget=plan.budget,
             provenance=PlanProvenance(
-                provider=self._provider,
-                model=self._model,
-                prompt_version=self._prompt_version,
+                provider=route.provider,
+                model=route.model,
+                prompt_version=route.prompt_version,
                 context_references=references,
             ),
         )
@@ -614,7 +664,7 @@ class ReferenceTypedPlanGenerator:
 class ModelReadWorkflowPlanner:
     """Validate model output before it reaches the governed orchestrator."""
 
-    def __init__(self, provider: AllowlistedPlanProvider) -> None:
+    def __init__(self, provider: RoutedPlanProvider) -> None:
         self._provider = provider
 
     def plan_for(

@@ -30,7 +30,21 @@ if [[ ! -s "$state_dir/temporal.key" || ! -s "$state_dir/temporal.crt" ]]; then
   rm -f "$state_dir/temporal.csr" "$state_dir/temporal.ext"
 fi
 
+if [[ ! -s "$state_dir/client.key" || ! -s "$state_dir/client.crt" ]]; then
+  umask 077
+  openssl req -newkey rsa:2048 -sha256 -nodes \
+    -keyout "$state_dir/client.key" -out "$state_dir/client.csr" \
+    -subj "/CN=orqestra-temporal-client" 2>/dev/null
+  printf 'extendedKeyUsage=clientAuth\n' >"$state_dir/client.ext"
+  openssl x509 -req -in "$state_dir/client.csr" \
+    -CA "$state_dir/ca.crt" -CAkey "$state_dir/ca.key" -CAcreateserial \
+    -days 365 -sha256 -extfile "$state_dir/client.ext" \
+    -out "$state_dir/client.crt" 2>/dev/null
+  rm -f "$state_dir/client.csr" "$state_dir/client.ext"
+fi
+
 chmod 600 "$state_dir"/*.key
 chmod 644 "$state_dir"/*.crt
 openssl verify -CAfile "$state_dir/ca.crt" "$state_dir/temporal.crt" >/dev/null
+openssl verify -purpose sslclient -CAfile "$state_dir/ca.crt" "$state_dir/client.crt" >/dev/null
 printf 'Local Temporal TLS material is ready in %s.\n' "$state_dir"

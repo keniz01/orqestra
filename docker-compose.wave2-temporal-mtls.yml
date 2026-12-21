@@ -1,0 +1,25 @@
+services:
+  temporal-mtls-proxy:
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    user: nginx
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    volumes:
+      - ./deploy/temporal/mtls/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./.local/temporal-tls/ca.crt:/certs/ca.crt:ro
+      - ./.local/temporal-tls/temporal.crt:/certs/temporal.crt:ro
+      - ./.local/temporal-tls/temporal.key:/certs/temporal.key:ro
+    networks:
+      - temporal
+      - temporal_api
+    ports:
+      - "127.0.0.1:${TEMPORAL_MTLS_PORT:-7234}:7234"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      temporal:
+        condition: service_started

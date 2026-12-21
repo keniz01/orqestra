@@ -214,8 +214,24 @@ generates (once) a local CA and server certificate in the gitignored
 only the files each service needs read-only, and configures `control` and
 `temporal-worker` with `ORQESTRA_TEMPORAL_TLS=true` and
 `ORQESTRA_TEMPORAL_TLS_CA_FILE`. To rotate, delete `.local/temporal-tls/` and
-redeploy. This is server-authenticated TLS; mutual TLS remains a scoped
-follow-up.
+redeploy.
+
+The harness also generates a client certificate. Mutual TLS is verified through
+an nginx gRPC proxy that requires a client certificate:
+
+```bash
+docker compose -p orqestra -f docker-compose.yml \
+  -f docker-compose.wave2-temporal.yml \
+  -f docker-compose.wave2-temporal-mtls.yml up -d --no-deps temporal-mtls-proxy
+ORQESTRA_TEST_TEMPORAL_MTLS_ADDRESS=localhost:7234 \
+ORQESTRA_TEST_TEMPORAL_MTLS_CA_FILE=.local/temporal-tls/ca.crt \
+ORQESTRA_TEST_TEMPORAL_MTLS_CLIENT_CERT_FILE=.local/temporal-tls/client.crt \
+ORQESTRA_TEST_TEMPORAL_MTLS_CLIENT_KEY_FILE=.local/temporal-tls/client.key \
+  pytest tests/integration/test_temporal_mtls_live.py
+```
+
+The test fails without the client certificate and connects with it. Production
+Temporal auth policy and certificate ownership remain operator-owned.
 down with `./scripts/deploy-staging.sh down --full`.
 
 The control service initializes the schema from

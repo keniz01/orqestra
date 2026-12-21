@@ -88,6 +88,8 @@ class TemporalSettings:
     api_key: str | None = None
     tls: bool = False
     tls_ca: bytes | None = None
+    tls_client_cert: bytes | None = None
+    tls_client_key: bytes | None = None
 
     @property
     def enabled(self) -> bool:
@@ -95,15 +97,20 @@ class TemporalSettings:
 
     @property
     def tls_config(self) -> TLSConfig | bool | None:
-        """Client TLS: the server CA when configured, else the system trust store."""
+        """Client TLS, including a client certificate for mutual TLS."""
         if not self.tls:
             return None
-        if self.tls_ca is None:
-            return True
-        from temporalio.client import TLSConfig
+        if self.tls_client_cert is not None or self.tls_ca is not None:
+            from temporalio.client import TLSConfig
 
-        host = self.address.rsplit(":", 1)[0]
-        return TLSConfig(server_root_ca_cert=self.tls_ca, domain=host or None)
+            host = self.address.rsplit(":", 1)[0]
+            return TLSConfig(
+                server_root_ca_cert=self.tls_ca,
+                domain=host or None,
+                client_cert=self.tls_client_cert,
+                client_private_key=self.tls_client_key,
+            )
+        return True
 
 
 def temporal_settings_from_environment() -> TemporalSettings:
@@ -118,21 +125,18 @@ def temporal_settings_from_environment() -> TemporalSettings:
         raise ValueError("ORQESTRA_TEMPORAL_TLS must be a boolean.")
     api_key = read_setting("ORQESTRA_TEMPORAL_API_KEY") or None
     tls = tls_value in {"true", "1"}
-    tls_ca_path = read_setting("ORQESTRA_TEMPORAL_TLS_CA_FILE")
-    tls_ca: bytes | None = None
-    if tls_ca_path:
-        if not tls:
-            raise ValueError(
-                "ORQESTRA_TEMPORAL_TLS_CA_FILE requires ORQESTRA_TEMPORAL_TLS."
-            )
-        try:
-            tls_ca = Path(tls_ca_path).read_bytes()
-        except OSError as exc:
-            raise ValueError(
-                "ORQESTRA_TEMPORAL_TLS_CA_FILE is not readable."
-            ) from exc
-        if not tls_ca.strip():
-            raise ValueError("ORQESTRA_TEMPORAL_TLS_CA_FILE must not be empty.")
+    tls_ca = _read_tls_file("ORQESTRA_TEMPORAL_TLS_CA_FILE", tls=tls)
+    tls_client_cert = _read_tls_file(
+        "ORQESTRA_TEMPORAL_TLS_CLIENT_CERT_FILE", tls=tls
+    )
+    tls_client_key = _read_tls_file(
+        "ORQESTRA_TEMPORAL_TLS_CLIENT_KEY_FILE", tls=tls
+    )
+    if (tls_client_cert is None) != (tls_client_key is None):
+        raise ValueError(
+            "ORQESTRA_TEMPORAL_TLS_CLIENT_CERT_FILE and "
+            "ORQESTRA_TEMPORAL_TLS_CLIENT_KEY_FILE must be set together."
+        )
     if is_production_environment() and not tls and api_key is None:
         raise ValueError(
             "ORQESTRA_TEMPORAL_TLS or ORQESTRA_TEMPORAL_API_KEY is required "
@@ -150,7 +154,24 @@ def temporal_settings_from_environment() -> TemporalSettings:
         api_key=api_key,
         tls=tls,
         tls_ca=tls_ca,
+        tls_client_cert=tls_client_cert,
+        tls_client_key=tls_client_key,
     )
+
+
+def _read_tls_file(name: str, *, tls: bool) -> bytes | None:
+    path = read_setting(name)
+    if not path:
+        return None
+    if not tls:
+        raise ValueError(f"{name} requires ORQESTRA_TEMPORAL_TLS.")
+    try:
+        value = Path(path).read_bytes()
+    except OSError as exc:
+        raise ValueError(f"{name} is not readable.") from exc
+    if not value.strip():
+        raise ValueError(f"{name} must not be empty.")
+    return value
 
 
 def governance_submission_client_from_environment(

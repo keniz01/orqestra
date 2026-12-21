@@ -81,13 +81,13 @@ fi
 # known informational warnings (Modern Web Application, Storable and
 # Cacheable Content on public static assets) do not fail the scan.
 docker run --rm \
-  "${network_args[@]}" \
+  ${network_args[@]+"${network_args[@]}"} \
   -v "$report_dir:/zap/wrk" \
   "$zap_image" \
   zap-baseline.py \
   -t "$target" \
   -c zap-baseline.conf \
-  "${spider_args[@]}" \
-  "${auth_args[@]}" \
+  ${spider_args[@]+"${spider_args[@]}"} \
+  ${auth_args[@]+"${auth_args[@]}"} \
   -r zap-report.html \
   -J zap-report.json

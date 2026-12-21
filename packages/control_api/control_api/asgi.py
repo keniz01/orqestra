@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from time import monotonic
 from typing import Any
@@ -19,6 +20,8 @@ from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics, render_prometheus
 from .session_auth import cookie_value, session_id_from_environ
 from .service import GovernedReadControl
+
+_LOGGER = logging.getLogger(__name__)
 
 ASGIMessage = dict[str, Any]
 Send = Callable[[ASGIMessage], Awaitable[None]]
@@ -277,7 +280,12 @@ class AsgiGovernedReadApplication:
                     state=state,
                     state_cookie=state_cookie,
                 )
-            except (PermissionError, ValueError, RuntimeError):
+            except (PermissionError, ValueError, RuntimeError) as exc:
+                _LOGGER.warning(
+                    "oidc_callback_rejected failure=%s detail=%s",
+                    type(exc).__name__,
+                    exc,
+                )
                 await self._send_json(send, 400, {"error": "Authentication failed."})
                 return
             session_cookie, csrf_cookie = auth_service.session_headers(

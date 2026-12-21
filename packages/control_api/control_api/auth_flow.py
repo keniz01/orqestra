@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 from dataclasses import dataclass
 
@@ -14,6 +15,8 @@ from .session_auth import (
     session_cookie_headers,
 )
 from .session_store import OpaqueSessionStore
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +74,13 @@ class OidcSessionAuth:
             or not state_cookie
             or not secrets.compare_digest(state, state_cookie)
         ):
+            _LOGGER.warning(
+                "oidc_state_cookie_rejected present=%s matches=%s",
+                isinstance(state_cookie, str) and bool(state_cookie),
+                isinstance(state_cookie, str)
+                and bool(state_cookie)
+                and secrets.compare_digest(state, state_cookie),
+            )
             raise PermissionError("OIDC state is invalid or expired.")
         principal, access_token = self.client.complete(
             callback_url,

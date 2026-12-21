@@ -23,22 +23,28 @@ if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
   auth_base="${ZAP_AUTH_BASE_URL:-$target}"
   jar="$(mktemp)"
   trap 'rm -f "$jar"' EXIT
-  login_html="$(curl -s -c "$jar" -b "$jar" -L "$auth_base/auth/login")"
+  if ! login_html="$(curl -s -c "$jar" -b "$jar" -L "$auth_base/auth/login")"; then
+    printf 'ZAP auth: login request to %s failed\n' "$auth_base" >&2
+    exit 1
+  fi
   action="$(
     printf '%s' "$login_html" |
       grep -o 'action="[^"]*"' |
       head -1 |
-      sed 's/^action="//; s/"$//'
+      sed 's/^action="//; s/"$//' || true
   )"
   if [[ -z "$action" ]]; then
-    printf 'ZAP auth: no login form at %s/auth/login\n' "$auth_base" >&2
+    printf 'ZAP auth: no login form at %s/auth/login (is the auth base host the same host as the OIDC redirect URI?)\n' "$auth_base" >&2
     exit 1
   fi
-  curl -s -c "$jar" -b "$jar" -L -o /dev/null \
+  if ! curl -s -c "$jar" -b "$jar" -L -o /dev/null \
     --data-urlencode "username=$ZAP_AUTH_USER" \
     --data-urlencode "password=$(cat "$ZAP_AUTH_PASSWORD_FILE")" \
     --data-urlencode "credentialId=" \
-    "$action"
+    "$action"; then
+    printf 'ZAP auth: credential submission to the identity provider failed\n' >&2
+    exit 1
+  fi
   cookie="$(
     awk 'NF >= 7 && ($6 == "orqestra_session" || $6 == "orqestra_csrf") {
       printf "%s=%s; ", $6, $7
@@ -48,7 +54,10 @@ if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
     printf 'ZAP auth: login did not yield a session\n' >&2
     exit 1
   fi
-  status="$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$auth_base/api/workflows")"
+  if ! status="$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$auth_base/api/workflows")"; then
+    printf 'ZAP auth: session check request failed\n' >&2
+    exit 1
+  fi
   if [[ "$status" != "200" ]]; then
     printf 'ZAP auth: session is not accepted by the target (HTTP %s)\n' "$status" >&2
     exit 1

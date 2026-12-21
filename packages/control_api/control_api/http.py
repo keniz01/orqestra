@@ -21,6 +21,14 @@ from approval_plane import (
 )
 from read_workflows import ReadWorkflowReport
 from .observability import RequestMetrics, request_id
+from .schedules import (
+    ScheduleConflict,
+    ScheduleKind,
+    ScheduleNotFound,
+    ScheduleRequest,
+    ScheduleService,
+    WorkflowSchedule,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,6 +49,7 @@ class WsgiGovernedReadApplication:
         principal_resolver: PrincipalResolver,
         *,
         approvals: ApprovalInboxControl | None = None,
+        schedules: ScheduleService | None = None,
         max_body_bytes: int = 16_384,
         max_goal_chars: int = 2_000,
         metrics: RequestMetrics | None = None,
@@ -50,6 +59,7 @@ class WsgiGovernedReadApplication:
         self._control = control
         self._principal_resolver = principal_resolver
         self._approvals = approvals
+        self._schedules = schedules
         self._max_body_bytes = max_body_bytes
         self._max_goal_chars = max_goal_chars
         self.metrics = metrics or RequestMetrics()
@@ -352,11 +362,150 @@ class WsgiGovernedReadApplication:
                 current_request_id,
                 started,
             )
+        if path.startswith("/api/schedules"):
+            return self._schedules_route(
+                environ,
+                principal,
+                start_response,
+                method=method,
+                path=path,
+                started=started,
+            )
         return self._response(
             start_response,
             "404 Not Found",
             {"error": "Not found."},
             current_request_id,
+            started,
+        )
+
+    def _schedules_route(
+        self,
+        environ: dict[str, object],
+        principal: Principal,
+        start_response: Callable[[str, list[tuple[str, str]]], object],
+        *,
+        method: str,
+        path: str,
+        started: float,
+    ) -> Iterable[bytes]:
+        request_id_value = str(environ["ORQESTRA_REQUEST_ID"])
+        if self._schedules is None:
+            return self._response(
+                start_response,
+                "501 Not Implemented",
+                {"error": "Schedules are not configured."},
+                request_id_value,
+                started,
+            )
+        try:
+            if method == "GET" and path == "/api/schedules":
+                limit = int(
+                    parse_qs(str(environ.get("QUERY_STRING", "")))
+                    .get("limit", ["20"])[0]
+                )
+                schedules = self._schedules.list(principal, limit=limit)
+                return self._response(
+                    start_response,
+                    "200 OK",
+                    {"schedules": [_schedule_json(item) for item in schedules]},
+                    request_id_value,
+                    started,
+                )
+            if method == "POST" and path == "/api/schedules":
+                body = _read_json(
+                    environ, max_body_bytes=self._max_body_bytes
+                )
+                schedule = self._schedules.create(
+                    principal, _schedule_request(body)
+                )
+                return self._response(
+                    start_response,
+                    "201 Created",
+                    {"schedule": _schedule_json(schedule)},
+                    request_id_value,
+                    started,
+                )
+            if (
+                method == "POST"
+                and path.startswith("/api/schedules/")
+                and path.endswith(("/pause", "/resume"))
+            ):
+                action = path.rsplit("/", 1)[1]
+                schedule_id = path.removeprefix("/api/schedules/").removesuffix(
+                    f"/{action}"
+                )
+                body = _read_json(
+                    environ, max_body_bytes=self._max_body_bytes
+                )
+                schedule = self._schedules.set_enabled(
+                    principal,
+                    schedule_id,
+                    action == "resume",
+                    expected_version=body["version"],  # type: ignore[arg-type]
+                )
+                return self._response(
+                    start_response,
+                    "200 OK",
+                    {"schedule": _schedule_json(schedule)},
+                    request_id_value,
+                    started,
+                )
+            if method == "DELETE" and path.startswith("/api/schedules/"):
+                schedule_id = path.removeprefix("/api/schedules/")
+                self._schedules.delete(principal, schedule_id)
+                return self._response(
+                    start_response,
+                    "200 OK",
+                    {"status": "deleted"},
+                    request_id_value,
+                    started,
+                )
+        except ScheduleNotFound:
+            return self._response(
+                start_response,
+                "404 Not Found",
+                {"error": "Schedule not found."},
+                request_id_value,
+                started,
+            )
+        except PermissionError:
+            return self._response(
+                start_response,
+                "403 Forbidden",
+                {"error": "Request not authorized."},
+                request_id_value,
+                started,
+            )
+        except ScheduleConflict:
+            return self._response(
+                start_response,
+                "409 Conflict",
+                {"error": "Schedule changed; reload and retry."},
+                request_id_value,
+                started,
+            )
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            return self._response(
+                start_response,
+                "400 Bad Request",
+                {"error": "Invalid request."},
+                request_id_value,
+                started,
+            )
+        except RuntimeError:
+            return self._response(
+                start_response,
+                "501 Not Implemented",
+                {"error": "Schedules are not configured."},
+                request_id_value,
+                started,
+            )
+        return self._response(
+            start_response,
+            "404 Not Found",
+            {"error": "Not found."},
+            request_id_value,
             started,
         )
 
@@ -525,4 +674,45 @@ def _approval_json(approval: ApprovalRequest) -> dict[str, object]:
             approval.decided_at.isoformat() if approval.decided_at else None
         ),
         "version": approval.version,
+    }
+
+
+def _schedule_request(body: dict[str, object]) -> ScheduleRequest:
+    if set(body) - {"kind", "goal", "cron", "time_zone"}:
+        raise ValueError("schedule request has unknown fields")
+    kind_value = body.get("kind", ScheduleKind.GOVERNED_READ.value)
+    if not isinstance(kind_value, str):
+        raise ValueError("kind must be a string")
+    cron = body.get("cron")
+    goal = body.get("goal")
+    time_zone = body.get("time_zone", "UTC")
+    if (
+        not isinstance(cron, str)
+        or not isinstance(time_zone, str)
+        or (goal is not None and not isinstance(goal, str))
+    ):
+        raise ValueError("schedule request fields are invalid")
+    return ScheduleRequest(
+        kind=ScheduleKind(kind_value),
+        cron=cron,
+        goal=goal,
+        time_zone=time_zone,
+    )
+
+
+def _schedule_json(schedule: WorkflowSchedule) -> dict[str, object]:
+    return {
+        "schedule_id": schedule.schedule_id,
+        "kind": schedule.kind.value,
+        "goal": schedule.goal,
+        "cron": schedule.cron,
+        "time_zone": schedule.time_zone,
+        "enabled": schedule.enabled,
+        "version": schedule.version,
+        "created_at": schedule.created_at.isoformat(),
+        "updated_at": schedule.updated_at.isoformat(),
+        "steps": [
+            {"step_id": step.step_id, "capability": step.capability}
+            for step in schedule.steps
+        ],
     }

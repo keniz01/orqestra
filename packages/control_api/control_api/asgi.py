@@ -14,6 +14,7 @@ from .auth_flow import OidcSessionAuth
 from .approvals import ApprovalInboxControl
 from .directory import ScimUserService
 from .mcp_endpoint import McpHttpEndpoint
+from .schedules import ScheduleService
 from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics, render_prometheus
 from .session_auth import cookie_value, session_id_from_environ
@@ -34,6 +35,7 @@ class AsgiGovernedReadApplication:
         principal_resolver: PrincipalResolver,
         *,
         approvals: ApprovalInboxControl | None = None,
+        schedules: ScheduleService | None = None,
         auth_service: OidcSessionAuth | None = None,
         scim: ScimUserService | None = None,
         mcp: McpHttpEndpoint | None = None,
@@ -53,6 +55,7 @@ class AsgiGovernedReadApplication:
             control,
             principal_resolver,
             approvals=approvals,
+            schedules=schedules,
             max_body_bytes=max_body_bytes,
             max_goal_chars=max_goal_chars,
             metrics=self._metrics,

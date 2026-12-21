@@ -169,6 +169,19 @@ resolves only server-owned database bindings, and every call is audited. Add
 the secret through a deployment override; the default Compose stack does not
 mount it.
 
+## Workflow schedules
+
+Tenant schedules are stored in `workflow_schedules` and executed by Temporal
+Schedules, so the Temporal backend and worker must be deployed. `POST
+/api/schedules` plans the goal once with the same governed planner and stores
+the typed steps; `GET /api/schedules`, `POST /api/schedules/{id}/pause`,
+`POST /api/schedules/{id}/resume`, and `DELETE /api/schedules/{id}` operate
+them. Mutations require schedule ownership or a role in
+`ORQESTRA_SCHEDULE_ROLES` (default `admin`). Each run gets a run-scoped
+execution identity, and schedules cannot be created for plans that require
+interactive approval. Operational-health schedules run the catalog-freshness
+and audit-chain check agent.
+
 ## Deploy locally
 
 The deployment script checks Docker Desktop and Compose v2, validates required

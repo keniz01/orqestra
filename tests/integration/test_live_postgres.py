@@ -17,6 +17,7 @@ from connector_execution import (
     SecretReference,
 )
 from connector_execution.contracts import BoundExecutionRequest, ExecutionRequest
+from control_api.schedules import PostgresScheduleRepository, ScheduleKind, WorkflowSchedule
 from execution_kernel import DirectoryConflict, Principal
 from governed_orchestrator import PostgresControlPlaneStore
 from memory_service import (
@@ -873,3 +874,44 @@ def test_directory_users_are_tenant_scoped_and_versioned():
         store.upsert_directory_user(
             "org-dir-1", user_id="user-2", user_name="ada lovelace", active=True
         )
+
+
+def test_workflow_schedules_are_tenant_scoped_and_versioned():
+    from datetime import datetime, timezone
+
+    from read_workflows import ReadPlanStep
+
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    repository = PostgresScheduleRepository(dsn)
+    now = datetime.now(timezone.utc)
+    schedule = WorkflowSchedule(
+        schedule_id="live-schedule-1",
+        org_id="org-sched-1",
+        owner_user_id="user-1",
+        owner_roles=frozenset({"admin"}),
+        kind=ScheduleKind.GOVERNED_READ,
+        goal="monthly revenue",
+        steps=(ReadPlanStep("read", "data.plan_read_query", {"goal": "revenue"}),),
+        cron="*/5 * * * *",
+        time_zone="UTC",
+        enabled=True,
+        version=1,
+        created_at=now,
+        updated_at=now,
+    )
+    repository.create(schedule)
+    try:
+        assert repository.get("org-sched-2", "live-schedule-1") is None
+        stored = repository.get("org-sched-1", "live-schedule-1")
+        assert stored == schedule
+        assert repository.count("org-sched-1") == 1
+        disabled = repository.set_enabled(
+            "org-sched-1", "live-schedule-1", False, expected_version=1
+        )
+        assert disabled.enabled is False
+        assert disabled.version == 2
+        assert repository.list("org-sched-1")[0].schedule_id == "live-schedule-1"
+    finally:
+        repository.delete("org-sched-1", "live-schedule-1")
+    assert repository.get("org-sched-1", "live-schedule-1") is None

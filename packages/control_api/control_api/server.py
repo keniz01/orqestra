@@ -26,6 +26,8 @@ from control_api.directory import (
 from control_api.mcp_endpoint import McpHttpEndpoint
 from control_api.model_routing import model_plan_provider_from_environment
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
+from control_api.schedule_temporal import TemporalScheduleBackend
+from control_api.schedules import PostgresScheduleRepository, ScheduleService
 from control_api.session_auth import SessionSecurityConfiguration
 from control_api.session_store import OpaqueSessionStore
 from control_api.query_executor import PostgresQueryExecutor
@@ -209,15 +211,25 @@ def create_application() -> AsgiGovernedReadApplication:
         shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
         outcome_recorder=metrics.record_workflow,
     )
+    context_provider = _CatalogContextProvider(
+        catalog,
+        PostgresMemoryStore(
+            control_database_dsn,
+            embedding_provider=embedding_provider,
+        ),
+    )
+    schedules = ScheduleService(
+        PostgresScheduleRepository(control_database_dsn),
+        TemporalScheduleBackend(runtime, task_queue=temporal_settings.task_queue),
+        planner=planner,
+        context=context_provider,
+        audit_sink=audit_sink.append,
+        approval_required=approval_required,
+        allowed_roles=_schedule_roles(),
+    )
     control = GovernedReadControl(
         backend_service,
-        _CatalogContextProvider(
-            catalog,
-            PostgresMemoryStore(
-                control_database_dsn,
-                embedding_provider=embedding_provider,
-            ),
-        ),
+        context_provider,
         canceller=backend_service.cancel,
         audit_reader=lambda principal, limit: ledger.events_for(
             principal, limit=limit
@@ -239,6 +251,7 @@ def create_application() -> AsgiGovernedReadApplication:
         auth_service=session_auth,
         scim=scim,
         mcp=mcp,
+        schedules=schedules,
         max_concurrent_requests=int(
             _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
         ),
@@ -290,6 +303,15 @@ def _tenant_bindings() -> dict[tuple[str, str], TenantBinding]:
     if not bindings:
         raise ValueError("Tenant database configuration must not be empty.")
     return bindings
+
+
+def _schedule_roles() -> frozenset[str]:
+    roles = frozenset(
+        role.strip().lower()
+        for role in _read_setting("ORQESTRA_SCHEDULE_ROLES").split(",")
+        if role.strip()
+    )
+    return roles or frozenset({"admin"})
 
 
 def _boolean_setting(name: str) -> bool:

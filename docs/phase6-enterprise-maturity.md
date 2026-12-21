@@ -28,6 +28,8 @@ work required before a production launch decision.
 | Tenant audit export | `GET /api/audit`, `apps/experience-web/src/App.tsx` |
 | Prometheus `/metrics`, alert rules, and a Grafana dashboard (deployment is operator-owned) | `packages/control_api/control_api/observability.py`, `deploy/monitoring/` |
 | Agent identity, signed delegation tokens, and an MCP tool surface | `packages/execution_kernel/execution_kernel/delegation.py`, `mcp.py`, `migrations/005_agent_identities.sql` |
+| Tenant workflow schedules over Temporal Schedules with run-scoped execution identities | `packages/control_api/control_api/schedules.py`, `schedule_temporal.py`, `migrations/007_workflow_schedules.sql` |
+| Operational health agent (catalog freshness and audit-chain verification) on a schedule | `packages/control_api/control_api/operations.py`, `packages/temporal_workflows/temporal_workflows/workflow.py` |
 
 ## Partial
 
@@ -39,7 +41,6 @@ work required before a production launch decision.
 
 ## Missing
 
-- Scheduled workflows and operational agents.
 - Formal security sign-off (the packet is ready in
   [`security-signoff.md`](security-signoff.md)).
 

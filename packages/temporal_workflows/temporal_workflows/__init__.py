@@ -12,6 +12,9 @@ from .contracts import (
     GovernedWorkflowRequest,
     IdempotencyConflict,
     IdempotencyRecord,
+    OperationalHealthOutcome,
+    OperationalHealthRequest,
+    ScheduledReadRequest,
     StepExecutionRequest,
     StepOutcome,
     StepRequest,
@@ -19,12 +22,21 @@ from .contracts import (
     temporal_workflow_id,
 )
 from .shadow import ShadowVerificationReport, shadow_verify
-from .workflow import GovernedReadWorkflow
+from .workflow import (
+    GovernedReadWorkflow,
+    OperationalHealthWorkflow,
+    ScheduledGovernedReadWorkflow,
+)
 
 __all__ = [
     "TASK_QUEUE",
     "GovernedActivities",
     "GovernedReadWorkflow",
+    "ScheduledGovernedReadWorkflow",
+    "OperationalHealthOutcome",
+    "OperationalHealthRequest",
+    "OperationalHealthWorkflow",
+    "ScheduledReadRequest",
     "GovernedStepExecutor",
     "GovernedWorkflowOutcome",
     "GovernedWorkflowRequest",

@@ -11,8 +11,11 @@ from temporalio.common import RetryPolicy
 
 TASK_QUEUE = "orqestra-governed-read"
 WORKFLOW_NAME = "GovernedReadWorkflow"
+SCHEDULED_WORKFLOW_NAME = "ScheduledGovernedReadWorkflow"
+OPERATIONAL_HEALTH_WORKFLOW_NAME = "OperationalHealthWorkflow"
 STEP_ACTIVITY_NAME = "execute_step"
 TERMINAL_ACTIVITY_NAME = "record_terminal_state"
+HEALTH_ACTIVITY_NAME = "run_operational_health"
 
 STEP_START_TO_CLOSE_TIMEOUT = timedelta(seconds=30)
 STEP_SCHEDULE_TO_CLOSE_TIMEOUT = timedelta(minutes=10)
@@ -85,6 +88,55 @@ class GovernedWorkflowRequest:
         if not steps:
             raise ValueError("steps must not be empty")
         object.__setattr__(self, "steps", steps)
+
+
+@dataclass(frozen=True)
+class ScheduledReadRequest:
+    """Workflow input for one scheduled run of a saved governed read plan."""
+
+    org_id: str
+    user_id: str
+    roles: tuple[str, ...]
+    schedule_id: str
+    steps: tuple[StepRequest, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "org_id", _clean_id(self.org_id, "org_id"))
+        object.__setattr__(self, "user_id", _clean_id(self.user_id, "user_id"))
+        object.__setattr__(
+            self, "schedule_id", _clean_id(self.schedule_id, "schedule_id")
+        )
+        roles = tuple(sorted({_clean_id(role, "role") for role in self.roles}))
+        object.__setattr__(self, "roles", roles)
+        steps = tuple(self.steps)
+        if not steps:
+            raise ValueError("steps must not be empty")
+        object.__setattr__(self, "steps", steps)
+
+
+@dataclass(frozen=True)
+class OperationalHealthRequest:
+    """Input for one scheduled operational health check."""
+
+    org_id: str
+    user_id: str
+    schedule_id: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "org_id", _clean_id(self.org_id, "org_id"))
+        object.__setattr__(self, "user_id", _clean_id(self.user_id, "user_id"))
+        object.__setattr__(
+            self, "schedule_id", _clean_id(self.schedule_id, "schedule_id")
+        )
+
+
+@dataclass(frozen=True)
+class OperationalHealthOutcome:
+    """Serializable health findings returned by the operational agent."""
+
+    org_id: str
+    stale_sources: int
+    audit_chain_ok: bool
 
 
 @dataclass(frozen=True)

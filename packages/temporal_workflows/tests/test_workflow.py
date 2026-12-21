@@ -18,6 +18,8 @@ from temporal_workflows import (
     GovernedActivities,
     IdempotencyConflict,
     IdempotencyRecord,
+    ScheduledGovernedReadWorkflow,
+    ScheduledReadRequest,
     create_governed_worker,
     start_governed_read_workflow,
 )
@@ -286,3 +288,41 @@ def test_cancellation_records_terminal_state_and_propagates():
     events = terminal_events(ledger)
     assert [event.event_type for event in events] == ["workflow.temporal.cancelled"]
     assert events[0].payload["steps_completed"] == 0
+
+
+def test_scheduled_runs_get_distinct_execution_identities():
+    async def run():
+        env = await WorkflowEnvironment.start_time_skipping()
+        try:
+            executor = FakeExecutor()
+            activities = GovernedActivities(
+                executor=executor,
+                idempotency=_FakeIdempotencyStore(),
+                audit_sink=_FakeLedger(),
+            )
+            async with create_governed_worker(env.client, activities=activities):
+                request = ScheduledReadRequest(
+                    org_id="org-1",
+                    user_id="user-1",
+                    roles=("viewer",),
+                    schedule_id="abc123",
+                    steps=steps("s1"),
+                )
+                outcomes = [
+                    await env.client.execute_workflow(
+                        ScheduledGovernedReadWorkflow.run,
+                        request,
+                        id=f"scheduled-{index}",
+                        task_queue="orqestra-governed-read",
+                    )
+                    for index in range(2)
+                ]
+                return outcomes, list(executor.calls)
+        finally:
+            await env.shutdown()
+
+    outcomes, calls = asyncio.run(run())
+
+    assert outcomes[0].workflow_id != outcomes[1].workflow_id
+    assert calls[0][1] != calls[1][1]
+    assert all(call[1].startswith("abc123-") for call in calls)

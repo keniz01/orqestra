@@ -223,6 +223,10 @@ def test_presidio_provider_sends_analysis_then_anonymization(monkeypatch):
     ]
     assert requests[0][1]["language"] == "en"
     assert requests[1][1]["analyzer_results"][0]["entity_type"] == "EMAIL_ADDRESS"
+    assert requests[1][1]["anonymizers"]["DEFAULT"] == {
+        "type": "replace",
+        "new_value": "[REDACTED]",
+    }
 
 
 def test_presidio_provider_hides_transport_and_malformed_failures(monkeypatch):

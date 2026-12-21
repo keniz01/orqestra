@@ -79,7 +79,7 @@ class PresidioRedactionProvider:
                 "anonymizers": {
                     "DEFAULT": {
                         "type": "replace",
-                        "params": {"new_value": "[REDACTED]"},
+                        "new_value": "[REDACTED]",
                     }
                 },
             },

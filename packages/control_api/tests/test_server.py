@@ -197,3 +197,39 @@ def test_observed_audit_sink_counts_failures_and_keeps_failing_closed():
 
     assert sink.events == [good]
     assert failures == [None]
+
+
+def test_credential_rotation_event_is_redacted_and_tenant_scoped():
+    from control_api.audit import record_credential_rotation
+    from execution_kernel import Principal
+
+    class _Store:
+        def __init__(self):
+            self.events = []
+
+        def append(self, event):
+            self.events.append(event)
+
+    store = _Store()
+    rotated_at = datetime(2026, 12, 21, 12, tzinfo=timezone.utc)
+    event = record_credential_rotation(
+        store,
+        Principal(user_id="ops-1", org_id="org-1"),
+        credential_reference="connectors/org-1/default",
+        rotated_at=rotated_at,
+    )
+
+    assert event.event_type == "credential.rotated"
+    assert event.org_id == "org-1"
+    assert event.actor_user_id == "ops-1"
+    assert store.events == [event]
+    assert event.payload == {
+        "credential_reference": "connectors/org-1/default",
+        "rotated_at": "2026-12-21T12:00:00+00:00",
+    }
+    with pytest.raises(ValueError, match="bounded"):
+        record_credential_rotation(
+            store,
+            Principal(user_id="ops-1", org_id="org-1"),
+            credential_reference="bad\nreference",
+        )

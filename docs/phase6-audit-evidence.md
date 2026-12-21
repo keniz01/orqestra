@@ -31,10 +31,12 @@ submission outcomes. Events carry identifiers and redacted payloads only.
 - **Operator-owned:** provision the production Object Lock bucket in
   COMPLIANCE mode with retention and legal-hold ownership, and provide the
   endpoint, region, and retention policy (Wave 2 action 5).
-- Credential rotation is drilled locally, but rotation is not yet an audited
-  event in the ledger; emit one when rotation is automated.
-- Read-back verification of externally retained evidence in the production
-  bucket.
+- Credential rotation is recorded by
+  `scripts/record-rotation-evidence.py` (`credential.rotated`, redacted
+  payload); invoking it is part of the operator rotation runbook.
+- Read-back verification is implemented by
+  `scripts/verify-audit-evidence.py` (hash recomputation plus ledger
+  cross-check); running it against the production bucket is operator-owned.
 
 ## Verification
 

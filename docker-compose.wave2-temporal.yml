@@ -35,8 +35,19 @@ services:
       BIND_ON_IP: 0.0.0.0
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_CLI_ADDRESS: temporal:7233
+      # Frontend TLS: the server certificate plus the CA trusted by internal
+      # clients (worker role and the CLI that registers the namespace).
+      TEMPORAL_TLS_FRONTEND_CERT: /etc/temporal/certs/temporal.crt
+      TEMPORAL_TLS_FRONTEND_KEY: /etc/temporal/certs/temporal.key
+      TEMPORAL_TLS_SERVER_CA_CERT: /etc/temporal/certs/ca.crt
+      TEMPORAL_TLS_FRONTEND_SERVER_NAME: temporal
+      TEMPORAL_TLS: "true"
+      TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
     volumes:
       - ./deploy/temporal/dynamicconfig:/etc/temporal/config/dynamicconfig:ro
+      - ./.local/temporal-tls/ca.crt:/etc/temporal/certs/ca.crt:ro
+      - ./.local/temporal-tls/temporal.crt:/etc/temporal/certs/temporal.crt:ro
+      - ./.local/temporal-tls/temporal.key:/etc/temporal/certs/temporal.key:ro
     networks:
       - temporal
       - temporal_api
@@ -52,6 +63,10 @@ services:
     environment:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_UI_PORT: 8080
+      TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
+      TEMPORAL_TLS_SERVER_NAME: temporal
+    volumes:
+      - ./.local/temporal-tls/ca.crt:/etc/temporal/certs/ca.crt:ro
     networks:
       - temporal
       - temporal_api
@@ -67,6 +82,20 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+
+  control:
+    environment:
+      ORQESTRA_TEMPORAL_TLS: "true"
+      ORQESTRA_TEMPORAL_TLS_CA_FILE: /etc/temporal-certs/ca.crt
+    volumes:
+      - ./.local/temporal-tls/ca.crt:/etc/temporal-certs/ca.crt:ro
+
+  temporal-worker:
+    environment:
+      ORQESTRA_TEMPORAL_TLS: "true"
+      ORQESTRA_TEMPORAL_TLS_CA_FILE: /etc/temporal-certs/ca.crt
+    volumes:
+      - ./.local/temporal-tls/ca.crt:/etc/temporal-certs/ca.crt:ro
 
 networks:
   temporal:

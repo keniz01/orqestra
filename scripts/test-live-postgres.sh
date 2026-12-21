@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-compose=(docker compose -f docker-compose.test.yml)
+compose=(docker compose -p orqestra-test -f docker-compose.test.yml)
 cleanup() {
   "${compose[@]}" down --volumes --remove-orphans
 }

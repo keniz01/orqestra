@@ -43,8 +43,8 @@ operations.
 | F-1 | Replace the staging probe with goal-driven capability adapters | `_ServerOwnedQueryBuilder` currently runs `SELECT 1 AS governed_read FROM control_tasks LIMIT 1`; build typed read plans from catalog context instead | P0 |
 | F-2 | Seed tenant catalog + memory so context assembly is non-trivial | Semantic catalog is empty in practice; a seeded fixture tenant proves policy-filtered context end-to-end | P0 |
 | F-3 | Wire critic/replanner into production | `_review` returns a synthetic accepted critique today; bounded replanning is dead code | P0 |
-| F-4 | Exercise the embedding-worker path | Needs Ollama; prove write → embedding job → worker → vector retrieval | P1 |
-| F-5 | Test a real model provider | `evals/read-workflows/test_live_provider.py` exists but is skipped in CI; needs a configured endpoint | P1 |
+| F-4 | Exercise the embedding-worker path | Needs Ollama; prove write → embedding job → worker → vector retrieval. **Verified 2026-12-21**: `scripts/test-live-postgres.sh` passes 72/72 including `test_embedding_worker_live.py` against local Ollama (`qwen3-embedding:4b`) | P1 |
+| F-5 | Test a real model provider | `evals/read-workflows/test_live_provider.py` exists but is skipped in CI; needs a configured endpoint. **Chat provider verified 2026-12-21** against local Ollama (`Phi-3.5-mini-instruct`); the plan-provider case still needs `ORQESTRA_MODEL_ENDPOINT` | P1 |
 
 ### B. Governance and integration depth
 
@@ -70,15 +70,15 @@ operations.
 
 | ID | Item |
 |---|---|
-| F-16 | Keycloak/Authentik production IdP |
-| F-17 | AWS Secrets Manager real entries + rotation |
-| F-18 | Per-tenant database roles |
-| F-19 | Network egress policy |
-| F-20 | WORM/Object Lock bucket |
-| F-21 | Temporal production namespace/TLS/backup + dual-run window + cutover |
-| F-22 | Presidio/OpenMetadata production endpoints |
+| F-16 | Keycloak/Authentik production IdP | Local staging 2026-12-21: harness provisions issuer, client, redirect URI, tenant/role claims, and verifies signing-key rotation |
+| F-17 | AWS Secrets Manager real entries + rotation | Local staging 2026-12-21: `connectors/org-1/default` created in MiniStack with least-privilege reader; rotation evidence still emulated |
+| F-18 | Per-tenant database roles | Local staging 2026-12-21: roles provisioned; read allowed, write denied, RLS bypass denied, missing context returns no rows |
+| F-19 | Network egress policy | Allowlist documented in `docs/network-egress-allowlist.md`; enforcement evidence remains operator-owned |
+| F-20 | WORM/Object Lock bucket | Local staging 2026-12-21: `docker-compose.wave2-worm.yml` (RustFS) enforces COMPLIANCE retention; delete, retention shortening, and overwrite denied; production bucket remains operator-owned |
+| F-21 | Temporal production namespace/TLS/backup + dual-run window + cutover | Local staging 2026-12-21: server-authenticated TLS verified end-to-end (correct CA connects; plaintext, system trust store, and CA-without-TLS rejected), and the backup/restore drill matches row counts; mutual TLS and the dual-run window remain |
+| F-22 | Presidio/OpenMetadata production endpoints | Local staging 2026-12-21: live Presidio redaction verified (anonymizer payload fixed to the documented top-level `new_value`), cross-tenant denied; OpenMetadata overlay verified earlier |
 | F-23 | Authenticated ZAP scan |
-| F-24 | Formal security sign-off |
+| F-24 | Formal security sign-off | Packet ready for signature in `docs/security-signoff.md` |
 
 ### E. Documentation
 

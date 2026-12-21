@@ -16,6 +16,7 @@ printf '{"org-1":{"analytics":"postgresql://postgres:5432/orqestra"}}\n' \
   >"$tmp_dir/tenant-databases.json"
 printf 'postgresql://orqestra:ci-password@postgres:5432/orqestra\n' \
   >"$tmp_dir/control-database-dsn"
+printf 'ci-temporal-password\n' >"$tmp_dir/temporal-db-password"
 touch "$tmp_dir/model-api-key"
 touch "$tmp_dir/embedding-api-key"
 
@@ -38,6 +39,9 @@ export ORQESTRA_POSTGRES_DIGEST="sha256:0000000000000000000000000000000000000000
 export ORQESTRA_CONTROL_DIGEST="sha256:1111111111111111111111111111111111111111111111111111111111111111"
 export ORQESTRA_WEB_DIGEST="sha256:2222222222222222222222222222222222222222222222222222222222222222"
 export ORQESTRA_AUDIT_WORM_BUCKET="ci-audit-worm"
+export TEMPORAL_DB_PASSWORD="compose-validation-only"
+export TEMPORAL_DB_PASSWORD_FILE="$tmp_dir/temporal-db-password"
 
 docker compose config --quiet
 docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.wave2-temporal.yml config --quiet

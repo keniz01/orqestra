@@ -58,7 +58,7 @@ async def _run() -> None:
         settings.address,
         namespace=settings.namespace,
         api_key=settings.api_key,
-        tls=settings.tls or None,
+        tls=settings.tls_config,
     )
     worker = create_governed_worker(
         client, activities=activities, task_queue=settings.task_queue

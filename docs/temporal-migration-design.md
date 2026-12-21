@@ -33,7 +33,10 @@ actions, not completed claims.
 ## Remaining operator evidence
 
 - Provisioned production Temporal namespace, worker identity, TLS/auth, and
-  persistence/backup (wave2-operations action 6).
+  persistence/backup (wave2-operations action 6). Local staging runs the
+  frontend with server-authenticated TLS from a generated local CA
+  (`scripts/setup-local-temporal-tls.sh`); production auth policy, mutual
+  TLS, and persistence/backup remain operator-owned.
 - Dual-run/shadow metrics during the bounded migration window, then caller
   cutover and historical-state verification.
 

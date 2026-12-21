@@ -83,10 +83,6 @@ compose=(docker compose -f docker-compose.yml)
 if [[ "$use_temporal" == true ]]; then
   compose+=( -f docker-compose.wave2-temporal.yml --profile temporal-worker )
 fi
-compose_core=( "${compose[@]}" )
-if [[ "$use_embedding_worker" == true ]]; then
-  compose+=( --profile embedding-worker )
-fi
 if [[ "$mock_llm" == true ]]; then
   compose+=( --profile mock-llm )
 fi
@@ -100,6 +96,10 @@ if [[ "$mode" == "pull" ]]; then
 fi
 if [[ -n "${ORQESTRA_COMPOSE_OVERRIDE:-}" ]]; then
   compose+=( -f "$ORQESTRA_COMPOSE_OVERRIDE" )
+fi
+compose_core=( "${compose[@]}" )
+if [[ "$use_embedding_worker" == true ]]; then
+  compose+=( --profile embedding-worker )
 fi
 
 ministack_compose=(docker compose -p orqestra-secrets -f docker-compose.wave2-secrets.yml)

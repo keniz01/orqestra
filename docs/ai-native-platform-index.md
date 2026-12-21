@@ -30,7 +30,10 @@ audit, and autonomy decisions are recorded in
 2. [Control-plane foundations (task state, approvals, ledger, memory)](phase2-control-plane.md)
 3. [Semantic catalog foundation](phase3-semantic-catalog.md)
 4. [Read workflow contracts](phase4-read-workflows.md)
-5. [Data-governance hardening](phase7-data-governance.md)
+5. [Product experience](phase5-product-experience.md)
+6. [Enterprise and operational maturity](phase6-enterprise-maturity.md)
+7. [Audit evidence](phase6-audit-evidence.md)
+8. [Data-governance hardening](phase7-data-governance.md)
 
 Planning: [product requirements for the next session](product-requirements-next-session.md).
 

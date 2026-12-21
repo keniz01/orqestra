@@ -9,6 +9,7 @@ from read_workflows import (
     CatalogReadPlanBuilder,
     GovernedCapabilityRouter,
     ReadPlanStep,
+    SourceDatabaseResolver,
 )
 from read_workflows.context import ContextScopeError
 from semantic_catalog import (
@@ -88,7 +89,9 @@ def principal(org_id: str = "org-1") -> Principal:
 
 
 def test_builder_selects_the_table_and_columns_matching_the_goal():
-    builder = CatalogReadPlanBuilder(FakeCatalog(source()), "analytics", limit=50)
+    builder = CatalogReadPlanBuilder(
+        FakeCatalog(source()), lambda org, source: "analytics", limit=50
+    )
 
     request = builder.build(
         principal(),
@@ -102,7 +105,7 @@ def test_builder_selects_the_table_and_columns_matching_the_goal():
 
 
 def test_builder_honors_source_ids_and_fails_closed_for_unknown_sources():
-    builder = CatalogReadPlanBuilder(FakeCatalog(source()), "analytics")
+    builder = CatalogReadPlanBuilder(FakeCatalog(source()), lambda org, source: "analytics")
 
     request = builder.build(
         principal(),
@@ -126,7 +129,7 @@ def test_builder_honors_source_ids_and_fails_closed_for_unknown_sources():
 
 
 def test_builder_fails_closed_without_catalog_metadata():
-    builder = CatalogReadPlanBuilder(FakeCatalog(), "analytics")
+    builder = CatalogReadPlanBuilder(FakeCatalog(), lambda org, source: "analytics")
 
     with pytest.raises(PermissionError):
         builder.build(
@@ -136,7 +139,9 @@ def test_builder_fails_closed_without_catalog_metadata():
 
 
 def test_builder_never_reads_another_tenants_catalog():
-    builder = CatalogReadPlanBuilder(LeakyCatalog(source(tenant_id="org-2")), "analytics")
+    builder = CatalogReadPlanBuilder(
+        LeakyCatalog(source(tenant_id="org-2")), lambda org, source: "analytics"
+    )
 
     with pytest.raises(ContextScopeError):
         builder.build(
@@ -192,3 +197,38 @@ def test_router_dispatches_only_registered_capabilities():
             "task-1",
             ReadPlanStep("read", "data.plan_read_query", {"goal": "revenue"}),
         )
+
+
+def test_builder_reads_from_the_database_bound_to_the_selected_source():
+    catalog = FakeCatalog(source("warehouse"), source("marketing"))
+    resolver = SourceDatabaseResolver(
+        {"org-1": {"analytics", "marketing"}}
+    ).resolve
+    builder = CatalogReadPlanBuilder(catalog, resolver)
+
+    request = builder.build(
+        principal(),
+        ReadPlanStep(
+            "read",
+            "data.plan_read_query",
+            {"goal": "revenue", "source_ids": ["marketing"]},
+        ),
+    )
+
+    assert request.database_id == "marketing"
+
+
+def test_source_database_resolver_fails_closed_for_ambiguous_sources():
+    resolver = SourceDatabaseResolver({"org-1": {"analytics", "marketing"}})
+
+    with pytest.raises(PermissionError, match="not bound"):
+        resolver.resolve("org-1", "warehouse")
+    with pytest.raises(PermissionError, match="no database"):
+        resolver.resolve("org-2", "analytics")
+
+
+def test_source_database_resolver_keeps_single_database_tenants_working():
+    resolver = SourceDatabaseResolver({"org-1": {"analytics"}})
+
+    assert resolver.resolve("org-1", "warehouse") == "analytics"
+    assert resolver.resolve("org-1", "analytics") == "analytics"

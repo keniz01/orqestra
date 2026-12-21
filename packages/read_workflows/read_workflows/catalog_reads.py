@@ -8,7 +8,7 @@ security, and the catalog policy before any metadata is returned.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Protocol
 
 from execution_kernel import Principal
@@ -92,23 +92,60 @@ class CapabilityAdapter(Protocol):
         """Run one already-planned step through its governed boundary."""
 
 
+class SourceDatabaseResolver:
+    """Resolve a catalog source to a server-owned logical database.
+
+    A source resolves directly when its ID names one of the tenant's bound
+    databases. A tenant with exactly one database keeps working with any
+    catalog source ID; a tenant with several databases must align source IDs
+    with logical database IDs rather than guess.
+    """
+
+    def __init__(self, databases: Mapping[str, Iterable[str]]) -> None:
+        normalized: dict[str, frozenset[str]] = {}
+        for org_id, values in databases.items():
+            names = frozenset(
+                value.strip()
+                for value in values
+                if isinstance(value, str) and value.strip()
+            )
+            if not isinstance(org_id, str) or not org_id.strip() or not names:
+                raise ValueError("database bindings require tenants and databases")
+            normalized[org_id.strip()] = names
+        self._databases = normalized
+
+    def resolve(self, org_id: str, source_id: str) -> str:
+        bound = self._databases.get(org_id)
+        if not bound:
+            raise PermissionError("Tenant has no database binding.")
+        if source_id in bound:
+            return source_id
+        if len(bound) == 1:
+            return next(iter(bound))
+        raise PermissionError(
+            "Catalog source is not bound to a database for this tenant."
+        )
+
+
 class CatalogReadPlanBuilder:
     """Build one bounded tenant read from policy-filtered catalog context."""
 
     def __init__(
         self,
         catalog: CatalogReader,
-        database_id: str,
+        database_for_source: Callable[[str, str], str],
         *,
         max_columns: int = 8,
         limit: int = 100,
     ) -> None:
+        if not callable(database_for_source):
+            raise ValueError("database_for_source must be callable")
         if max_columns < 1:
             raise ValueError("max_columns must be positive")
         if limit < 1:
             raise ValueError("limit must be positive")
         self._catalog = catalog
-        self._database_id = database_id
+        self._database_for_source = database_for_source
         self._max_columns = max_columns
         self._limit = limit
 
@@ -152,8 +189,13 @@ class CatalogReadPlanBuilder:
                 ),
             )[: self._max_columns]
         )
+        database_id = self._database_for_source(
+            principal.org_id, source.source_id
+        )
+        if not isinstance(database_id, str) or not database_id.strip():
+            raise PermissionError("Catalog source has no database binding.")
         return KernelReadRequest(
-            database_id=self._database_id,
+            database_id=database_id.strip(),
             plan=compile_read_plan(
                 TypedReadPlan(
                     source_id=source.source_id,

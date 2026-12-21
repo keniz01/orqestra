@@ -12,7 +12,7 @@ from urllib.parse import parse_qs
 from .auth_flow import OidcSessionAuth
 from .approvals import ApprovalInboxControl
 from .http import PrincipalResolver, WsgiGovernedReadApplication
-from .observability import RequestMetrics
+from .observability import RequestMetrics, render_prometheus
 from .session_auth import cookie_value, session_id_from_environ
 from .service import GovernedReadControl
 
@@ -38,16 +38,19 @@ class AsgiGovernedReadApplication:
         max_concurrent_requests: int = 32,
         max_body_bytes: int = 16_384,
         max_goal_chars: int = 2_000,
+        metrics_enabled: bool = False,
     ) -> None:
         if max_concurrent_requests < 1:
             raise ValueError("max_concurrent_requests must be positive")
+        self._metrics = metrics or RequestMetrics()
+        self._metrics_enabled = metrics_enabled
         self._wsgi = WsgiGovernedReadApplication(
             control,
             principal_resolver,
             approvals=approvals,
             max_body_bytes=max_body_bytes,
             max_goal_chars=max_goal_chars,
-            metrics=metrics,
+            metrics=self._metrics,
         )
         self._readiness_check = readiness_check or (lambda: True)
         self._shutdown_callback = shutdown_callback
@@ -82,10 +85,22 @@ class AsgiGovernedReadApplication:
                 ready = self._readiness_check()
             except Exception:
                 ready = False
+            self._metrics.record_readiness(ready)
             await self._send_json(
                 send,
                 200 if ready else 503,
                 {"status": "ready" if ready else "not_ready"},
+            )
+            return
+        if path == "/metrics":
+            if not self._metrics_enabled:
+                await self._send_json(send, 404, {"error": "Not found."})
+                return
+            await self._send_response(
+                send,
+                200,
+                render_prometheus(self._metrics),
+                content_type=b"text/plain; version=0.0.4; charset=utf-8",
             )
             return
 
@@ -231,12 +246,7 @@ class AsgiGovernedReadApplication:
     @staticmethod
     async def _send_json(send: Send, status: int, payload: dict[str, object]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-        await AsgiGovernedReadApplication._send_response(
-            send,
-            status,
-            body,
-            headers=[(b"content-type", b"application/json")],
-        )
+        await AsgiGovernedReadApplication._send_response(send, status, body)
 
     @staticmethod
     async def _send_redirect(
@@ -259,6 +269,7 @@ class AsgiGovernedReadApplication:
         body: bytes,
         *,
         headers: list[tuple[bytes, bytes]] | None = None,
+        content_type: bytes = b"application/json",
     ) -> None:
         await send(
             {
@@ -266,7 +277,7 @@ class AsgiGovernedReadApplication:
                 "status": status,
                 "headers": [
                     *(headers or []),
-                    (b"content-type", b"application/json"),
+                    (b"content-type", content_type),
                     (b"content-length", str(len(body)).encode("ascii")),
                     (b"cache-control", b"no-store"),
                 ],

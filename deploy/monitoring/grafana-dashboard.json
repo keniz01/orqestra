@@ -1,0 +1,89 @@
+{
+  "title": "Orqestra control plane",
+  "uid": "orqestra-control",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "HTTP requests by route and status",
+      "targets": [
+        {
+          "expr": "sum by (route, status) (rate(orqestra_http_requests_total[5m]))",
+          "legendFormat": "{{route}} {{status}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "p95 request latency",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(orqestra_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Workflow outcomes",
+      "targets": [
+        {
+          "expr": "sum by (state) (increase(orqestra_workflow_outcomes_total[15m]))",
+          "legendFormat": "{{state}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Policy decisions",
+      "targets": [
+        {
+          "expr": "sum by (decision) (rate(orqestra_policy_decisions_total[5m]))",
+          "legendFormat": "{{decision}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Model provider events",
+      "targets": [
+        {
+          "expr": "sum by (event) (increase(orqestra_model_provider_events_total[15m]))",
+          "legendFormat": "{{event}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Readiness probes",
+      "targets": [
+        {
+          "expr": "sum by (result) (increase(orqestra_readiness_checks_total[15m]))",
+          "legendFormat": "{{result}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Audit delivery failures",
+      "targets": [
+        {
+          "expr": "increase(orqestra_audit_delivery_failures_total[15m])",
+          "legendFormat": "failures"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Shadow verification outcomes",
+      "targets": [
+        {
+          "expr": "sum by (outcome) (increase(orqestra_shadow_verifications_total[15m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    }
+  ]
+}

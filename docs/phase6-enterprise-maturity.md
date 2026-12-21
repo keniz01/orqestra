@@ -22,6 +22,7 @@ work required before a production launch decision.
 | Prompt-injection guardrails and deterministic evaluation harness | `packages/memory_service/memory_service/guardrail.py`, `evals/read-workflows` |
 | Capacity smoke and backup/restore drills | `scripts/capacity_smoke.py`, `scripts/test-staging-recovery.sh` |
 | Tenant audit export | `GET /api/audit`, `apps/experience-web/src/App.tsx` |
+| Prometheus `/metrics`, alert rules, and a Grafana dashboard (deployment is operator-owned) | `packages/control_api/control_api/observability.py`, `deploy/monitoring/` |
 | Agent identity, signed delegation tokens, and an MCP tool surface | `packages/execution_kernel/execution_kernel/delegation.py`, `mcp.py`, `migrations/005_agent_identities.sql` |
 
 ## Partial
@@ -29,9 +30,6 @@ work required before a production launch decision.
 - **Enterprise identity.** OIDC only; SAML and SCIM are not implemented.
 - **Multi-source connectors.** Two families are registered; catalog ingestion
   still assumes a single primary source.
-- **Dashboards and alerts.** Thresholds are documented in
-  [`operational-controls.md`](operational-controls.md); there is no dashboard
-  or alerting integration.
 
 ## Missing
 

@@ -148,6 +148,7 @@ class _BoundedHttpProvider:
         monotonic: Callable[[], float] = time.monotonic,
         guardrail: PromptGuardrail | None = None,
         max_prompt_tokens: int = 8_192,
+        observer: Callable[[str], None] | None = None,
     ) -> None:
         parsed_endpoint = urlsplit(endpoint)
         if (
@@ -189,6 +190,7 @@ class _BoundedHttpProvider:
         self._monotonic = monotonic
         self._guardrail = guardrail if guardrail is not None else PromptGuardrail()
         self._max_prompt_tokens = max_prompt_tokens
+        self._observer = observer
         self._lock = Lock()
         self._consecutive_failures = 0
         self._opened_at: float | None = None
@@ -273,10 +275,16 @@ class _BoundedHttpProvider:
         raise ModelProviderCircuitOpenError("Model provider circuit is open.")
 
     def _record_failure(self) -> None:
+        opened = False
         with self._lock:
             self._consecutive_failures += 1
             if self._consecutive_failures >= self._circuit_failure_threshold:
                 self._opened_at = self._monotonic()
+                opened = True
+        if self._observer is not None:
+            self._observer("failure")
+            if opened:
+                self._observer("circuit_open")
 
     def _record_success(self) -> None:
         with self._lock:

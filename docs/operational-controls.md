@@ -15,22 +15,27 @@ workflow execution:
   Redis session readiness. It returns `503` without exposing dependency
   details.
 
-The WSGI boundary records status counters and cumulative route durations through
+The WSGI boundary records status counters and latency histograms through
 `RequestMetrics`, and emits structured log fields for request rejection and
-failure correlation. Metrics exporters can consume `app._wsgi.metrics` without
-changing the request contract.
+failure correlation. When `ORQESTRA_METRICS_ENABLED=true`, the control service
+exposes the same data as Prometheus text at `/metrics`; the endpoint is
+unauthenticated, so keep the control port on a trusted network. Readiness
+probes, OPA decisions, workflow outcomes, model provider failures and circuit
+openings, shadow comparisons, and immutable audit delivery failures are
+recorded alongside HTTP counters.
 
 Initial alert thresholds for deployment dashboards are:
 
-| Signal | Alert threshold |
-| --- | --- |
-| Authentication failures | 10 per minute |
-| Provider failures | 5 per minute or circuit open |
-| Denied capabilities | Any sustained increase over 1 minute |
-| p95 request latency | More than 2 seconds for 5 minutes |
-| Readiness failures | 3 consecutive probes |
-| Workflow step failures | Any step exhausting its retry budget |
-| Control-plane database errors | Any error rate above 0 |
+| Signal | Alert threshold | Metric |
+| --- | --- | --- |
+| Authentication failures | 10 per minute | `orqestra_http_requests_total{status="401"}` / `{status="403"}` |
+| Provider failures | 5 per minute or circuit open | `orqestra_model_provider_events_total{event="failure"}` / `{event="circuit_open"}` |
+| Denied capabilities | Any sustained increase over 1 minute | `orqestra_policy_decisions_total{decision="deny"}` |
+| p95 request latency | More than 2 seconds for 5 minutes | `orqestra_http_request_duration_seconds_bucket` |
+| Readiness failures | 3 consecutive probes | `orqestra_readiness_checks_total{result="not_ready"}` |
+| Workflow step failures | Any step exhausting its retry budget | `orqestra_workflow_outcomes_total{state="failed"}` |
+| Control-plane database errors | Any error rate above 0 | `orqestra_audit_delivery_failures_total`, readiness |
 
-Thresholds are starting operational defaults and should be tuned from staging
-traffic before production launch.
+The Prometheus rules and Grafana dashboard artifacts live in
+`deploy/monitoring/`. Thresholds are starting operational defaults and should
+be tuned from staging traffic before production launch.

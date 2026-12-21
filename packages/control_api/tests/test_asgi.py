@@ -89,3 +89,49 @@ def test_asgi_forwards_the_query_string_to_the_wsgi_boundary():
 
     assert sent[0]["status"] == 200
     assert control.limit == 2
+
+
+def test_asgi_metrics_are_hidden_by_default():
+    sent = call(
+        AsgiGovernedReadApplication(Control(), Resolver()),
+        {"type": "http", "path": "/metrics", "method": "GET", "headers": []},
+        [],
+    )
+
+    assert sent[0]["status"] == 404
+
+
+def test_asgi_metrics_render_when_enabled():
+    from control_api import RequestMetrics
+
+    metrics = RequestMetrics()
+    metrics.record_readiness(False)
+    sent = call(
+        AsgiGovernedReadApplication(
+            Control(), Resolver(), metrics=metrics, metrics_enabled=True
+        ),
+        {"type": "http", "path": "/metrics", "method": "GET", "headers": []},
+        [],
+    )
+
+    assert sent[0]["status"] == 200
+    assert (
+        b"text/plain; version=0.0.4"
+        in dict(sent[0]["headers"])[b"content-type"]
+    )
+    assert b'orqestra_readiness_checks_total{result="not_ready"} 1' in sent[1]["body"]
+
+
+def test_asgi_readiness_probe_is_recorded():
+    from control_api import RequestMetrics
+
+    metrics = RequestMetrics()
+    call(
+        AsgiGovernedReadApplication(
+            Control(), Resolver(), readiness_check=lambda: False, metrics=metrics
+        ),
+        {"type": "http", "path": "/readyz", "method": "GET", "headers": []},
+        [],
+    )
+
+    assert metrics.snapshot()["signals"]["readiness:not_ready"] == 1

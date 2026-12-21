@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
@@ -106,6 +107,23 @@ class S3ObjectLockAuditSink:
             )
         except (BotoCoreError, ClientError) as exc:
             _raise_immutable_delivery_error(self.client, self.bucket, key, evidence_hash, exc)
+
+
+class ObservedAuditSink:
+    """Count immutable audit delivery failures without swallowing them."""
+
+    def __init__(
+        self, sink: ImmutableAuditSink, *, on_failure: Callable[[], None]
+    ) -> None:
+        self._sink = sink
+        self._on_failure = on_failure
+
+    def append(self, event: GovernanceEvent) -> None:
+        try:
+            self._sink.append(event)
+        except Exception:
+            self._on_failure()
+            raise
 
 
 class GovernanceAuditSink:

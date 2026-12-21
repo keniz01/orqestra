@@ -15,6 +15,17 @@ from .contracts import (
 )
 from .capabilities import CapabilityError, CapabilityRegistry, CapabilitySpec
 from .guardrail import PromptGuardrail, PromptGuardrailViolation
+from .delegation import (
+    AgentIdentity,
+    AgentRegistry,
+    DelegationClaims,
+    DelegationDenied,
+    DelegationTokenError,
+    DelegationTokenIssuer,
+    DelegationTokenVerifier,
+    VerifiedDelegation,
+)
+from .mcp import McpGovernedReadServer
 from .engine import (
     ApprovalChecker,
     CancellableQueryExecutor,
@@ -42,7 +53,16 @@ __all__ = [
     "DecisionProvenance",
     "CancellationToken",
     "CancellableQueryExecutor",
+    "AgentIdentity",
+    "AgentRegistry",
+    "DelegationClaims",
     "DelegationContext",
+    "DelegationDenied",
+    "DelegationTokenError",
+    "DelegationTokenIssuer",
+    "DelegationTokenVerifier",
+    "McpGovernedReadServer",
+    "VerifiedDelegation",
     "ExecutionContext",
     "ExecutionCancelled",
     "ExecutionKernel",

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import os
+from uuid import uuid4
 
 import pytest
 
-from execution_kernel import Principal
+from execution_kernel import AgentIdentity, Principal
 from governance import GovernanceEvent, LedgerConflict
 from governed_orchestrator import (
+    PostgresAgentRegistry,
     PostgresControlPlaneStore,
     PostgresIdempotencyStore,
     PostgresTaskRepository,
@@ -195,3 +197,30 @@ def test_postgres_events_for_limit_returns_the_newest_events_in_order():
     ] == ["test.second"]
     with pytest.raises(ValueError):
         store.events_for(principal, limit=0)
+
+
+def test_postgres_agent_registry_is_tenant_scoped_and_revocable():
+    dsn = _dsn()
+    principal = Principal("owner-1", "org-1", frozenset({"admin"}))
+    other = Principal("owner-2", "org-2", frozenset({"admin"}))
+    registry = PostgresAgentRegistry(PostgresControlPlaneStore(dsn))
+    agent = AgentIdentity(
+        agent_id=f"agent-{uuid4()}",
+        org_id="org-1",
+        owner_user_id="owner-1",
+        allowed_capabilities=frozenset({"data.execute_read_query"}),
+    )
+
+    registry.register(principal, agent)
+
+    assert registry.get("org-1", agent.agent_id) == agent
+    assert registry.get("org-2", agent.agent_id) is None
+    with pytest.raises(PermissionError):
+        registry.register(other, agent)
+
+    revoked = registry.revoke(principal, agent.agent_id)
+
+    assert revoked.active is False
+    assert registry.get("org-1", agent.agent_id).active is False
+    with pytest.raises(LookupError):
+        registry.revoke(principal, f"missing-{uuid4()}")

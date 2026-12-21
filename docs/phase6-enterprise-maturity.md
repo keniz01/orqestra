@@ -21,6 +21,7 @@ work required before a production launch decision.
 | Prompt-injection guardrails and deterministic evaluation harness | `packages/memory_service/memory_service/guardrail.py`, `evals/read-workflows` |
 | Capacity smoke and backup/restore drills | `scripts/capacity_smoke.py`, `scripts/test-staging-recovery.sh` |
 | Tenant audit export | `GET /api/audit`, `apps/experience-web/src/App.tsx` |
+| Agent identity, signed delegation tokens, and an MCP tool surface | `packages/execution_kernel/execution_kernel/delegation.py`, `mcp.py`, `migrations/005_agent_identities.sql` |
 
 ## Partial
 
@@ -35,8 +36,7 @@ work required before a production launch decision.
 
 ## Missing
 
-- MCP-compatible capability adapters.
-- Scheduled workflows and operational agents.
+- Hosting the MCP endpoint and scheduled workflows and operational agents.
 - Formal security sign-off (the packet is ready in
   [`security-signoff.md`](security-signoff.md)).
 

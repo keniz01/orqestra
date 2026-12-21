@@ -16,7 +16,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from execution_kernel import Principal, set_tenant_context
+from execution_kernel import AgentIdentity, Principal, set_tenant_context
 from governance import GovernanceEvent, LedgerConflict
 from read_workflows import (
     CritiqueState,
@@ -534,6 +534,65 @@ class PostgresControlPlaneStore:
             ).fetchall()
         return tuple(_report_from_json(row["report_json"]) for row in rows)
 
+    def save_agent(self, org_id: str, agent: AgentIdentity) -> AgentIdentity:
+        if agent.org_id != org_id:
+            raise PermissionError("Agent identity belongs to another tenant.")
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            connection.execute(
+                """
+                INSERT INTO agent_identities (
+                    org_id, agent_id, owner_user_id, allowed_capabilities,
+                    status, revoked_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (org_id, agent_id) DO UPDATE SET
+                    owner_user_id = excluded.owner_user_id,
+                    allowed_capabilities = excluded.allowed_capabilities,
+                    status = excluded.status,
+                    revoked_at = excluded.revoked_at
+                """,
+                (
+                    org_id,
+                    agent.agent_id,
+                    agent.owner_user_id,
+                    Jsonb(sorted(agent.allowed_capabilities)),
+                    "active" if agent.active else "revoked",
+                    None if agent.active else datetime.now(timezone.utc),
+                ),
+            )
+        return agent
+
+    def get_agent(self, org_id: str, agent_id: str) -> AgentIdentity | None:
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            row = connection.execute(
+                """
+                SELECT org_id, agent_id, owner_user_id, allowed_capabilities,
+                       status
+                FROM agent_identities
+                WHERE org_id = %s AND agent_id = %s
+                """,
+                (org_id, agent_id),
+            ).fetchone()
+        return _agent_from_row(row) if row is not None else None
+
+    def revoke_agent(self, org_id: str, agent_id: str) -> AgentIdentity:
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            row = connection.execute(
+                """
+                UPDATE agent_identities
+                SET status = 'revoked', revoked_at = now()
+                WHERE org_id = %s AND agent_id = %s
+                RETURNING org_id, agent_id, owner_user_id, allowed_capabilities,
+                          status
+                """,
+                (org_id, agent_id),
+            ).fetchone()
+        if row is None:
+            raise LookupError("Agent identity was not found.")
+        return _agent_from_row(row)
+
     def _emit(self, event: GovernanceEvent) -> None:
         if self._event_sink is not None:
             self._event_sink(event)
@@ -680,3 +739,31 @@ def _report_from_json(payload: Mapping[str, Any]) -> ReadWorkflowReport:
             else None
         ),
     )
+
+
+def _agent_from_row(row: Mapping[str, Any]) -> AgentIdentity:
+    return AgentIdentity(
+        agent_id=str(row["agent_id"]),
+        org_id=str(row["org_id"]),
+        owner_user_id=str(row["owner_user_id"]),
+        allowed_capabilities=frozenset(row["allowed_capabilities"]),
+        active=str(row["status"]) == "active",
+    )
+
+
+class PostgresAgentRegistry:
+    """Tenant-scoped agent identity registry for delegated authority."""
+
+    def __init__(self, store: PostgresControlPlaneStore) -> None:
+        self._store = store
+
+    def register(self, principal: Principal, agent: AgentIdentity) -> AgentIdentity:
+        if agent.org_id != principal.org_id:
+            raise PermissionError("Agent identity belongs to another tenant.")
+        return self._store.save_agent(principal.org_id, agent)
+
+    def revoke(self, principal: Principal, agent_id: str) -> AgentIdentity:
+        return self._store.revoke_agent(principal.org_id, agent_id)
+
+    def get(self, org_id: str, agent_id: str) -> AgentIdentity | None:
+        return self._store.get_agent(org_id, agent_id)

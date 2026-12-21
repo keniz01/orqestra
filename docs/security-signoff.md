@@ -55,10 +55,11 @@ with a hash-chained audit ledger.
 
 ## 4. Residual risks and limitations
 
-- Production infrastructure evidence does not exist yet: the ZAP scan is
-  unauthenticated; egress policy enforcement, real WORM storage, Temporal
-  TLS/backup/cutover, and secrets rotation run against local emulation or are
-  outstanding (see the PRD F-16–F-24).
+- Production infrastructure evidence does not exist yet: the scheduled ZAP
+  baseline is unauthenticated (an authenticated isolated-stack scan was
+  verified locally on 2026-12-21); egress policy enforcement, real WORM
+  storage, Temporal TLS/backup/cutover, and secrets rotation run against local
+  emulation or are outstanding (see the PRD F-16–F-24).
 - The OIDC provider deployment exception (#71) expires 2027-03-31; renewal
   needs updated evidence.
 - Local Object Lock storage proves application behavior and storage-level

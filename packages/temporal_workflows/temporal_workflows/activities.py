@@ -19,9 +19,12 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from .contracts import (
+    HEALTH_ACTIVITY_NAME,
     STEP_ACTIVITY_NAME,
     TERMINAL_ACTIVITY_NAME,
     IdempotencyConflict,
+    OperationalHealthOutcome,
+    OperationalHealthRequest,
     StepExecutionRequest,
     StepOutcome,
     TerminalStateRequest,
@@ -114,6 +117,10 @@ class GovernedActivities:
         executor: GovernedStepExecutor,
         idempotency: StepIdempotencyStore,
         audit_sink: GovernanceEventAppender,
+        health_check: Callable[
+            [OperationalHealthRequest], OperationalHealthOutcome
+        ]
+        | None = None,
     ) -> None:
         if executor is None:
             raise ValueError("executor is required")
@@ -124,6 +131,18 @@ class GovernedActivities:
         self._executor = executor
         self._idempotency = idempotency
         self._audit_sink = audit_sink
+        self._health_check = health_check
+
+    @activity.defn(name=HEALTH_ACTIVITY_NAME)
+    def run_operational_health(
+        self, request: OperationalHealthRequest
+    ) -> OperationalHealthOutcome:
+        if self._health_check is None:
+            raise ApplicationError(
+                "operational health check is not configured",
+                non_retryable=True,
+            )
+        return self._health_check(request)
 
     @activity.defn(name=STEP_ACTIVITY_NAME)
     def execute_step(self, execution: StepExecutionRequest) -> StepOutcome:

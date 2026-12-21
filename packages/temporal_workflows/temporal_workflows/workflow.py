@@ -10,6 +10,8 @@ from temporalio.exceptions import CancelledError
 with workflow.unsafe.imports_passed_through():
     from .activities import GovernedActivities
     from .contracts import (
+        OPERATIONAL_HEALTH_WORKFLOW_NAME,
+        SCHEDULED_WORKFLOW_NAME,
         STEP_RETRY_POLICY,
         STEP_SCHEDULE_TO_CLOSE_TIMEOUT,
         STEP_START_TO_CLOSE_TIMEOUT,
@@ -17,6 +19,9 @@ with workflow.unsafe.imports_passed_through():
         TERMINAL_START_TO_CLOSE_TIMEOUT,
         GovernedWorkflowOutcome,
         GovernedWorkflowRequest,
+        OperationalHealthOutcome,
+        OperationalHealthRequest,
+        ScheduledReadRequest,
         StepExecutionRequest,
         StepOutcome,
         TerminalStateRequest,
@@ -98,3 +103,43 @@ def _is_cancellation(exc: BaseException) -> bool:
             return True
         current = getattr(current, "cause", None) or current.__cause__
     return False
+
+
+@workflow.defn(name=SCHEDULED_WORKFLOW_NAME)
+class ScheduledGovernedReadWorkflow:
+    """Run a saved governed read plan with per-run idempotency identities.
+
+    A Temporal Schedule reuses one input across runs, so the run ID is folded
+    into the workflow identity. Step results and terminal audit events from
+    one scheduled run can never be replayed as another run's outcome.
+    """
+
+    @workflow.run
+    async def run(self, request: ScheduledReadRequest) -> GovernedWorkflowOutcome:
+        execution_id = f"{request.schedule_id}-{workflow.info().run_id}"
+        return await GovernedReadWorkflow().run(
+            GovernedWorkflowRequest(
+                org_id=request.org_id,
+                user_id=request.user_id,
+                roles=request.roles,
+                workflow_id=execution_id,
+                steps=request.steps,
+            )
+        )
+
+
+@workflow.defn(name=OPERATIONAL_HEALTH_WORKFLOW_NAME)
+class OperationalHealthWorkflow:
+    """Run one operational health check for a tenant on a schedule."""
+
+    @workflow.run
+    async def run(
+        self, request: OperationalHealthRequest
+    ) -> OperationalHealthOutcome:
+        outcome: OperationalHealthOutcome = await workflow.execute_activity(
+            GovernedActivities.run_operational_health,  # type: ignore[call-overload, arg-type]  # instance-method activity resolves by defn name at runtime
+            request,
+            retry_policy=TERMINAL_RETRY_POLICY,
+            start_to_close_timeout=TERMINAL_START_TO_CLOSE_TIMEOUT,
+        )
+        return outcome

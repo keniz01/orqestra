@@ -20,6 +20,7 @@ from semantic_catalog import PostgresSemanticCatalog
 from temporal_workflows import GovernedActivities, create_governed_worker
 
 from .audit import GovernanceAuditSink
+from .operations import operational_health_check
 from .server import _immutable_audit_sink, _tenant_bindings, build_capability_executor
 from .settings import (
     embedding_provider_from_environment,
@@ -52,6 +53,12 @@ async def _run() -> None:
         executor=executor,
         idempotency=PostgresIdempotencyStore(control_store),
         audit_sink=audit_sink,
+        health_check=lambda request: operational_health_check(
+            request,
+            catalog=catalog,
+            verify_audit_chain=control_store.verify_audit_chain,
+            audit_sink=audit_sink.append,
+        ),
     )
     client = await Client.connect(
         settings.address,

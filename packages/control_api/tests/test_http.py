@@ -301,3 +301,109 @@ def test_audit_export_rejects_an_invalid_limit():
 
     assert response[0] == "400 Bad Request"
     assert payload == {"error": "Invalid request."}
+
+
+class Schedules:
+    def __init__(self) -> None:
+        from datetime import datetime, timezone
+
+        from control_api.schedules import ScheduleKind, WorkflowSchedule
+        from read_workflows import ReadPlanStep
+
+        self.kind = ScheduleKind
+        self.items = [
+            WorkflowSchedule(
+                schedule_id="sched-1",
+                org_id="org-1",
+                owner_user_id="user-1",
+                owner_roles=frozenset({"admin"}),
+                kind=ScheduleKind.GOVERNED_READ,
+                goal="monthly revenue",
+                steps=(ReadPlanStep("read", "data.plan_read_query"),),
+                cron="*/5 * * * *",
+                time_zone="UTC",
+                enabled=True,
+                version=1,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+        ]
+
+    def list(self, principal, *, limit=20):
+        return tuple(self.items)[:limit]
+
+    def create(self, principal, request):
+        self.request = request
+        return self.items[0]
+
+    def set_enabled(self, principal, schedule_id, enabled, *, expected_version):
+        from dataclasses import replace
+
+        current = self.items[0]
+        updated = replace(
+            current, enabled=enabled, version=current.version + 1
+        )
+        self.items[0] = updated
+        return updated
+
+    def delete(self, principal, schedule_id):
+        self.deleted = schedule_id
+
+
+def schedule_app(schedules=None):
+    return WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"admin"}))),
+        schedules=schedules,
+    )
+
+
+def test_http_schedule_routes_are_tenant_scoped():
+    schedules = Schedules()
+    app = schedule_app(schedules)
+
+    response, payload = call(app, "GET", "/api/schedules")
+    assert response[0] == "200 OK"
+    assert payload["schedules"][0]["schedule_id"] == "sched-1"
+
+    response, payload = call(
+        app,
+        "POST",
+        "/api/schedules",
+        json.dumps(
+            {"kind": "governed_read", "goal": "monthly revenue", "cron": "*/5 * * * *"}
+        ).encode(),
+    )
+    assert response[0] == "201 Created"
+    assert schedules.request.kind is schedules.kind.GOVERNED_READ
+    assert payload["schedule"]["steps"][0]["capability"] == "data.plan_read_query"
+
+    response, payload = call(
+        app,
+        "POST",
+        "/api/schedules/sched-1/pause",
+        json.dumps({"version": 1}).encode(),
+    )
+    assert response[0] == "200 OK"
+    assert payload["schedule"]["enabled"] is False
+
+    response, _ = call(app, "DELETE", "/api/schedules/sched-1")
+    assert response[0] == "200 OK"
+    assert schedules.deleted == "sched-1"
+
+
+def test_http_schedule_routes_validate_payloads_and_configuration():
+    app = schedule_app(Schedules())
+
+    response, _ = call(
+        app,
+        "POST",
+        "/api/schedules",
+        json.dumps({"cron": "not a cron", "unknown": True}).encode(),
+    )
+    assert response[0] == "400 Bad Request"
+
+    unconfigured = schedule_app()
+    response, payload = call(unconfigured, "GET", "/api/schedules")
+    assert response[0] == "501 Not Implemented"
+    assert payload["error"] == "Schedules are not configured."

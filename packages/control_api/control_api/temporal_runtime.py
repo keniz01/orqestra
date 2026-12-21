@@ -14,11 +14,12 @@ import logging
 import threading
 from collections.abc import Callable, Coroutine, Sequence
 from concurrent.futures import Future
+from datetime import timedelta
 from typing import Any
 
 from execution_kernel import Principal
 from read_workflows import ReadPlanStep
-from temporalio.client import Client
+from temporalio.client import Client, ScheduleAction, ScheduleOverlapPolicy
 
 from .settings import TemporalSettings
 
@@ -106,6 +107,57 @@ class TemporalRuntime:
             return await handle.result()
 
         return self._submit(_run)
+
+    def create_schedule(
+        self,
+        schedule_id: str,
+        action: ScheduleAction,
+        *,
+        cron: str,
+        time_zone: str,
+        overlap: ScheduleOverlapPolicy = ScheduleOverlapPolicy.SKIP,
+        catchup_window: timedelta | None = None,
+    ) -> None:
+        """Create one Temporal Schedule that starts the given workflow action."""
+        from temporalio.client import Schedule, SchedulePolicy, ScheduleSpec
+
+        async def _create() -> None:
+            client = self._require_client()
+            await client.create_schedule(
+                schedule_id,
+                Schedule(
+                    action=action,
+                    spec=ScheduleSpec(
+                        cron_expressions=[cron], time_zone_name=time_zone
+                    ),
+                    policy=SchedulePolicy(
+                        overlap=overlap, catchup_window=catchup_window
+                    ),
+                ),
+            )
+
+        self._submit(_create)
+
+    def pause_schedule(self, schedule_id: str) -> None:
+        async def _pause() -> None:
+            handle = self._require_client().get_schedule_handle(schedule_id)
+            await handle.pause()
+
+        self._submit(_pause)
+
+    def resume_schedule(self, schedule_id: str) -> None:
+        async def _resume() -> None:
+            handle = self._require_client().get_schedule_handle(schedule_id)
+            await handle.unpause()
+
+        self._submit(_resume)
+
+    def delete_schedule(self, schedule_id: str) -> None:
+        async def _delete() -> None:
+            handle = self._require_client().get_schedule_handle(schedule_id)
+            await handle.delete()
+
+        self._submit(_delete)
 
     def cancel(self, org_id: str, workflow_id: str) -> None:
         from temporal_workflows import temporal_workflow_id

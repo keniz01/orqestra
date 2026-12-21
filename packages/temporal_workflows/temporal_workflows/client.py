@@ -17,7 +17,11 @@ from .contracts import (
     StepRequest,
     temporal_workflow_id,
 )
-from .workflow import GovernedReadWorkflow
+from .workflow import (
+    GovernedReadWorkflow,
+    OperationalHealthWorkflow,
+    ScheduledGovernedReadWorkflow,
+)
 
 
 def create_governed_worker(
@@ -37,8 +41,16 @@ def create_governed_worker(
     return Worker(
         client,
         task_queue=task_queue,
-        workflows=[GovernedReadWorkflow],
-        activities=[activities.execute_step, activities.record_terminal_state],
+        workflows=[
+            GovernedReadWorkflow,
+            ScheduledGovernedReadWorkflow,
+            OperationalHealthWorkflow,
+        ],
+        activities=[
+            activities.execute_step,
+            activities.record_terminal_state,
+            activities.run_operational_health,
+        ],
         activity_executor=ThreadPoolExecutor(
             max_workers=max_workers,
             thread_name_prefix="orqestra-governed",

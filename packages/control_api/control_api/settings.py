@@ -12,6 +12,10 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from temporalio.client import TLSConfig
 
 from governance import GovernanceEventAppender, OpenMetadataSubmissionClient
 from memory_service import (
@@ -65,10 +69,23 @@ class TemporalSettings:
     task_queue: str = _DEFAULT_TEMPORAL_TASK_QUEUE
     api_key: str | None = None
     tls: bool = False
+    tls_ca: bytes | None = None
 
     @property
     def enabled(self) -> bool:
         return self.backend in WORKFLOW_BACKENDS
+
+    @property
+    def tls_config(self) -> TLSConfig | bool | None:
+        """Client TLS: the server CA when configured, else the system trust store."""
+        if not self.tls:
+            return None
+        if self.tls_ca is None:
+            return True
+        from temporalio.client import TLSConfig
+
+        host = self.address.rsplit(":", 1)[0]
+        return TLSConfig(server_root_ca_cert=self.tls_ca, domain=host or None)
 
 
 def temporal_settings_from_environment() -> TemporalSettings:
@@ -83,6 +100,21 @@ def temporal_settings_from_environment() -> TemporalSettings:
         raise ValueError("ORQESTRA_TEMPORAL_TLS must be a boolean.")
     api_key = read_setting("ORQESTRA_TEMPORAL_API_KEY") or None
     tls = tls_value in {"true", "1"}
+    tls_ca_path = read_setting("ORQESTRA_TEMPORAL_TLS_CA_FILE")
+    tls_ca: bytes | None = None
+    if tls_ca_path:
+        if not tls:
+            raise ValueError(
+                "ORQESTRA_TEMPORAL_TLS_CA_FILE requires ORQESTRA_TEMPORAL_TLS."
+            )
+        try:
+            tls_ca = Path(tls_ca_path).read_bytes()
+        except OSError as exc:
+            raise ValueError(
+                "ORQESTRA_TEMPORAL_TLS_CA_FILE is not readable."
+            ) from exc
+        if not tls_ca.strip():
+            raise ValueError("ORQESTRA_TEMPORAL_TLS_CA_FILE must not be empty.")
     if is_production_environment() and not tls and api_key is None:
         raise ValueError(
             "ORQESTRA_TEMPORAL_TLS or ORQESTRA_TEMPORAL_API_KEY is required "
@@ -99,6 +131,7 @@ def temporal_settings_from_environment() -> TemporalSettings:
         ),
         api_key=api_key,
         tls=tls,
+        tls_ca=tls_ca,
     )
 
 

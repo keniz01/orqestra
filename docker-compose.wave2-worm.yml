@@ -1,0 +1,38 @@
+services:
+  worm:
+    image: rustfs/rustfs:latest@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY for the local WORM store}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY for the local WORM store}
+    volumes:
+      - worm_data:/data
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      - /logs
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --max-time
+        - "2"
+        - http://127.0.0.1:9000/health
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+networks:
+  backend:
+    internal: true
+
+volumes:
+  worm_data:

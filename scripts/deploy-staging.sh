@@ -107,11 +107,20 @@ ministack_compose=(docker compose -p orqestra-secrets -f docker-compose.wave2-se
 case "$action" in
   up)
     "${compose[@]}" config --quiet
+    if [[ "$use_temporal" == true ]]; then
+      "$repo_root/scripts/setup-local-temporal-tls.sh"
+    fi
     if [[ "$use_ministack" == true ]]; then
       "${ministack_compose[@]}" up -d --wait ministack
     fi
     if [[ "$mode" == "local" ]]; then
       "${compose[@]}" build control web
+      if [[ "$use_temporal" == true ]]; then
+        "${compose[@]}" build temporal-worker
+      fi
+      if [[ "$use_embedding_worker" == true ]]; then
+        "${compose[@]}" build embedding-worker
+      fi
     else
       "${compose[@]}" pull postgres control web
     fi

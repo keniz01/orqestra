@@ -57,7 +57,7 @@ class TemporalRuntime:
             settings.address,
             namespace=settings.namespace,
             api_key=settings.api_key,
-            tls=settings.tls or None,
+            tls=settings.tls_config,
         )
 
     def ready(self) -> bool:

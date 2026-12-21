@@ -392,6 +392,9 @@ clients.
   bucket/Object Lock retention configured at deploy time
   (`ORQESTRA_AUDIT_WORM_RETENTION_DAYS`, default 2555). Legal hold is an
   operator action on the bucket; application code never deletes audit rows.
+  Legal hold was verified against the local Object Lock store: a held object
+  version rejects deletion even after retention expiry, and deletes only after
+  the hold is released.
 - **Evidence read-back:** `python3 scripts/verify-audit-evidence.py --org <org>`
   recomputes every retained object hash, cross-checks it against the ledger,
   and fails on any missing, extra, or tampered object.

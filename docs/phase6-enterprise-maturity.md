@@ -65,9 +65,9 @@ of the operator items below remains open.
 | Item | Why it is deferred |
 |---|---|
 | Production IdP and per-customer SAML federation | Identity infrastructure is operated outside this repository |
-| Object Lock bucket in COMPLIANCE mode with legal-hold ownership | Cloud/storage account ownership |
+| Object Lock bucket in COMPLIANCE mode; certified archive and legal-hold ownership (legal-hold behavior verified locally) | Cloud/storage account ownership |
 | Real AWS Secrets Manager entries and rotation automation | Account and secret ownership |
-| Network egress policy enforcement | Network/platform ownership |
+| Host-level network egress policy enforcement (Compose segment isolation verified locally) | Network/platform ownership |
 | Temporal production namespace, mutual TLS, dual-run window | Production environment does not exist yet |
 | Formal security sign-off and penetration test | Accountable owner decision; packet in [`security-signoff.md`](security-signoff.md) |
 

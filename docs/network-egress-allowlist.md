@@ -45,7 +45,10 @@ Local staging runs every dependency in Docker on one host. The Compose
 networks (`frontend`, `backend` internal, `governance` internal, `opa`, etc.)
 provide segmentation; `docs/deployment.md` lists the published loopback ports.
 Docker Desktop cannot enforce a host-level egress policy, so local staging does
-not produce F-19 enforcement evidence.
+not produce F-19 enforcement evidence. `scripts/test-network-egress.sh` does
+verify deny-by-default between Compose segments: the frontend segment cannot
+reach PostgreSQL or Temporal, while the backend segment reaches PostgreSQL and
+the Temporal API segment reaches Temporal.
 
 The WORM store overlay (`docker-compose.wave2-worm.yml`) is attached to the
 internal `backend` network only and publishes no host ports.

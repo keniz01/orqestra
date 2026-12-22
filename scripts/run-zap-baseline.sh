@@ -18,6 +18,14 @@ cp "$script_dir/zap-baseline.conf" "$report_dir/zap-baseline.conf"
 # and inject the resulting session cookie into every ZAP request. The cookie
 # is written to the mounted report directory, never to the command line.
 auth_args=()
+curl_tls_args=()
+if [[ -n "${ZAP_CA_CERT_FILE:-}" ]]; then
+  [[ -r "$ZAP_CA_CERT_FILE" ]] || {
+    printf 'ZAP_CA_CERT_FILE is not readable.\n' >&2
+    exit 1
+  }
+  curl_tls_args+=(--cacert "$ZAP_CA_CERT_FILE")
+fi
 if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
   : "${ZAP_AUTH_PASSWORD_FILE:?Set ZAP_AUTH_PASSWORD_FILE for an authenticated scan}"
   auth_base="${ZAP_AUTH_BASE_URL:-$target}"
@@ -26,6 +34,7 @@ if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
   final_url_file="$(mktemp)"
   trap 'rm -f "$jar" "$login_html_file" "$final_url_file"' EXIT
   if ! curl -s -c "$jar" -b "$jar" -L \
+    "${curl_tls_args[@]}" \
     -o "$login_html_file" -w '%{url_effective}' \
     "$auth_base/auth/login" >"$final_url_file"; then
     printf 'ZAP auth: login request to %s failed\n' "$auth_base" >&2
@@ -47,7 +56,7 @@ if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
     ACTION="$action" BASE="$final_url" python3 -c \
       'from os import environ; from urllib.parse import urljoin; print(urljoin(environ["BASE"], environ["ACTION"]))'
   )"
-  if ! curl -s -c "$jar" -b "$jar" -L -o /dev/null \
+  if ! curl -s -c "$jar" -b "$jar" -L "${curl_tls_args[@]}" -o /dev/null \
     --data-urlencode "username=$ZAP_AUTH_USER" \
     --data-urlencode "password=$(cat "$ZAP_AUTH_PASSWORD_FILE")" \
     --data-urlencode "credentialId=" \
@@ -64,7 +73,8 @@ if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
     printf 'ZAP auth: login did not yield a session\n' >&2
     exit 1
   fi
-  if ! status="$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$auth_base/api/workflows")"; then
+  if ! status="$(curl -s "${curl_tls_args[@]}" -o /dev/null -w '%{http_code}' \
+    -b "$jar" "$auth_base/api/workflows")"; then
     printf 'ZAP auth: session check request failed\n' >&2
     exit 1
   fi
@@ -95,15 +105,37 @@ if [[ -n "${ZAP_NETWORK:-}" ]]; then
 else
   network_args+=(--add-host host.docker.internal:host-gateway)
 fi
+if [[ -n "${ZAP_STAGING_HOSTNAME:-}" ]]; then
+  network_args+=(--add-host "$ZAP_STAGING_HOSTNAME:host-gateway")
+fi
+volume_args=()
+if [[ -n "${ZAP_CA_CERT_FILE:-}" ]]; then
+  volume_args+=(-v "$ZAP_CA_CERT_FILE:/tmp/caddy-root.crt:ro")
+fi
 
 # zap-baseline exits non-zero when FAIL-severity alerts are found; the two
 # known informational warnings (Modern Web Application, Storable and
 # Cacheable Content on public static assets) do not fail the scan.
 docker run --rm \
   ${network_args[@]+"${network_args[@]}"} \
+  ${volume_args[@]+"${volume_args[@]}"} \
   -v "$report_dir:/zap/wrk" \
+  --entrypoint /bin/sh \
   "$zap_image" \
-  zap-baseline.py \
+  -c '
+    set -eu
+    if [ -f /tmp/caddy-root.crt ]; then
+      keytool -importcert -noprompt -trustcacerts \
+        -alias orqestra-caddy-internal \
+        -file /tmp/caddy-root.crt \
+        -keystore /tmp/caddy-truststore.p12 \
+        -storetype PKCS12 \
+        -storepass changeit >/dev/null
+      export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=/tmp/caddy-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
+    fi
+    exec zap-baseline.py "$@"
+  ' \
+  -- \
   -t "$target" \
   -c zap-baseline.conf \
   ${spider_args[@]+"${spider_args[@]}"} \

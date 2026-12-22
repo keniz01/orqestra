@@ -1,0 +1,183 @@
+services:
+  web:
+    environment:
+      ORQESTRA_ENVIRONMENT: staging
+    ports: !reset []
+    networks:
+      - frontend
+
+  control:
+    environment:
+      ORQESTRA_ENVIRONMENT: staging
+      ORQESTRA_OIDC_REDIRECT_URI: https://${ORQESTRA_APP_HOSTNAME:?Set ORQESTRA_APP_HOSTNAME}/auth/callback
+      ORQESTRA_ALLOWED_ORIGINS: https://${ORQESTRA_APP_HOSTNAME:?Set ORQESTRA_APP_HOSTNAME}
+      ORQESTRA_METRICS_ENABLED: "true"
+    volumes: !override
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/ca.crt:/etc/temporal-certs/ca.crt:ro
+
+  keycloak:
+    networks:
+      - keycloak
+      - frontend
+    ports: !reset []
+
+  temporal-worker:
+    volumes: !override
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/ca.crt:/etc/temporal-certs/ca.crt:ro
+
+  temporal:
+    volumes: !override
+      - ./deploy/temporal/dynamicconfig:/etc/temporal/config/dynamicconfig:ro
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/ca.crt:/etc/temporal/certs/ca.crt:ro
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/temporal.crt:/etc/temporal/certs/temporal.crt:ro
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/temporal.key:/etc/temporal/certs/temporal.key:ro
+
+  temporal-ui:
+    volumes: !override
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/ca.crt:/etc/temporal/certs/ca.crt:ro
+
+  temporal-mtls-proxy:
+    volumes: !override
+      - ./deploy/temporal/mtls/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/ca.crt:/certs/ca.crt:ro
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/temporal.crt:/certs/temporal.crt:ro
+      - ${WEB01_TEMPORAL_TLS_DIR:?Set WEB01_TEMPORAL_TLS_DIR}/temporal.key:/certs/temporal.key:ro
+
+  caddy:
+    image: ${ORQESTRA_CADDY_IMAGE:?Set ORQESTRA_CADDY_IMAGE to a pinned image digest}
+    environment:
+      ACME_EMAIL: ${ORQESTRA_ACME_EMAIL:?Set ORQESTRA_ACME_EMAIL}
+      APP_HOSTNAME: ${ORQESTRA_APP_HOSTNAME:?Set ORQESTRA_APP_HOSTNAME}
+      ID_HOSTNAME: ${ORQESTRA_ID_HOSTNAME:?Set ORQESTRA_ID_HOSTNAME}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/web01/Caddyfile:/etc/caddy/Caddyfile:ro
+      - web01_caddy_data:/data
+      - web01_caddy_config:/config
+    networks:
+      - frontend
+    depends_on:
+      web:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  openbao:
+    image: ${ORQESTRA_OPENBAO_IMAGE:?Set ORQESTRA_OPENBAO_IMAGE to a pinned image digest}
+    command: ["server", "-config=/openbao/config/config.hcl"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8200:8200"
+    volumes:
+      - web01_openbao_data:/openbao/data
+      - ${WEB01_OPENBAO_CONFIG_DIR:?Set WEB01_OPENBAO_CONFIG_DIR}:/openbao/config:ro
+      - ${WEB01_OPENBAO_TLS_DIR:?Set WEB01_OPENBAO_TLS_DIR}:/openbao/tls:ro
+    networks:
+      - backend
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          bao status -tls-skip-verify >/dev/null 2>&1;
+          code=$$?;
+          test "$$code" -eq 0 -o "$$code" -eq 1 -o "$$code" -eq 2
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  prometheus:
+    image: ${ORQESTRA_PROMETHEUS_IMAGE:?Set ORQESTRA_PROMETHEUS_IMAGE to a pinned image digest}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./deploy/web01/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/prometheus-rules.yml:/etc/prometheus/rules.yml:ro
+      - web01_prometheus_data:/prometheus
+    networks:
+      - frontend
+      - monitoring
+    depends_on:
+      control:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  grafana:
+    image: ${ORQESTRA_GRAFANA_IMAGE:?Set ORQESTRA_GRAFANA_IMAGE to a pinned image digest}
+    environment:
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - web01_grafana_data:/var/lib/grafana
+      - ./deploy/monitoring/grafana-dashboard.json:/etc/grafana/provisioning/dashboards/orqestra.json:ro
+    networks:
+      - monitoring
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  node-exporter:
+    image: ${ORQESTRA_NODE_EXPORTER_IMAGE:?Set ORQESTRA_NODE_EXPORTER_IMAGE to a pinned image digest}
+    command:
+      - --path.rootfs=/host
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+    volumes:
+      - /:/host:ro,rslave
+    networks:
+      - monitoring
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  monitoring:
+    internal: true
+
+volumes:
+  web01_caddy_data:
+  web01_caddy_config:
+  web01_openbao_data:
+  web01_prometheus_data:
+  web01_grafana_data:

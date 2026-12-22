@@ -3,7 +3,8 @@ name: ZAP baseline (isolated stack)
 # Runs the OWASP ZAP baseline scan against a throwaway isolated stack with
 # generated test credentials. Never point this at staging or production.
 # The scan scope is the unauthenticated public surface (web tier + health
-# endpoints); authenticated deep scanning is future work.
+# endpoints). Authenticated web01 scans are operator-run through
+# scripts/run-zap-web01-authenticated.sh and never use production credentials.
 
 on:
   schedule:

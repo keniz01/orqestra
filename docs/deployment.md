@@ -464,6 +464,11 @@ loopback web port and register only that temporary callback URL. The tunnel is
 optional, must be access-controlled, and is not part of the baseline staging
 deployment.
 
+The Linux web01 deployment is different: it uses the repository's Caddy edge
+with ACME-managed certificates and a DNS-owned staging hostname. See
+`docs/web01-staging.md`; do not reuse the local tunnel or MiniStack overlay on
+web01.
+
 ## Troubleshooting
 
 - **Docker unavailable:** start Docker Desktop and wait for `docker info` to

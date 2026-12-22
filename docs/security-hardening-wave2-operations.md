@@ -18,6 +18,10 @@ requires access to the named external systems.
   `ghcr.io/bearlike/simple-secrets-manager`. Current LocalStack startup
   requires a license token, while Simple Secrets Manager is a separate
   self-hosted secrets API rather than the AWS Secrets Manager contract.
+- **web01 staging exception:** web01 uses self-hosted OpenBao as its staging
+  secret authority so secret initialization, policy, unseal/recovery, and
+  rotation can be exercised on Linux without using production credentials.
+  This does not replace the production AWS Secrets Manager requirement.
 - **Workflow runtime:** pinned Temporal server with PostgreSQL persistence.
   The Compose layer is production-shaped but still requires production
   namespace, TLS/authentication, backup, and external database evidence.
@@ -184,6 +188,7 @@ services.
 | Code scanning | `github/codeql-action` for Python and JavaScript/TypeScript (security-gates job `codeql`) | repository source |
 | Container scanning | Trivy against the `Dockerfile.control` image, `CRITICAL,HIGH`, unfixed ignored, `exit-code: 1` (security-gates job `container`) | control image OS and library packages |
 | OWASP ZAP baseline | `./scripts/run-zap-baseline.sh` (workflow `zap-baseline`, weekly + manual) | unauthenticated public surface of an isolated loopback deployment with generated test credentials; never staging/production |
+| Authenticated ZAP staging | `./scripts/run-zap-web01-authenticated.sh` | dedicated non-production identity against the web01 HTTPS hostname; session is checked before the scan and reports are retained by the operator |
 
 Findings policy: every enabled gate currently passes with zero recorded
 findings. Any new finding must be fixed before merge or recorded in
@@ -204,9 +209,9 @@ Negative-test inventory required by the Wave 2 handoff:
 | Immutable audit delivery | `control_api/tests/test_server.py` (delivery failure propagation, production WORM configuration required) |
 | Read-only database execution | live connector mutation rejection, shared-session parity tests, forced-RLS role acceptance |
 
-Deferred: authenticated ZAP scanning (an authenticated context against the
-isolated deployment) remains future work; the weekly baseline covers the
-unauthenticated surface only. ZAP must never target staging or production.
+The weekly GitHub baseline remains unauthenticated and isolated. Authenticated
+coverage is an operator-controlled web01 staging gate and must never target
+production or use customer identities.
 Python type checking became a required gate in Wave 3 (workstream C): clean
 on all production packages with tests excluded by config; enabling it for
 test code is future work.

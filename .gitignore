@@ -11,5 +11,7 @@ build/
 !.env.example
 secrets/
 .local/
+.web01/*
+!.web01/web01.env.example
 .DS_Store
 .mypy_cache/

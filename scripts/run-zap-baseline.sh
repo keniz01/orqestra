@@ -22,11 +22,17 @@ if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
   : "${ZAP_AUTH_PASSWORD_FILE:?Set ZAP_AUTH_PASSWORD_FILE for an authenticated scan}"
   auth_base="${ZAP_AUTH_BASE_URL:-$target}"
   jar="$(mktemp)"
-  trap 'rm -f "$jar"' EXIT
-  if ! login_html="$(curl -s -c "$jar" -b "$jar" -L "$auth_base/auth/login")"; then
+  login_html_file="$(mktemp)"
+  final_url_file="$(mktemp)"
+  trap 'rm -f "$jar" "$login_html_file" "$final_url_file"' EXIT
+  if ! curl -s -c "$jar" -b "$jar" -L \
+    -o "$login_html_file" -w '%{url_effective}' \
+    "$auth_base/auth/login" >"$final_url_file"; then
     printf 'ZAP auth: login request to %s failed\n' "$auth_base" >&2
     exit 1
   fi
+  login_html="$(cat "$login_html_file")"
+  final_url="$(cat "$final_url_file")"
   action="$(
     printf '%s' "$login_html" |
       grep -o 'action="[^"]*"' |
@@ -37,6 +43,10 @@ if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
     printf 'ZAP auth: no login form at %s/auth/login (is the auth base host the same host as the OIDC redirect URI?)\n' "$auth_base" >&2
     exit 1
   fi
+  action="$(
+    ACTION="$action" BASE="$final_url" python3 -c \
+      'from os import environ; from urllib.parse import urljoin; print(urljoin(environ["BASE"], environ["ACTION"]))'
+  )"
   if ! curl -s -c "$jar" -b "$jar" -L -o /dev/null \
     --data-urlencode "username=$ZAP_AUTH_USER" \
     --data-urlencode "password=$(cat "$ZAP_AUTH_PASSWORD_FILE")" \
@@ -46,7 +56,7 @@ if [[ -n "${ZAP_AUTH_USER:-}" ]]; then
     exit 1
   fi
   cookie="$(
-    awk 'NF >= 7 && ($6 == "orqestra_session" || $6 == "orqestra_csrf") {
+    awk 'NF >= 7 && $6 ~ /(^|__Host-)orqestra_(session|csrf)$/ {
       printf "%s=%s; ", $6, $7
     }' "$jar"
   )"

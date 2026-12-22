@@ -23,6 +23,8 @@ jobs:
       IMAGE_TAG: ${{ inputs.image_tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -32,6 +34,7 @@ jobs:
         with:
           context: .
           file: Dockerfile.control
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ env.IMAGE_REGISTRY }}/control:${{ env.IMAGE_TAG }}
@@ -42,6 +45,7 @@ jobs:
         with:
           context: .
           file: Dockerfile.postgres
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ env.IMAGE_REGISTRY }}/postgres:${{ env.IMAGE_TAG }}
@@ -52,6 +56,7 @@ jobs:
         with:
           context: .
           file: Dockerfile.web
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ env.IMAGE_REGISTRY }}/web:${{ env.IMAGE_TAG }}

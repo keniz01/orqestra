@@ -81,7 +81,7 @@ for key, filename in files.items():
     if key == "tenant_databases":
         value = json.dumps(value, separators=(",", ":"))
     path.write_text(str(value).rstrip() + "\n", encoding="utf-8")
-    path.chmod(0o600)
+    path.chmod(0o644)
 PY
 
 printf 'web01 runtime secret files refreshed from OpenBao at %s\n' \

@@ -56,6 +56,16 @@ print(socket.gethostbyname(sys.argv[1]))
 PY
 }
 
+if [[ "$EUID" -eq 0 ]]; then
+  nft_cmd=(nft)
+else
+  if ! sudo -n true 2>/dev/null; then
+    echo "nftables operations need root or passwordless sudo." >&2
+    exit 1
+  fi
+  nft_cmd=(sudo -n nft)
+fi
+
 tmp_dir="$(mktemp -d)"
 table="orqestra_egress"
 ruleset="$tmp_dir/egress.nft"
@@ -94,7 +104,7 @@ echo "Rendered ruleset: $ruleset"
 cat "$ruleset"
 
 if command -v nft >/dev/null 2>&1; then
-  nft -c -f "$ruleset" && echo "nftables validation passed."
+  "${nft_cmd[@]}" -c -f "$ruleset" && echo "nftables validation passed."
 else
   echo "nft not found: ruleset generated but not validated (Linux host required)."
 fi
@@ -124,15 +134,26 @@ if ! command -v nft >/dev/null 2>&1; then
   exit 1
 fi
 
+watchdog_pid=""
+watchdog_seconds="${ORQESTRA_EGRESS_WATCHDOG_SECONDS:-120}"
 cleanup() {
+  if [[ -n "$watchdog_pid" ]]; then
+    kill "$watchdog_pid" >/dev/null 2>&1 || true
+  fi
   if [[ "$keep" != true ]]; then
-    nft delete table inet "$table" >/dev/null 2>&1 || true
+    "${nft_cmd[@]}" delete table inet "$table" >/dev/null 2>&1 || true
   fi
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
 
-nft -f "$ruleset"
+"${nft_cmd[@]}" -f "$ruleset"
+if [[ "$keep" != true ]]; then
+  # Survive a dropped SSH session: flush the table even if this shell dies.
+  nohup bash -c "sleep $watchdog_seconds; ${nft_cmd[*]} delete table inet $table" \
+    >/dev/null 2>&1 &
+  watchdog_pid=$!
+fi
 
 probe() {
   local host="$1" port="$2" expected="$3" result

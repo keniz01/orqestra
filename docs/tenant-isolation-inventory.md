@@ -14,10 +14,6 @@ bypass row-level security.
 |---|---|---|---|
 | `control_tasks` | `org_id` | Forced RLS; `app.org_id` policy | Complete |
 | `governance_events` | `org_id` | Forced RLS; append-only trigger; `app.org_id` policy | Complete |
-| `workflow_leases` | — | Dropped by `migrations/002_drop_legacy_workflow_engine.sql` | Removed (Wave 3-E) |
-| `workflow_idempotency` | — | Dropped by `migrations/002_drop_legacy_workflow_engine.sql` | Removed (Wave 3-E) |
-| `workflow_cancellations` | — | Dropped by `migrations/002_drop_legacy_workflow_engine.sql` | Removed (Wave 3-E) |
-| `workflow_checkpoints` | — | Dropped by `migrations/002_drop_legacy_workflow_engine.sql` | Removed (Wave 3-E) |
 | `workflow_reports` | `org_id` | Forced RLS; `app.org_id` policy | Complete |
 | `memory_records` | `org_id`, `scope_id` | Forced RLS; tenant and scope context | Complete repository slice |
 | `catalog_sources` | `org_id` | Forced RLS; `app.org_id` policy | Complete repository slice |
@@ -26,6 +22,13 @@ bypass row-level security.
 | `embedding_jobs` | `org_id` | Forced RLS; `app.org_id` policy | Complete repository slice |
 | `temporal_step_results` | `org_id` | Forced RLS; `app.org_id` policy (migration 002) | Complete |
 | `approval_requests` | `org_id` | Forced RLS; `app.org_id` policy (migrations 003–004) | Complete |
+| `agent_identities` | `org_id` | Forced RLS; `app.org_id` policy (migration 005) | Complete |
+| `directory_users` | `org_id` | Forced RLS; `app.org_id` policy (migration 006) | Complete |
+| `workflow_schedules` | `org_id` | Forced RLS; `app.org_id` policy (migration 007) | Complete |
+
+The former workflow reliability tables (`workflow_leases`,
+`workflow_idempotency`, `workflow_cancellations`, `workflow_checkpoints`)
+were dropped by `migrations/002_drop_legacy_workflow_engine.sql` (Wave 3-E).
 
 ## Migration invariants
 

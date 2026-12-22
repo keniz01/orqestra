@@ -30,6 +30,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install "ruff>=0.8,<1"
       - run: ruff check --select F packages tests
+      - run: python scripts/check-dead-modules.py
 
   python-typecheck:
     runs-on: ubuntu-latest

@@ -73,9 +73,10 @@ workstreams A–H complete in local staging). Merged milestones:
   hardening, type checking, and the OWASP ZAP gate.
 
 Phases 3, 7, and 8 are not fully complete as roadmap phases. Their remaining
-deployment and integration work is listed below. Phase 4 remains open;
-Phase 9 is substantially complete (Wave 3 A/B/E/F) with a final sweep of
-unused policy/masking/audit modules open.
+deployment and integration work is listed below. Phase 4 is audited with
+one recorded gap (per-tenant execution quota);
+Phase 9 is complete (Wave 3 A/B/E/F plus the 2026-12-22 dead-module sweep
+and CI guard).
 
 ## Verified status notes
 
@@ -192,14 +193,16 @@ blocked:
 - Production `OPA_ENABLED=false` behavior.
 - Any allow-all or success-shaped policy fallback.
 
-## Phase 3: enforce tenant isolation below the application — **IN PROGRESS**
+## Phase 3: enforce tenant isolation below the application — **REPOSITORY-COMPLETE (production tenant roles operator-owned)**
 
 `workflow_reports` now satisfies the tenant-ownership and forced-RLS
 requirement, and the former workflow reliability tables were dropped at
-Temporal cutover (migration 002). Remaining work covers every other
-retained security-sensitive table, dedicated read-only roles, the complete
-server-owned resolver contract, and consolidation into one governed query
-pipeline.
+Temporal cutover (migration 002). Every retained security-sensitive table is
+inventoried with forced RLS; `tests/integration/test_live_postgres.py` fails
+when the deployed schema and the inventory diverge or when the deployment role
+script misses an inventoried table. The server-owned resolver contract and
+the single governed query pipeline are covered by Phase 4. Production tenant
+database roles remain operator-owned (wave2 action 3).
 
 Adopt the server-owned resolver pattern from:
 
@@ -244,6 +247,19 @@ Model the pipeline on:
 
 Delete duplicate SQL checks, authorization checks, tenant checks, and masking
 paths once the single pipeline is authoritative.
+
+### Phase 4 audit (2026-12-22)
+
+Both production entries run the same read-only core
+(`connector_execution.execute_read_only_statement`), verified by
+`tests/integration/test_query_pipeline_parity.py` (8 passing). SQL validation
+exists only in `execution_kernel/sql.py`, masking is applied once in the
+kernel after execution, and connector bounds cover timeouts, rows, and bytes.
+No duplicate SQL, authorization, tenant, or masking path remains.
+
+Recorded gap: tenant quota and concurrency (step 4) are currently a global
+ASGI request semaphore plus the per-tenant schedule quota, not a per-tenant
+execution quota.
 
 ## Phase 5: remove the custom workflow engine — **COMPLETE (local staging)**
 
@@ -360,13 +376,15 @@ OPA authorization currently covers the connector capability boundary;
 per-connector action policies and production secret-manager/network integration
 remain required before Phase 8 can be considered complete.
 
-## Phase 9: delete deployment and dependency dead weight — **SUBSTANTIALLY COMPLETE**
+## Phase 9: delete deployment and dependency dead weight — **COMPLETE**
 
 Wave 3 closed dependency pruning (#134), container hardening (#135), the
 SQLite/in-memory adapters (#73), and the old workflow persistence deps
-(Wave 3-E). A final sweep of unused policy, masking, or audit modules
-remains open. Update `docker-compose*.yml` and `pyproject.toml` to remove
-any remaining dependencies and services that exist only for retired paths:
+(Wave 3-E). The final sweep of unused policy, masking, and audit modules
+found none: the import graph and vulture report no dead modules or symbols,
+and `scripts/check-dead-modules.py` now guards against regressions in CI.
+`docker-compose*.yml` and `pyproject.toml` were reviewed: every remaining
+service and dependency has a live consumer. The retired-path checklist:
 
 - Retired identity runtime packages and settings.
 - Deprecated inline policy dependencies.

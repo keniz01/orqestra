@@ -1,7 +1,7 @@
 # Security sign-off packet
 
 **Status:** Awaiting operator signature
-**As of:** 2026-12-21
+**As of:** 2026-12-22
 **Scope:** Local staging baseline, governed read-only workflows (L2/L3)
 **Related:** `docs/security-hardening-plan.md`,
 `docs/security-exception-register.md`,
@@ -34,6 +34,7 @@ with a hash-chained audit ledger.
 | OPA policy tests | `scripts/test-opa.sh` | Passing |
 | Security baseline | `scripts/check-security-baseline.sh` | Passing |
 | Docs gate | `scripts/check-docs.sh` | Passing |
+| Dead-module guard | `scripts/check-dead-modules.py` | Passing |
 | SAST | Bandit (high), Semgrep, CodeQL | Passing |
 | Secrets scan | gitleaks | Passing |
 | Container scan | Trivy on the control image | Passing |
@@ -52,6 +53,10 @@ with a hash-chained audit ledger.
 | WORM audit | real `S3ObjectLockAuditSink` against an Object Lock store: COMPLIANCE retention set; delete, retention shortening, and overwrite denied; evidence hash intact |
 | Presidio | live PII redaction verified; cross-tenant redaction denied |
 | Prompt injection | deterministic guardrail evals pass |
+| Federation | Two Keycloak realms/issuers: each tenant authenticates against its own issuer; cross-issuer and mismatched-tenant tokens rejected (`tests/integration/test_federation_live.py`) |
+| Archive/legal hold | RustFS Object Lock: held version undeletable until release; COMPLIANCE retention blocks deletion and shortening; unauthorized/cross-tenant release denied (`scripts/verify-archive.sh`) |
+| Temporal mTLS | Proxy mTLS: no-cert rejected; valid and rotated certificates accepted; expired and untrusted-CA certificates rejected (`scripts/test-temporal-mtls.sh`) |
+| Temporal namespace isolation | Dedicated `orqestra-staging` namespace; a workflow there is invisible from `default` (`tests/integration/test_temporal_namespace_live.py`) |
 
 ## 4. Residual risks and limitations
 
@@ -65,6 +70,16 @@ with a hash-chained audit ledger.
 - Local Object Lock storage proves application behavior and storage-level
   retention, not a certified compliant archive.
 - No penetration test or formal security assessment has been performed.
+- Per-tenant execution quota is not implemented; concurrency is a global
+  ASGI request semaphore plus the per-tenant schedule quota.
+- Native Temporal frontend client-auth is not viable with the auto-setup
+  image; mTLS is enforced at the nginx gRPC proxy. Certificate authority and
+  production auth policy remain operator-owned.
+- Staging secrets use Ministack (AWS Secrets Manager emulation); OpenBao was
+  not adopted. Real AWS Secrets Manager entries and rotation are
+  operator-owned.
+- The federation harness uses a loopback Keycloak with two realms, not
+  customer-managed identity providers.
 
 ## 5. Decision
 

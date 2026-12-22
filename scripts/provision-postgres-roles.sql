@@ -50,5 +50,9 @@ GRANT SELECT, INSERT, UPDATE ON
 TO orqestra_control_runtime;
 GRANT SELECT, INSERT ON governance_events TO orqestra_control_runtime;
 GRANT SELECT, INSERT, UPDATE ON agent_identities TO orqestra_control_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    directory_users,
+    workflow_schedules
+TO orqestra_control_runtime;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public
     TO orqestra_control_runtime;

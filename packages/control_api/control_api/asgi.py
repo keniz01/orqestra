@@ -254,7 +254,15 @@ class AsgiGovernedReadApplication:
             return
         method = str(scope.get("method", "GET")).upper()
         if path == "/auth/login" and method == "GET":
-            authorization = auth_service.begin()
+            tenant_id = _query_values(scope).get("tenant")
+            try:
+                authorization = auth_service.begin(tenant_id)
+            except (PermissionError, ValueError) as exc:
+                _LOGGER.warning(
+                    "oidc_login_rejected failure=%s", type(exc).__name__
+                )
+                await self._send_json(send, 400, {"error": "Unknown tenant."})
+                return
             await self._send_redirect(
                 send,
                 authorization.url,

@@ -12,12 +12,31 @@ from urllib.parse import urlparse
 from execution_kernel import Principal
 
 from .session_store import SessionBackend
+from .settings import load_json_object as _load_json_object
 from .settings import read_setting as _read_setting
 from .settings import required_setting as _required_setting
 
 
 _DEFAULT_TENANT_CLAIM = "https://app.secure-db-access-gateway.org/tenant_id"
 _DEFAULT_ROLES_CLAIM = "https://app.read-only-database-explorer.org/roles"
+
+
+@dataclass(frozen=True, slots=True)
+class TenantIssuer:
+    """One server-owned tenant-to-issuer binding."""
+
+    tenant_id: str
+    issuer: str
+    client_id: str
+    client_secret: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.tenant_id, str):
+            raise ValueError("tenant_id must be a string")
+        for name in ("issuer", "client_id", "client_secret"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +50,7 @@ class OidcClientConfiguration:
     scope: str = "openid profile email"
     tenant_claim: str = _DEFAULT_TENANT_CLAIM
     roles_claim: str = _DEFAULT_ROLES_CLAIM
+    tenants: tuple[TenantIssuer, ...] = ()
 
     @classmethod
     def from_environment(cls) -> OidcClientConfiguration:
@@ -48,10 +68,31 @@ class OidcClientConfiguration:
                 _read_setting("ORQESTRA_OIDC_ROLES_CLAIM")
                 or _DEFAULT_ROLES_CLAIM
             ),
+            tenants=_parse_tenants(_read_setting("ORQESTRA_OIDC_TENANTS")),
         )
         if _read_setting("ORQESTRA_ENVIRONMENT").lower() in {"prod", "production"}:
             _validate_production_urls(configuration)
         return configuration
+
+    @property
+    def tenant_ids(self) -> tuple[str, ...]:
+        return tuple(tenant.tenant_id for tenant in self.tenants)
+
+    def tenant(self, tenant_id: str | None) -> TenantIssuer:
+        """Resolve the server-owned issuer for a tenant, failing closed."""
+        if not self.tenants:
+            return TenantIssuer(
+                tenant_id=tenant_id or "",
+                issuer=self.issuer,
+                client_id=self.client_id,
+                client_secret=self.client_secret,
+            )
+        if not tenant_id:
+            raise PermissionError("A tenant is required to start authentication.")
+        for candidate in self.tenants:
+            if candidate.tenant_id == tenant_id:
+                return candidate
+        raise PermissionError("The tenant has no registered identity provider.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +100,14 @@ class AuthorizationRequest:
     url: str
     state: str
     nonce: str
+
+
+@dataclass(frozen=True, slots=True)
+class OidcState:
+    """Validated single-use state: the nonce plus the tenant it was issued for."""
+
+    nonce: str
+    tenant_id: str | None = None
 
 
 class OidcStateStore:
@@ -77,16 +126,19 @@ class OidcStateStore:
         self._ttl_seconds = ttl_seconds
         self._key_prefix = key_prefix
 
-    def put(self, state: str, nonce: str) -> None:
+    def put(self, state: str, nonce: str, tenant_id: str | None = None) -> None:
         if not state or not nonce:
             raise ValueError("state and nonce must not be empty")
+        payload: dict[str, str] = {"nonce": nonce}
+        if tenant_id:
+            payload["tenant_id"] = tenant_id
         self._backend.setex(
             f"{self._key_prefix}{state}",
             self._ttl_seconds,
-            json.dumps({"nonce": nonce}, separators=(",", ":")),
+            json.dumps(payload, separators=(",", ":")),
         )
 
-    def consume(self, state: str | None) -> str | None:
+    def consume(self, state: str | None) -> OidcState | None:
         if not state or len(state) > 256:
             return None
         key = f"{self._key_prefix}{state}"
@@ -97,8 +149,15 @@ class OidcStateStore:
             value = json.loads(raw)
         except (TypeError, ValueError):
             return None
-        nonce = value.get("nonce") if isinstance(value, Mapping) else None
-        return nonce if isinstance(nonce, str) and nonce else None
+        if not isinstance(value, Mapping):
+            return None
+        nonce = value.get("nonce")
+        tenant_id = value.get("tenant_id")
+        if not isinstance(nonce, str) or not nonce:
+            return None
+        if tenant_id is not None and not isinstance(tenant_id, str):
+            return None
+        return OidcState(nonce=nonce, tenant_id=tenant_id or None)
 
 
 class AuthlibOidcClient:
@@ -112,18 +171,23 @@ class AuthlibOidcClient:
     ) -> None:
         self._configuration = configuration
         self._session_factory = session_factory
-        self._metadata: Mapping[str, Any] | None = None
+        self._metadata: dict[str, Mapping[str, Any]] = {}
 
     @property
     def redirect_uri(self) -> str:
         return self._configuration.redirect_uri
 
-    def begin(self, state_store: OidcStateStore) -> AuthorizationRequest:
+    def begin(
+        self,
+        state_store: OidcStateStore,
+        tenant_id: str | None = None,
+    ) -> AuthorizationRequest:
+        issuer = self._configuration.tenant(tenant_id)
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
-        state_store.put(state, nonce)
-        client = self._session({})
-        metadata = self._server_metadata(client)
+        state_store.put(state, nonce, issuer.tenant_id or None)
+        client = self._session({}, issuer)
+        metadata = self._server_metadata(client, issuer)
         url, _ = client.create_authorization_url(
             metadata["authorization_endpoint"],
             state=state,
@@ -138,44 +202,78 @@ class AuthlibOidcClient:
         state: str,
         state_store: OidcStateStore,
     ) -> tuple[Principal, str]:
-        nonce = state_store.consume(state)
-        if nonce is None:
+        consumed = state_store.consume(state)
+        if consumed is None:
             raise PermissionError("OIDC state is invalid or expired.")
-        client = self._session({})
-        metadata = self._server_metadata(client)
+        issuer = self._configuration.tenant(consumed.tenant_id)
+        client = self._session({}, issuer)
+        metadata = self._server_metadata(client, issuer)
         token = client.fetch_token(
             metadata["token_endpoint"],
             authorization_response=callback_url,
             state=state,
         )
-        client = self._session(metadata)
-        claims = client.parse_id_token(token, nonce=nonce)
-        if not isinstance(claims, Mapping):
-            raise PermissionError("OIDC identity claims are invalid.")
+        client = self._session(metadata, issuer)
+        claims = _parse_id_token(client, token, consumed.nonce)
         principal = _principal_from_claims(claims, self._configuration)
         if principal is None:
             raise PermissionError("OIDC identity is missing required claims.")
+        _require_registered_tenant(principal, issuer)
         access_token = token.get("access_token")
         if not isinstance(access_token, str) or not access_token:
             raise PermissionError("OIDC access token is missing.")
         return principal, access_token
 
-    def _session(self, metadata: Mapping[str, Any]) -> Any:
+    def validate_id_token(self, tenant_id: str, id_token: str) -> Mapping[str, Any]:
+        """Validate an ID token against a tenant's registered issuer.
+
+        Signature, issuer, audience, expiry, and tenant-claim binding are all
+        enforced. This is the same validation the callback path performs.
+        """
+        if not id_token:
+            raise PermissionError("OIDC ID token is missing.")
+        from authlib.oidc.core import CodeIDToken
+
+        issuer = self._configuration.tenant(tenant_id)
+        client = self._session({}, issuer)
+        metadata = self._server_metadata(client, issuer)
+        client = self._session(metadata, issuer)
+        claims = _parse_id_token(
+            client,
+            {"id_token": id_token},
+            None,
+            claims_cls=CodeIDToken,
+        )
+        principal = _principal_from_claims(claims, self._configuration)
+        if principal is None:
+            raise PermissionError("OIDC identity is missing required claims.")
+        _require_registered_tenant(principal, issuer)
+        return dict(claims)
+
+    def _session(
+        self,
+        metadata: Mapping[str, Any],
+        issuer: TenantIssuer,
+    ) -> Any:
         factory = self._session_factory or _default_session_factory
         return factory(
-            self._configuration.client_id,
-            self._configuration.client_secret,
+            issuer.client_id,
+            issuer.client_secret,
             scope=self._configuration.scope,
             redirect_uri=self._configuration.redirect_uri,
             server_metadata=metadata,
         )
 
-    def _server_metadata(self, client: Any) -> Mapping[str, Any]:
-        if self._metadata is None:
+    def _server_metadata(
+        self,
+        client: Any,
+        issuer: TenantIssuer,
+    ) -> Mapping[str, Any]:
+        key = issuer.issuer.rstrip("/")
+        if key not in self._metadata:
             response = client.request(
                 "GET",
-                self._configuration.issuer.rstrip("/")
-                + "/.well-known/openid-configuration",
+                key + "/.well-known/openid-configuration",
                 withhold_token=True,
             )
             response.raise_for_status()
@@ -185,8 +283,8 @@ class AuthlibOidcClient:
             for name in ("authorization_endpoint", "token_endpoint"):
                 if not isinstance(metadata.get(name), str) or not metadata[name]:
                     raise RuntimeError(f"OIDC discovery lacks {name}.")
-            self._metadata = metadata
-        return self._metadata
+            self._metadata[key] = metadata
+        return self._metadata[key]
 
 
 def _default_session_factory(*args: Any, **kwargs: Any) -> Any:
@@ -261,10 +359,82 @@ def _claim_value(claims: Mapping[str, Any], claim_name: str) -> Any:
 
 
 
+def _parse_id_token(
+    client: Any,
+    token: Mapping[str, Any],
+    nonce: str | None,
+    *,
+    claims_cls: type | None = None,
+) -> Mapping[str, Any]:
+    """Validate an ID token through Authlib, failing closed with one error."""
+    try:
+        if claims_cls is None:
+            claims = client.parse_id_token(token, nonce=nonce)
+        else:
+            claims = client.parse_id_token(
+                token, nonce=nonce, claims_cls=claims_cls
+            )
+    except Exception as exc:
+        raise PermissionError("OIDC ID token is invalid.") from exc
+    if not isinstance(claims, Mapping):
+        raise PermissionError("OIDC identity claims are invalid.")
+    return claims
+
+
+def _parse_tenants(raw: str) -> tuple[TenantIssuer, ...]:
+    """Parse the server-owned tenant issuer registry from JSON."""
+    if not raw:
+        return ()
+    data = _load_json_object(raw, label="ORQESTRA_OIDC_TENANTS")
+    entries = data.get("tenants")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(
+            "ORQESTRA_OIDC_TENANTS must contain a non-empty tenants list."
+        )
+    tenants: list[TenantIssuer] = []
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            raise ValueError("Each tenant entry must be a JSON object.")
+        tenants.append(
+            TenantIssuer(
+                tenant_id=_tenant_field(entry, "tenant_id"),
+                issuer=_tenant_field(entry, "issuer"),
+                client_id=_tenant_field(entry, "client_id"),
+                client_secret=_tenant_field(entry, "client_secret"),
+            )
+        )
+    for field_name in ("tenant_id", "issuer"):
+        values = [getattr(tenant, field_name) for tenant in tenants]
+        if len(set(values)) != len(values):
+            raise ValueError(f"Tenant {field_name} values must be unique.")
+    return tuple(tenants)
+
+
+def _tenant_field(entry: Mapping[str, Any], name: str) -> str:
+    value = entry.get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Tenant entry requires a non-empty {name}.")
+    return value.strip()
+
+
+def _require_registered_tenant(
+    principal: Principal,
+    issuer: TenantIssuer,
+) -> None:
+    if issuer.tenant_id and principal.org_id != issuer.tenant_id:
+        raise PermissionError(
+            "OIDC tenant claim does not match the registered issuer."
+        )
+
+
 def _validate_production_urls(configuration: OidcClientConfiguration) -> None:
     for name, value in (
         ("ORQESTRA_OIDC_ISSUER", configuration.issuer),
         ("ORQESTRA_OIDC_REDIRECT_URI", configuration.redirect_uri),
+        *(
+            (f"ORQESTRA_OIDC_TENANTS issuer for {tenant.tenant_id}", tenant.issuer)
+            for tenant in configuration.tenants
+        ),
     ):
         parsed = urlparse(value)
         if (

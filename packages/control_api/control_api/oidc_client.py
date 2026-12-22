@@ -301,7 +301,7 @@ def _default_session_factory(*args: Any, **kwargs: Any) -> Any:
             super().__init__(*session_args, **session_kwargs)
             self.server_metadata = dict(server_metadata)
 
-        def load_server_metadata(self) -> Mapping[str, Any]:
+        def load_server_metadata(self) -> dict[str, Any]:
             return self.server_metadata
 
         def _get_session(self) -> AuthlibOpenIDSession:

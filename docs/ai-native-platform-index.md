@@ -60,6 +60,7 @@ Superseded handoff/status snapshots are retained under
 
 - [Local staging deployment](deployment.md)
 - [Operational controls and alert thresholds](operational-controls.md)
+- [web01 production-like staging](web01-staging.md)
 - [Temporal migration design](temporal-migration-design.md)
 - [Durable control-plane repository contracts](durable-control-plane-repositories.md)
 - [Evaluation harness](../evals/README.md)

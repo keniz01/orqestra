@@ -126,3 +126,34 @@ confidence, durable task tracing, and tenant-scoped report replay.
 - Policy outages fail closed.
 - Retries cannot increase authority or budgets.
 - Every autonomous action is attributable and replayable.
+
+## Decisions added 2026-12-22
+
+### Staging key management
+
+- Staging keeps the AWS Secrets Manager-shaped path: Ministack emulates AWS
+  Secrets Manager, and application code stays behind the
+  `SecretsManagerClient` protocol plus boto3.
+- OpenBao is not adopted in staging now: it exposes a different API surface,
+  would require a separate adapter, and does not emulate AWS KMS or Secrets
+  Manager. It is revisited only if a self-hosted KMS requirement appears.
+- Real AWS Secrets Manager entries and rotation evidence remain
+  operator-owned (PRD F-17). Connector secret rotation stays least-privilege
+  and audited.
+
+### Temporal transport security
+
+- Native frontend client-certificate authentication was attempted on
+  2026-12-22. With `TEMPORAL_TLS_REQUIRE_CLIENT_AUTH=true`, the auto-setup
+  image's internal clients (the frontend's in-process client, the worker SDK,
+  and the CLI that registers the namespace) were rejected because the
+  auto-setup template provides no client certificate for them. Native
+  client-auth is therefore not viable with this image.
+- The nginx gRPC proxy remains the mTLS boundary. The live tests cover
+  rejection without a certificate, acceptance with the client certificate,
+  rejection of an expired certificate, acceptance of a rotated certificate,
+  and rejection of a certificate from an untrusted CA
+  (`scripts/test-temporal-mtls.sh`).
+- Revocation is handled by CA rotation or short-lived certificates, since
+  Temporal has no CRL path. Production certificate authority and ownership
+  remain operator-owned.

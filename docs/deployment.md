@@ -465,7 +465,7 @@ optional, must be access-controlled, and is not part of the baseline staging
 deployment.
 
 The Linux web01 deployment is different: it uses the repository's Caddy edge
-with ACME-managed certificates and a DNS-owned staging hostname. See
+with an internal CA and private staging hostnames. See
 `docs/web01-staging.md`; do not reuse the local tunnel or MiniStack overlay on
 web01.
 

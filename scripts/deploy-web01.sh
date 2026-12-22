@@ -87,7 +87,18 @@ case "$action" in
   up)
     "${compose[@]}" config --quiet
     "${compose[@]}" up -d --wait
+    ca_file="$(mktemp)"
+    cleanup_ca() {
+      rm -f "$ca_file"
+    }
+    trap cleanup_ca EXIT
+    "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$ca_file"
+    caddy_ca_file="${WEB01_CADDY_CA_FILE:-/srv/orqestra/certs/caddy-root.crt}"
+    mkdir -p "$(dirname "$caddy_ca_file")"
+    cp "$ca_file" "$caddy_ca_file"
+    chmod 0644 "$caddy_ca_file"
     curl --fail --silent --show-error \
+      --cacert "$ca_file" \
       --resolve "${app_hostname}:443:127.0.0.1" \
       "https://${app_hostname}/healthz" >/dev/null
     ;;

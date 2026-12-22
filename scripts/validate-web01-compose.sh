@@ -36,7 +36,6 @@ export RUSTFS_ACCESS_KEY=validation
 export RUSTFS_SECRET_KEY=validation-only
 export ORQESTRA_APP_HOSTNAME=app.example.test
 export ORQESTRA_ID_HOSTNAME=id.example.test
-export ORQESTRA_ACME_EMAIL=validation@example.test
 export ORQESTRA_CADDY_IMAGE=caddy:validation
 export ORQESTRA_OPENBAO_IMAGE=openbao/openbao:validation
 export ORQESTRA_PROMETHEUS_IMAGE=prom/prometheus:validation

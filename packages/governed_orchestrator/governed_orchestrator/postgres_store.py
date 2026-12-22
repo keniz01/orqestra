@@ -196,6 +196,12 @@ class PostgresControlPlaneStore:
         if migration_path not in paths:
             paths = [migration_path, *paths]
         with self._connect() as connection:
+            # Control and worker processes initialize concurrently; serialize
+            # the chain so CREATE EXTENSION IF NOT EXISTS cannot race.
+            connection.execute(
+                "SELECT pg_advisory_xact_lock("
+                "hashtext('orqestra-schema-migrations'))"
+            )
             for path in paths:
                 connection.execute(path.read_text(encoding="utf-8"))
 

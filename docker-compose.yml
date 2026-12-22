@@ -260,7 +260,7 @@ services:
       start_period: 5s
 
   opa:
-    image: openpolicyagent/opa:1.8.0@sha256:0917dda453560b65798d3c78caed0376c4db0708f1e4df5724058a5dfd412948
+    image: openpolicyagent/opa:1.8.0-static@sha256:3c350b0f3130e71000c43c859e1479d8bb9c693442e7e5180e59026b61c068a1
     expose:
       - "8181"
     volumes:

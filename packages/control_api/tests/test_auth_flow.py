@@ -30,8 +30,12 @@ class FakeBackend:
 class FakeClient:
     redirect_uri = "https://app.example.test/auth/callback"
 
-    def begin(self, state_store):
-        state_store.put("state-1", "nonce-1")
+    def __init__(self) -> None:
+        self.requested_tenant: str | None = None
+
+    def begin(self, state_store, tenant_id=None):
+        self.requested_tenant = tenant_id
+        state_store.put("state-1", "nonce-1", tenant_id)
         return AuthorizationRequest(
             url="https://id.example.test/authorize?state=state-1",
             state="state-1",
@@ -41,7 +45,9 @@ class FakeClient:
     def complete(self, callback_url, *, state, state_store):
         assert callback_url.startswith(self.redirect_uri)
         assert state == "state-1"
-        assert state_store.consume(state) == "nonce-1"
+        consumed = state_store.consume(state)
+        assert consumed is not None
+        assert consumed.nonce == "nonce-1"
         return Principal("user-1", "org-1", frozenset({"viewer"})), "server-token"
 
 
@@ -69,6 +75,16 @@ def test_oidc_session_auth_binds_state_cookie_and_creates_session():
     assert auth.sessions.load(session_id) == record
     assert "HttpOnly" in auth.state_cookie_header(request.state)
     assert "Secure" in auth.state_cookie_header(request.state)
+
+
+def test_oidc_session_auth_forwards_the_requested_tenant():
+    auth = build_auth()
+    client = auth.client
+    assert isinstance(client, FakeClient)
+
+    auth.begin("org-2")
+
+    assert client.requested_tenant == "org-2"
 
 
 def test_oidc_session_auth_rejects_state_cookie_mismatch():

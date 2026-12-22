@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -915,3 +917,62 @@ def test_workflow_schedules_are_tenant_scoped_and_versioned():
     finally:
         repository.delete("org-sched-1", "live-schedule-1")
     assert repository.get("org-sched-1", "live-schedule-1") is None
+
+
+def _inventory_tables() -> set[str]:
+    text = Path("docs/tenant-isolation-inventory.md").read_text(encoding="utf-8")
+    return set(re.findall(r"^\| `([a-z_]+)` \|", text, flags=re.MULTILINE))
+
+
+def test_tenant_isolation_inventory_matches_the_deployed_schema():
+    """Every deployed application table is recorded in the inventory doc."""
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    non_application_tables = frozenset({"orqestra_live_revenue"})
+    with psycopg.connect(dsn) as connection:
+        deployed = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT c.relname
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'public' AND c.relkind = 'r'
+                """
+            )
+        }
+    assert deployed - non_application_tables == _inventory_tables()
+
+
+def test_provisioned_roles_cover_every_inventory_table():
+    """The deployment role script grants least privilege for every tenant table."""
+    dsn = _dsn()
+    PostgresControlPlaneStore(dsn)
+    with psycopg.connect(dsn) as connection:
+        grants = connection.execute(
+            """
+            SELECT table_name, grantee, privilege_type
+            FROM information_schema.role_table_grants
+            WHERE table_schema = 'public'
+              AND grantee IN
+                  ('orqestra_control_runtime', 'orqestra_tenant_readonly')
+            """
+        ).fetchall()
+    by_role: dict[str, dict[str, set[str]]] = {}
+    for table, grantee, privilege in grants:
+        by_role.setdefault(grantee, {}).setdefault(table, set()).add(privilege)
+    runtime = by_role.get("orqestra_control_runtime", {})
+    for table in _inventory_tables():
+        assert runtime.get(table), f"{table} has no control-runtime grant"
+    readonly = {
+        table: privileges
+        for table, privileges in by_role.get("orqestra_tenant_readonly", {}).items()
+        if table != "orqestra_live_revenue"
+    }
+    assert set(readonly) == {
+        "memory_records",
+        "catalog_sources",
+        "semantic_facts",
+        "catalog_embeddings",
+    }
+    assert all(privileges == {"SELECT"} for privileges in readonly.values())

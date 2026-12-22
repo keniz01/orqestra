@@ -114,11 +114,21 @@ creates untracked random admin, client, and test-user passwords under
 `.local/keycloak/`, imports the `orqestra` realm, configures the
 `orqestra-api` client, and verifies discovery plus a password-grant test token
 containing the tenant and roles claims consumed by
-`packages/control_api/control_api/oidc_client.py`:
+`packages/control_api/control_api/oidc_client.py`. It also provisions a second
+independent realm `orqestra-b` (tenant `org-2`, client `orqestra-api-b`) and
+writes the server-owned tenant issuer registry to
+`.local/keycloak/tenants.json`:
 
 ```bash
 ./scripts/setup-local-keycloak.sh
+ORQESTRA_TEST_OIDC_TENANTS_FILE=.local/keycloak/tenants.json \
+ORQESTRA_TEST_OIDC_USER_PASSWORD_FILE=.local/keycloak/test-user-password \
+  pytest tests/integration/test_federation_live.py
 ```
+
+The federation tests authenticate one tenant per issuer and verify that
+tokens from one issuer are rejected for the other tenant, that a registered
+issuer cannot serve a different tenant's claim, and that tampered tokens fail.
 
 The harness listens on `127.0.0.1:8180` and is independent of the production
 Compose stack. Stop and remove it without deleting its data with:
@@ -233,18 +243,29 @@ The harness also generates a client certificate. Mutual TLS is verified through
 an nginx gRPC proxy that requires a client certificate:
 
 ```bash
-docker compose -p orqestra -f docker-compose.yml \
-  -f docker-compose.wave2-temporal.yml \
-  -f docker-compose.wave2-temporal-mtls.yml up -d --no-deps temporal-mtls-proxy
-ORQESTRA_TEST_TEMPORAL_MTLS_ADDRESS=localhost:7234 \
-ORQESTRA_TEST_TEMPORAL_MTLS_CA_FILE=.local/temporal-tls/ca.crt \
-ORQESTRA_TEST_TEMPORAL_MTLS_CLIENT_CERT_FILE=.local/temporal-tls/client.crt \
-ORQESTRA_TEST_TEMPORAL_MTLS_CLIENT_KEY_FILE=.local/temporal-tls/client.key \
-  pytest tests/integration/test_temporal_mtls_live.py
+./scripts/test-temporal-mtls.sh
 ```
 
-The test fails without the client certificate and connects with it. Production
-Temporal auth policy and certificate ownership remain operator-owned.
+The script brings up the proxy and runs the tests with the material in
+`.local/temporal-tls/` (override with the `ORQESTRA_TEST_TEMPORAL_MTLS_*`
+variables). The tests fail without the client certificate, connect with it,
+and cover expired, rotated, and untrusted-CA certificates. Native frontend
+client-auth is not viable with the auto-setup image because its internal
+clients cannot present certificates. Production Temporal auth policy and
+certificate ownership remain operator-owned.
+
+Create the dedicated staging namespace and verify namespace isolation:
+
+```bash
+./scripts/setup-local-temporal-namespace.sh
+ORQESTRA_TEST_TEMPORAL_ADDRESS=localhost:7233 \
+ORQESTRA_TEST_TEMPORAL_CA_FILE=.local/temporal-tls/ca.crt \
+  pytest tests/integration/test_temporal_namespace_live.py
+```
+
+Set `ORQESTRA_TEMPORAL_NAMESPACE=orqestra-staging` for staging workloads.
+The test starts a workflow in the staging namespace and verifies it is not
+visible from a client connected to another namespace.
 down with `./scripts/deploy-staging.sh down --full`.
 
 The control service initializes the schema from

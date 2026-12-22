@@ -37,8 +37,11 @@ actions, not completed claims.
   frontend with server-authenticated TLS from a generated local CA
   (`scripts/setup-local-temporal-tls.sh`); mutual TLS is verified locally
   through an nginx gRPC proxy (`docker-compose.wave2-temporal-mtls.yml`,
-  `tests/integration/test_temporal_mtls_live.py`). Production auth policy and
-  certificate ownership remain operator-owned.
+  `tests/integration/test_temporal_mtls_live.py`, run via
+  `scripts/test-temporal-mtls.sh`). Native frontend client-auth is not viable
+  with the auto-setup image because its internal clients cannot present
+  certificates, so the proxy remains the mTLS boundary. Production auth
+  policy and certificate ownership remain operator-owned.
 - Dual-run/shadow metrics during the bounded migration window, then caller
   cutover and historical-state verification. Local staging 2026-12-21: the
   governed read workload ran in `shadow` and the comparison matched with no

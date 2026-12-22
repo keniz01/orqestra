@@ -63,6 +63,13 @@ internal `backend` network only and publishes no host ports.
 4. Re-review the allowlist whenever a dependency is added to
    `docker-compose.yml` or `.env.example`.
 
+`scripts/verify-egress-host.sh --allow HOST:PORT ...` renders the nftables
+ruleset for the allowlisted destinations and validates it offline with
+`nft -c`. With `--apply` on a Linux host it installs default-deny egress,
+probes every allowed destination plus a documentation-address deny probe, and
+flushes the table on exit unless `--keep` is passed. On macOS it prints the
+generated ruleset and a pf equivalent for local checks only.
+
 ## Ownership
 
 | Role | Owner |

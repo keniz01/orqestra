@@ -59,8 +59,10 @@ class OidcSessionAuth:
             else "orqestra_oidc_state"
         )
 
-    def begin(self) -> AuthorizationRequest:
-        return self.client.begin(self.state)
+    def begin(self, tenant_id: str | None = None) -> AuthorizationRequest:
+        if tenant_id is None:
+            return self.client.begin(self.state)
+        return self.client.begin(self.state, tenant_id=tenant_id)
 
     def complete(
         self,

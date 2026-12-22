@@ -8,6 +8,7 @@ from control_api.oidc_client import (
     AuthlibOidcClient,
     OidcClientConfiguration,
     OidcStateStore,
+    TenantIssuer,
     _principal_from_claims,
 )
 from execution_kernel import Principal
@@ -46,19 +47,35 @@ class Response:
 
 
 class FakeSession:
+    claims: dict[str, object] = {
+        "sub": "user-1",
+        "https://app.secure-db-access-gateway.org/tenant_id": "org-1",
+        "roles": ["viewer"],
+        "email": "user@example.test",
+    }
+
     def __init__(self, *args, **kwargs):
         del args
         self.metadata = kwargs["server_metadata"]
         self.calls: list[tuple[str, str]] = []
 
+    @staticmethod
+    def _base_url(url: str) -> str:
+        return (
+            "https://id-b.example.test"
+            if "realm-b" in url
+            else "https://id.example.test"
+        )
+
     def request(self, method, url, **kwargs):
         del kwargs
         self.calls.append((method, url))
+        base = self._base_url(url)
         return Response(
             {
-                "authorization_endpoint": "https://id.example.test/authorize",
-                "token_endpoint": "https://id.example.test/token",
-                "jwks_uri": "https://id.example.test/certs",
+                "authorization_endpoint": f"{base}/authorize",
+                "token_endpoint": f"{base}/token",
+                "jwks_uri": f"{base}/certs",
             }
         )
 
@@ -67,19 +84,13 @@ class FakeSession:
         return f"{url}?{query}", params["state"]
 
     def fetch_token(self, url, **kwargs):
-        assert url == "https://id.example.test/token"
+        assert url.endswith("/token")
         assert kwargs["state"]
         return {"access_token": "server-token", "id_token": "validated-by-authlib"}
 
     def parse_id_token(self, token, *, nonce):
         assert token["id_token"] == "validated-by-authlib"
-        assert nonce
-        return {
-            "sub": "user-1",
-            "https://app.secure-db-access-gateway.org/tenant_id": "org-1",
-            "roles": ["viewer"],
-            "email": "user@example.test",
-        }
+        return dict(type(self).claims)
 
 
 def configuration() -> OidcClientConfiguration:
@@ -226,3 +237,118 @@ def test_oidc_configuration_defaults_claim_names_when_env_unset(monkeypatch):
     )
     assert isinstance(configuration.tenant_claim, str)
     assert isinstance(configuration.roles_claim, str)
+
+
+def tenant_configuration() -> OidcClientConfiguration:
+    return OidcClientConfiguration(
+        issuer="https://id.example.test/realms/orqestra",
+        client_id="orqestra-api",
+        client_secret="server-secret",
+        redirect_uri="https://app.example.test/auth/callback",
+        tenants=(
+            TenantIssuer(
+                "org-1",
+                "https://id.example.test/realms/orqestra",
+                "orqestra-api",
+                "secret-a",
+            ),
+            TenantIssuer(
+                "org-2",
+                "https://id-b.example.test/realms/realm-b",
+                "orqestra-api-b",
+                "secret-b",
+            ),
+        ),
+    )
+
+
+def test_tenant_registry_routes_each_tenant_to_its_registered_issuer():
+    state_store = OidcStateStore(FakeBackend())
+    client = AuthlibOidcClient(tenant_configuration(), session_factory=FakeSession)
+
+    authorization = client.begin(state_store, tenant_id="org-2")
+
+    assert authorization.url.startswith("https://id-b.example.test/authorize")
+
+
+def test_tenant_registry_completes_login_for_the_bound_tenant():
+    state_store = OidcStateStore(FakeBackend())
+    client = AuthlibOidcClient(tenant_configuration(), session_factory=FakeSession)
+    authorization = client.begin(state_store, tenant_id="org-1")
+    state = parse_qs(urlparse(authorization.url).query)["state"][0]
+
+    principal, access_token = client.complete(
+        "https://app.example.test/auth/callback?code=code&state=" + state,
+        state=state,
+        state_store=state_store,
+    )
+
+    assert principal.org_id == "org-1"
+    assert access_token == "server-token"
+
+
+def test_tenant_registry_rejects_a_claim_for_another_tenant():
+    state_store = OidcStateStore(FakeBackend())
+    client = AuthlibOidcClient(tenant_configuration(), session_factory=FakeSession)
+    authorization = client.begin(state_store, tenant_id="org-2")
+    state = parse_qs(urlparse(authorization.url).query)["state"][0]
+
+    with pytest.raises(PermissionError, match="does not match"):
+        client.complete(
+            "https://app.example.test/auth/callback?code=code&state=" + state,
+            state=state,
+            state_store=state_store,
+        )
+
+
+def test_tenant_registry_rejects_unknown_or_missing_tenant():
+    state_store = OidcStateStore(FakeBackend())
+    client = AuthlibOidcClient(tenant_configuration(), session_factory=FakeSession)
+
+    with pytest.raises(PermissionError, match="tenant"):
+        client.begin(state_store)
+    with pytest.raises(PermissionError, match="no registered identity provider"):
+        client.begin(state_store, tenant_id="org-unknown")
+
+
+def test_tenant_registry_parses_environment_json(monkeypatch):
+    _set_oidc_environment(
+        monkeypatch,
+        issuer="https://id.example.test/realms/orqestra",
+        redirect_uri="https://app.example.test/auth/callback",
+    )
+    monkeypatch.setenv(
+        "ORQESTRA_OIDC_TENANTS",
+        '{"tenants": ['
+        '{"tenant_id": "org-1", "issuer": "https://id.example.test/realms/orqestra", '
+        '"client_id": "orqestra-api", "client_secret": "secret-a"}, '
+        '{"tenant_id": "org-2", "issuer": "https://id-b.example.test/realms/realm-b", '
+        '"client_id": "orqestra-api-b", "client_secret": "secret-b"}]}',
+    )
+
+    configuration = OidcClientConfiguration.from_environment()
+
+    assert configuration.tenant_ids == ("org-1", "org-2")
+
+
+def test_tenant_registry_rejects_duplicate_or_insecure_issuers(monkeypatch):
+    _set_oidc_environment(
+        monkeypatch,
+        issuer="https://id.example.test/realms/orqestra",
+        redirect_uri="https://app.example.test/auth/callback",
+    )
+    duplicate = (
+        '{"tenants": ['
+        '{"tenant_id": "org-1", "issuer": "https://id.example.test/realms/orqestra", '
+        '"client_id": "orqestra-api", "client_secret": "secret-a"}, '
+        '{"tenant_id": "org-1", "issuer": "https://id-b.example.test/realms/realm-b", '
+        '"client_id": "orqestra-api-b", "client_secret": "secret-b"}]}'
+    )
+    monkeypatch.setenv("ORQESTRA_OIDC_TENANTS", duplicate)
+    with pytest.raises(ValueError, match="unique"):
+        OidcClientConfiguration.from_environment()
+
+    insecure = duplicate.replace('"tenant_id": "org-1", "issuer": "https://id-b', '"tenant_id": "org-2", "issuer": "http://id-b')
+    monkeypatch.setenv("ORQESTRA_OIDC_TENANTS", insecure)
+    with pytest.raises(ValueError, match="HTTPS"):
+        OidcClientConfiguration.from_environment()

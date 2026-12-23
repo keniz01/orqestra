@@ -97,17 +97,18 @@ access. The first release slice is proven by the Phase 4 integration test:
 goal → semantic discovery → typed plan → governed execution →
 evidence-backed report.
 
-## Phase 5 — Rebuild the product experience — **IMPLEMENTATION SLICE COMPLETE**
+## Phase 5 — Rebuild the product experience — **PRODUCT-DEPTH SLICE COMPLETE**
 
 The repository now provides the goal-oriented read-workflow experience and
-governed execution path. Remaining product-depth work includes:
+governed execution path, plus the product-depth slice:
 
-- live plan and execution timelines;
+- live plan and execution timeline (polling durable step status);
 - evidence and provenance panels;
-- governed reports and exports beyond JSON;
-- expert SQL as a capability-backed mode.
+- governed report exports as JSON, CSV, and Markdown;
+- expert SQL as a capability-backed mode over the execution kernel.
 
-Retain expert SQL as a capability-backed mode.
+Retain expert SQL as a capability-backed mode. A dedicated approvals
+audit/report view remains open.
 
 **Exit:** users can complete the primary analytical workflows without authoring
 SQL while retaining expert control.
@@ -125,7 +126,8 @@ Add:
 - operational agents;
 - immutable external audit retention;
 - model/provider routing;
-- trajectory and prompt-injection evaluation gates;
+- trajectory and prompt-injection evaluation gates (deterministic gates in
+  `evals/read-workflows`);
 - capacity testing, dashboards, alerts, backup/restore drills, and formal
   security sign-off.
 

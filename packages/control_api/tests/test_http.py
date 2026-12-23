@@ -14,6 +14,7 @@ from approval_plane import (
     ApprovalStatus,
 )
 from control_api import ApprovalInboxControl, WsgiGovernedReadApplication
+from control_api.service import TimelineStep, WorkflowTimeline
 from execution_kernel import Principal
 from governance import GovernanceEvent
 from memory_service import (
@@ -61,6 +62,25 @@ class Control:
 
     def reports_for(self, principal, *, limit):
         return (self.report,)[:limit]
+
+    def timeline_for(self, principal, trace_id):
+        if trace_id != self.report.trace_id:
+            return None
+        return WorkflowTimeline(
+            trace_id=self.report.trace_id,
+            task_status="completed",
+            version=2,
+            steps=(
+                TimelineStep(
+                    step_id="step-1",
+                    capability="catalog.search_semantic_metadata",
+                    status="completed",
+                    observed_at="2026-12-23T00:00:00+00:00",
+                ),
+            ),
+            updated_at="2026-12-23T00:00:00+00:00",
+            report_state=self.report.state.value,
+        )
 
     def audit_events(self, principal, *, limit):
         return (
@@ -115,6 +135,121 @@ def call(app, method, path, payload=b"", headers=None):
         lambda status, headers: responses.append((status, headers)),
     )
     return responses[0], json.loads(b"".join(body))
+
+
+def call_raw(app, method, path):
+    environ = {
+        "REQUEST_METHOD": method,
+        "PATH_INFO": path.split("?", 1)[0],
+        "QUERY_STRING": path.split("?", 1)[1] if "?" in path else "",
+        "CONTENT_LENGTH": "0",
+        "wsgi.input": io.BytesIO(b""),
+    }
+    responses = []
+    body = app(
+        environ,
+        lambda status, headers: responses.append((status, headers)),
+    )
+    return responses[0], b"".join(body)
+
+
+def test_http_adapter_exports_reports_beyond_json():
+    app = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+    )
+
+    csv_response, csv_body = call_raw(
+        app, "GET", "/api/workflows/task-1/export?format=csv"
+    )
+    md_response, md_body = call_raw(
+        app, "GET", "/api/workflows/task-1/export?format=markdown"
+    )
+    bad_response, _ = call_raw(
+        app, "GET", "/api/workflows/task-1/export?format=pdf"
+    )
+    missing_response, _ = call_raw(
+        app, "GET", "/api/workflows/task-2/export?format=csv"
+    )
+
+    assert csv_response[0] == "200 OK"
+    assert ("Content-Type", "text/csv; charset=utf-8") in csv_response[1]
+    assert (
+        "Content-Disposition",
+        'attachment; filename="task-1.csv"',
+    ) in csv_response[1]
+    assert b"report,goal,compare monthly revenue" in csv_body
+    assert md_response[0] == "200 OK"
+    assert md_body.startswith(b"# Governed read report")
+    assert bad_response[0] == "400 Bad Request"
+    assert missing_response[0] == "404 Not Found"
+
+
+class ExpertQuery:
+    def execute(self, principal, request):
+        from control_api.expert_sql import ExpertQueryResponse
+
+        if request.sql == "SELECT fail":
+            raise PermissionError("denied")
+        return ExpertQueryResponse(
+            database_id=request.database_id,
+            query_hash="abc123",
+            rows=({"id": 1},),
+            truncated=False,
+            result_bytes=8,
+        )
+
+
+def test_http_adapter_runs_expert_query_through_configured_control():
+    app = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+        expert_query=ExpertQuery(),
+    )
+
+    ok, payload = call(
+        app,
+        "POST",
+        "/api/query",
+        json.dumps(
+            {"database_id": "analytics", "sql": "SELECT id FROM orders"}
+        ).encode(),
+    )
+    denied, _ = call(
+        app,
+        "POST",
+        "/api/query",
+        json.dumps({"database_id": "analytics", "sql": "SELECT fail"}).encode(),
+    )
+    invalid, _ = call(
+        app,
+        "POST",
+        "/api/query",
+        json.dumps(
+            {
+                "database_id": "analytics",
+                "sql": "SELECT id FROM orders",
+                "extra": 1,
+            }
+        ).encode(),
+    )
+    unconfigured = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+    )
+    missing, _ = call(
+        unconfigured,
+        "POST",
+        "/api/query",
+        json.dumps({"database_id": "analytics", "sql": "SELECT 1"}).encode(),
+    )
+
+    assert ok[0] == "200 OK"
+    assert payload["result"]["rows"] == [{"id": 1}]
+    assert payload["result"]["query_hash"] == "abc123"
+    assert denied[0] == "403 Forbidden"
+    assert invalid[0] == "400 Bad Request"
+    assert missing[0] == "501 Not Implemented"
 
 
 def pending_approval(version: int = 0) -> ApprovalRequest:
@@ -183,6 +318,22 @@ def test_http_adapter_submits_goal_and_replays_report_without_client_identity():
     history_response, history_payload = call(app, "GET", "/api/workflows")
     assert history_response[0] == "200 OK"
     assert history_payload["reports"][0]["trace_id"] == "task-1"
+
+
+def test_http_adapter_returns_workflow_timeline_and_hides_unknown_traces():
+    app = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+    )
+
+    response, payload = call(app, "GET", "/api/workflows/task-1/timeline")
+    missing, _ = call(app, "GET", "/api/workflows/task-2/timeline")
+
+    assert response[0] == "200 OK"
+    assert payload["timeline"]["trace_id"] == "task-1"
+    assert payload["timeline"]["report_state"] == "completed"
+    assert payload["timeline"]["steps"][0]["status"] == "completed"
+    assert missing[0] == "404 Not Found"
 
 
 def test_http_adapter_resumes_a_workflow_after_approval():

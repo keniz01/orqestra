@@ -313,10 +313,20 @@ class ReadWorkflowReport:
     confidence: float | None
     trace_id: str
     critique: WorkflowCritique | None = None
+    evidence: tuple[Evidence, ...] = ()
+    plan_provenance: PlanProvenance | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "evidence", tuple(self.evidence))
 
     @classmethod
     def from_result(
-        cls, goal: str, result: ReadWorkflowResult, *, trace_id: str
+        cls,
+        goal: str,
+        result: ReadWorkflowResult,
+        *,
+        trace_id: str,
+        plan_provenance: PlanProvenance | None = None,
     ) -> "ReadWorkflowReport":
         return cls(
             goal=_required_text(goal, "goal"),
@@ -327,4 +337,6 @@ class ReadWorkflowReport:
             confidence=result.confidence,
             trace_id=_required_text(trace_id, "trace_id"),
             critique=result.critique,
+            evidence=result.evidence,
+            plan_provenance=plan_provenance,
         )

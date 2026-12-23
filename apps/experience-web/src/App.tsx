@@ -1,8 +1,15 @@
 import { FormEvent, useEffect, useState } from "react";
 import Approvals from "./Approvals";
+import EvidencePanel, {
+  EvidenceItem,
+  PlanProvenance,
+} from "./EvidencePanel";
 import Memory from "./Memory";
+import PlanTimeline from "./PlanTimeline";
 import Schedules from "./Schedules";
+import SqlWorkspace from "./SqlWorkspace";
 import { apiBase, csrfToken } from "./api";
+import { useWorkflowTimeline } from "./useWorkflowTimeline";
 
 type WorkflowReport = {
   goal: string;
@@ -17,7 +24,12 @@ type WorkflowReport = {
     reason: string;
     confidence: number | null;
   } | null;
+  evidence?: EvidenceItem[];
+  plan_provenance?: PlanProvenance | null;
 };
+
+type ExportFormat = "json" | "csv" | "markdown";
+type WorkspaceMode = "goal" | "sql";
 
 type WorkflowResponse = {
   trace_id: string;
@@ -46,6 +58,11 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [history, setHistory] = useState<WorkflowReport[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>("json");
+  const [mode, setMode] = useState<WorkspaceMode>("goal");
+  const { timeline, error: timelineError } = useWorkflowTimeline(
+    report?.trace_id ?? null,
+  );
 
   useEffect(() => {
     let active = true;
@@ -114,19 +131,47 @@ export default function App() {
     }
   }
 
-  function downloadReport() {
-    if (!report) {
-      return;
-    }
-    const blob = new Blob([JSON.stringify(report, null, 2)], {
-      type: "application/json",
-    });
+  function saveBlob(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `${report.trace_id}.json`;
+    anchor.download = filename;
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function downloadReport() {
+    if (!report) {
+      return;
+    }
+    setError("");
+    try {
+      if (exportFormat === "json") {
+        saveBlob(
+          new Blob([JSON.stringify(report, null, 2)], {
+            type: "application/json",
+          }),
+          `${report.trace_id}.json`,
+        );
+        return;
+      }
+      const response = await fetch(
+        `${apiBase}/api/workflows/${encodeURIComponent(report.trace_id)}/export?format=${exportFormat}`,
+        { credentials: "include" },
+      );
+      if (!response.ok) {
+        throw new Error("Report export failed.");
+      }
+      const disposition = response.headers.get("Content-Disposition") ?? "";
+      const match = /filename="([^"]+)"/.exec(disposition);
+      saveBlob(
+        await response.blob(),
+        match?.[1] ??
+          `${report.trace_id}.${exportFormat === "markdown" ? "md" : exportFormat}`,
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Report export failed.");
+    }
   }
 
   async function submitGoal(event: FormEvent<HTMLFormElement>) {
@@ -176,6 +221,28 @@ export default function App() {
         </p>
       </header>
 
+      <div className="mode-switch" role="tablist" aria-label="Workspace mode">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "goal"}
+          className={mode === "goal" ? "suggestion mode-active" : "suggestion"}
+          onClick={() => setMode("goal")}
+        >
+          Ask a question
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "sql"}
+          className={mode === "sql" ? "suggestion mode-active" : "suggestion"}
+          onClick={() => setMode("sql")}
+        >
+          Expert SQL
+        </button>
+      </div>
+
+      {mode === "goal" ? (
       <section className="card" aria-labelledby="goal-heading">
         <div className="section-heading">
           <div>
@@ -230,6 +297,9 @@ export default function App() {
           </p>
         )}
       </section>
+      ) : (
+        <SqlWorkspace />
+      )}
 
       <Approvals />
       <Schedules />
@@ -314,9 +384,29 @@ export default function App() {
               {report.state}
             </span>
           </div>
-          <button type="button" className="secondary report-export" onClick={downloadReport}>
-            Export report
-          </button>
+          <div className="report-actions">
+            <label className="export-format" htmlFor="export-format">
+              Format
+            </label>
+            <select
+              id="export-format"
+              value={exportFormat}
+              onChange={(event) =>
+                setExportFormat(event.target.value as ExportFormat)
+              }
+            >
+              <option value="json">JSON</option>
+              <option value="csv">CSV</option>
+              <option value="markdown">Markdown</option>
+            </select>
+            <button
+              type="button"
+              className="secondary report-export"
+              onClick={downloadReport}
+            >
+              Export report
+            </button>
+          </div>
           <dl className="metrics">
             {Object.entries(report.values).map(([key, value]) => (
               <div key={key}>
@@ -362,35 +452,12 @@ export default function App() {
               )}
             </div>
           </div>
-          <div className="timeline" aria-label="Workflow timeline">
-            <h3>Workflow trace</h3>
-            <ol>
-              <li className="timeline-complete">
-                <strong>Goal received</strong>
-                <span>Natural-language intent captured.</span>
-              </li>
-              <li
-                className={
-                  report.state === "completed"
-                    ? "timeline-complete"
-                    : "timeline-current"
-                }
-              >
-                <strong>Governed read executed</strong>
-                <span>Tenant policy and read-only controls applied.</span>
-              </li>
-              <li
-                className={
-                  report.state === "completed"
-                    ? "timeline-complete"
-                    : "timeline-current"
-                }
-              >
-                <strong>Evidence reviewed</strong>
-                <span>Confidence and provenance attached to the result.</span>
-              </li>
-            </ol>
-          </div>
+          <EvidencePanel
+            evidence={report.evidence ?? []}
+            planProvenance={report.plan_provenance ?? null}
+          />
+          <PlanTimeline timeline={timeline} reportState={report.state} />
+          {timelineError && <p className="muted">{timelineError}</p>}
           {report.critique && (
             <div className="critique">
               <h3>Review outcome</h3>

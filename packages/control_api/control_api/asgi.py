@@ -16,6 +16,7 @@ from .approvals import ApprovalInboxControl
 from .directory import ScimUserService
 from .mcp_endpoint import McpHttpEndpoint
 from .schedules import ScheduleService
+from .expert_sql import ExpertQueryControl
 from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics, render_prometheus
 from .session_auth import cookie_value, session_id_from_environ
@@ -39,6 +40,7 @@ class AsgiGovernedReadApplication:
         *,
         approvals: ApprovalInboxControl | None = None,
         schedules: ScheduleService | None = None,
+        expert_query: ExpertQueryControl | None = None,
         auth_service: OidcSessionAuth | None = None,
         scim: ScimUserService | None = None,
         mcp: McpHttpEndpoint | None = None,
@@ -59,6 +61,7 @@ class AsgiGovernedReadApplication:
             principal_resolver,
             approvals=approvals,
             schedules=schedules,
+            expert_query=expert_query,
             max_body_bytes=max_body_bytes,
             max_goal_chars=max_goal_chars,
             metrics=self._metrics,

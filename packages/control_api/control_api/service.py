@@ -30,6 +30,31 @@ class GoalRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class TimelineStep:
+    """One planned step and its durable execution status."""
+
+    step_id: str
+    capability: str
+    status: str
+    observed_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowTimeline:
+    """Durable plan/step state for polling a workflow in flight."""
+
+    trace_id: str
+    task_status: str
+    version: int
+    steps: tuple[TimelineStep, ...]
+    updated_at: str
+    report_state: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "steps", tuple(self.steps))
+
+
+@dataclass(frozen=True, slots=True)
 class GoalResponse:
     """The durable trace and report returned by a governed goal execution."""
 
@@ -59,6 +84,11 @@ class GovernedWorkflowRunner(Protocol):
         self, principal: Principal, *, limit: int = 20
     ) -> tuple[ReadWorkflowReport, ...]:
         """List recent reports within the principal's tenant."""
+
+    def timeline_for(
+        self, principal: Principal, trace_id: str
+    ) -> WorkflowTimeline | None:
+        """Return durable plan and step status for one tenant workflow."""
 
     def resume(
         self, principal: Principal, trace_id: str
@@ -123,6 +153,13 @@ class GovernedReadControl:
         if limit < 1 or limit > 100:
             raise ValueError("limit must be between 1 and 100")
         return self._service.reports_for(principal, limit=limit)
+
+    def timeline_for(
+        self, principal: Principal, trace_id: str
+    ) -> WorkflowTimeline | None:
+        return self._service.timeline_for(
+            principal, _required_text(trace_id, "trace_id")
+        )
 
     def audit_events(
         self, principal: Principal, *, limit: int = 100

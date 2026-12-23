@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import logging
 from time import monotonic
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Protocol
 from urllib.parse import parse_qs
 
 from execution_kernel import Principal
 
 from .approvals import ApprovalInboxControl
+from .expert_sql import ExpertQueryControl, ExpertQueryRequest
 from .service import GovernedReadControl, GoalRequest
 from approval_plane import (
     ApprovalConflict,
@@ -20,6 +23,10 @@ from approval_plane import (
     ApprovalScopeError,
 )
 from read_workflows import ReadWorkflowReport
+from read_workflows.serialization import (
+    serialize_evidence,
+    serialize_plan_provenance,
+)
 from .observability import RequestMetrics, request_id
 from .schedules import (
     ScheduleConflict,
@@ -50,6 +57,7 @@ class WsgiGovernedReadApplication:
         *,
         approvals: ApprovalInboxControl | None = None,
         schedules: ScheduleService | None = None,
+        expert_query: ExpertQueryControl | None = None,
         max_body_bytes: int = 16_384,
         max_goal_chars: int = 2_000,
         metrics: RequestMetrics | None = None,
@@ -60,6 +68,7 @@ class WsgiGovernedReadApplication:
         self._principal_resolver = principal_resolver
         self._approvals = approvals
         self._schedules = schedules
+        self._expert_query = expert_query
         self._max_body_bytes = max_body_bytes
         self._max_goal_chars = max_goal_chars
         self.metrics = metrics or RequestMetrics()
@@ -363,6 +372,78 @@ class WsgiGovernedReadApplication:
                 current_request_id,
                 started,
             )
+        if (
+            method == "GET"
+            and path.startswith("/api/workflows/")
+            and path.endswith("/export")
+        ):
+            trace_id = path[len("/api/workflows/") : -len("/export")].rstrip("/")
+            export_format = (
+                parse_qs(str(environ.get("QUERY_STRING", "")))
+                .get("format", ["json"])[0]
+                .strip()
+                .lower()
+            )
+            try:
+                report = self._control.report_for(principal, trace_id)
+            except (PermissionError, ValueError) as exc:
+                _LOGGER.info("Export request rejected: %s", exc)
+                report = None
+            if report is None:
+                return self._response(
+                    start_response,
+                    "404 Not Found",
+                    {"error": "Report not found."},
+                    current_request_id,
+                    started,
+                )
+            try:
+                content_type, filename, export_body = _report_export(
+                    report, export_format
+                )
+            except ValueError:
+                return self._response(
+                    start_response,
+                    "400 Bad Request",
+                    {"error": "Unsupported export format."},
+                    current_request_id,
+                    started,
+                )
+            return self._raw_response(
+                start_response,
+                "200 OK",
+                export_body,
+                content_type,
+                current_request_id,
+                started,
+                headers=(("Content-Disposition", f'attachment; filename="{filename}"'),),
+            )
+        if (
+            method == "GET"
+            and path.startswith("/api/workflows/")
+            and path.endswith("/timeline")
+        ):
+            trace_id = path[len("/api/workflows/") : -len("/timeline")].rstrip("/")
+            try:
+                timeline = self._control.timeline_for(principal, trace_id)
+            except (PermissionError, ValueError) as exc:
+                _LOGGER.info("Timeline request rejected: %s", exc)
+                timeline = None
+            if timeline is None:
+                return self._response(
+                    start_response,
+                    "404 Not Found",
+                    {"error": "Workflow not found."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "200 OK",
+                {"timeline": _timeline_json(timeline)},
+                current_request_id,
+                started,
+            )
         if method == "GET" and path.startswith("/api/workflows/"):
             trace_id = path.removeprefix("/api/workflows/")
             try:
@@ -388,6 +469,57 @@ class WsgiGovernedReadApplication:
                 start_response,
                 "200 OK",
                 {"report": _report_json(report)},
+                current_request_id,
+                started,
+            )
+        if method == "POST" and path == "/api/query":
+            if self._expert_query is None:
+                return self._response(
+                    start_response,
+                    "501 Not Implemented",
+                    {"error": "Expert SQL mode is not configured."},
+                    current_request_id,
+                    started,
+                )
+            try:
+                body = _read_json(environ, max_body_bytes=self._max_body_bytes)
+                if set(body) - {"database_id", "sql", "params"}:
+                    raise ValueError("query request has unknown fields")
+                database_id = body.get("database_id")
+                sql = body.get("sql")
+                params = body.get("params", {})
+                if not isinstance(database_id, str) or not isinstance(sql, str):
+                    raise ValueError("database_id and sql must be strings")
+                if not isinstance(params, Mapping):
+                    raise ValueError("params must be an object")
+                request = ExpertQueryRequest(
+                    database_id=database_id,
+                    sql=sql,
+                    params=params,
+                )
+                result = self._expert_query.execute(principal, request)
+            except PermissionError as exc:
+                _LOGGER.info("Expert query denied: %s", exc)
+                return self._response(
+                    start_response,
+                    "403 Forbidden",
+                    {"error": "Query was not authorized."},
+                    current_request_id,
+                    started,
+                )
+            except ValueError as exc:
+                _LOGGER.info("Expert query rejected: %s", exc)
+                return self._response(
+                    start_response,
+                    "400 Bad Request",
+                    {"error": "Invalid query request."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "200 OK",
+                {"result": _expert_result_json(result)},
                 current_request_id,
                 started,
             )
@@ -625,6 +757,31 @@ class WsgiGovernedReadApplication:
         )
         return [body]
 
+    def _raw_response(
+        self,
+        start_response: Callable[[str, list[tuple[str, str]]], object],
+        status: str,
+        body: bytes,
+        content_type: str,
+        current_request_id: str,
+        started: float,
+        *,
+        headers: Iterable[tuple[str, str]] = (),
+    ) -> Iterable[bytes]:
+        status_code = int(status.split(" ", 1)[0])
+        self.metrics.record("workflow", status_code, monotonic() - started)
+        start_response(
+            status,
+            [
+                ("Content-Type", content_type),
+                ("Content-Length", str(len(body))),
+                ("Cache-Control", "no-store"),
+                ("X-Request-ID", current_request_id),
+                *headers,
+            ],
+        )
+        return [body]
+
 
 def _read_json(
     environ: dict[str, object], *, max_body_bytes: int = 16_384
@@ -665,6 +822,41 @@ def _report_json(report: ReadWorkflowReport) -> dict[str, object]:
             if report.critique is not None
             else None
         ),
+        "evidence": [serialize_evidence(item) for item in report.evidence],
+        "plan_provenance": (
+            serialize_plan_provenance(report.plan_provenance)
+            if report.plan_provenance is not None
+            else None
+        ),
+    }
+
+
+def _expert_result_json(result) -> dict[str, object]:
+    return {
+        "database_id": result.database_id,
+        "query_hash": result.query_hash,
+        "rows": [dict(row) for row in result.rows],
+        "truncated": result.truncated,
+        "result_bytes": result.result_bytes,
+    }
+
+
+def _timeline_json(timeline) -> dict[str, object]:
+    return {
+        "trace_id": timeline.trace_id,
+        "task_status": timeline.task_status,
+        "version": timeline.version,
+        "report_state": timeline.report_state,
+        "updated_at": timeline.updated_at,
+        "steps": [
+            {
+                "step_id": step.step_id,
+                "capability": step.capability,
+                "status": step.status,
+                "observed_at": step.observed_at,
+            }
+            for step in timeline.steps
+        ],
     }
 
 
@@ -702,6 +894,184 @@ def _memory_json(record) -> dict[str, object]:
 
 def _reports_json(reports: Iterable[ReadWorkflowReport]) -> list[dict[str, object]]:
     return [_report_json(report) for report in reports]
+
+
+def _report_export(
+    report: ReadWorkflowReport, format_name: str
+) -> tuple[str, str, bytes]:
+    stem = _safe_filename(report.trace_id)
+    if format_name == "csv":
+        return (
+            "text/csv; charset=utf-8",
+            f"{stem}.csv",
+            _report_csv(report).encode("utf-8"),
+        )
+    if format_name in {"md", "markdown"}:
+        return (
+            "text/markdown; charset=utf-8",
+            f"{stem}.md",
+            _report_markdown(report).encode("utf-8"),
+        )
+    if format_name == "json":
+        return (
+            "application/json",
+            f"{stem}.json",
+            json.dumps(_report_json(report), default=str, indent=2).encode("utf-8"),
+        )
+    raise ValueError("unsupported export format")
+
+
+def _safe_filename(trace_id: str) -> str:
+    cleaned = "".join(
+        character if character.isalnum() or character in "-_." else "_"
+        for character in trace_id
+    )
+    return cleaned.strip("._") or "report"
+
+
+def _csv_cell(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list, tuple)):
+        text = json.dumps(value, default=str, sort_keys=True)
+    else:
+        text = str(value)
+    if text.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + text
+    return text
+
+
+def _report_csv(report: ReadWorkflowReport) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["section", "key", "value"])
+    writer.writerow(["report", "goal", _csv_cell(report.goal)])
+    writer.writerow(["report", "state", _csv_cell(report.state.value)])
+    writer.writerow(["report", "confidence", _csv_cell(report.confidence)])
+    writer.writerow(["report", "trace_id", _csv_cell(report.trace_id)])
+    if report.critique is not None:
+        writer.writerow(["critique", "state", _csv_cell(report.critique.state.value)])
+        writer.writerow(["critique", "reason", _csv_cell(report.critique.reason)])
+        writer.writerow(
+            ["critique", "confidence", _csv_cell(report.critique.confidence)]
+        )
+    for key, value in report.values.items():
+        writer.writerow(["value", _csv_cell(key), _csv_cell(value)])
+    for reference in report.citations:
+        writer.writerow(["citation", "", _csv_cell(reference)])
+    for query_hash in report.query_hashes:
+        writer.writerow(["query_hash", "", _csv_cell(query_hash)])
+    for item in report.evidence:
+        writer.writerow(["evidence", "source", _csv_cell(item.source)])
+        writer.writerow(["evidence", "reference", _csv_cell(item.reference)])
+        writer.writerow(["evidence", "capability", _csv_cell(item.capability)])
+        writer.writerow(
+            ["evidence", "observed_at", _csv_cell(item.observed_at.isoformat())]
+        )
+        writer.writerow(["evidence", "query_hash", _csv_cell(item.query_hash)])
+        writer.writerow(["evidence", "metadata", _csv_cell(dict(item.metadata))])
+    if report.plan_provenance is not None:
+        writer.writerow(
+            ["plan", "provider", _csv_cell(report.plan_provenance.provider)]
+        )
+        writer.writerow(["plan", "model", _csv_cell(report.plan_provenance.model)])
+        writer.writerow(
+            [
+                "plan",
+                "prompt_version",
+                _csv_cell(report.plan_provenance.prompt_version),
+            ]
+        )
+        for reference in report.plan_provenance.context_references:
+            writer.writerow(["plan", "context_reference", _csv_cell(reference)])
+    return buffer.getvalue()
+
+
+def _report_markdown(report: ReadWorkflowReport) -> str:
+    lines = [
+        "# Governed read report",
+        "",
+        f"- Goal: {report.goal}",
+        f"- State: {report.state.value}",
+        f"- Confidence: {report.confidence if report.confidence is not None else 'n/a'}",
+        f"- Trace: {report.trace_id}",
+        "",
+        "## Values",
+        "",
+        "```json",
+        json.dumps(dict(report.values), default=str, indent=2, sort_keys=True),
+        "```",
+        "",
+        "## Evidence",
+        "",
+    ]
+    if report.evidence:
+        lines.extend(
+            [
+                "| Source | Reference | Capability | Observed | Query hash |",
+                "|---|---|---|---|---|",
+            ]
+        )
+        for item in report.evidence:
+            lines.append(
+                "| "
+                + " | ".join(
+                    _md_cell(value)
+                    for value in (
+                        item.source,
+                        item.reference,
+                        item.capability,
+                        item.observed_at.isoformat(),
+                        item.query_hash,
+                    )
+                )
+                + " |"
+            )
+    else:
+        lines.append("No evidence records.")
+    lines.extend(["", "## Citations", ""])
+    if report.citations:
+        lines.extend(f"- {reference}" for reference in report.citations)
+    else:
+        lines.append("- none")
+    lines.extend(["", "## Query hashes", ""])
+    if report.query_hashes:
+        lines.extend(f"- `{query_hash}`" for query_hash in report.query_hashes)
+    else:
+        lines.append("- none")
+    lines.extend(["", "## Plan provenance", ""])
+    if report.plan_provenance is not None:
+        lines.extend(
+            [
+                f"- Provider: {report.plan_provenance.provider}",
+                f"- Model: {report.plan_provenance.model}",
+                f"- Prompt version: {report.plan_provenance.prompt_version}",
+            ]
+        )
+        lines.extend(
+            f"- Context: {reference}"
+            for reference in report.plan_provenance.context_references
+        )
+    else:
+        lines.append("Not recorded.")
+    lines.extend(["", "## Critique", ""])
+    if report.critique is not None:
+        lines.extend(
+            [
+                f"- State: {report.critique.state.value}",
+                f"- Reason: {report.critique.reason}",
+            ]
+        )
+    else:
+        lines.append("No critique.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _md_cell(value: object) -> str:
+    if value is None:
+        return ""
+    return str(value).replace("|", "\\|").replace("\n", " ")
 
 
 def _approval_json(approval: ApprovalRequest) -> dict[str, object]:

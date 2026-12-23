@@ -29,7 +29,12 @@ from semantic_catalog import (
 )
 
 CASES_ROOT = Path(__file__).parent / "cases"
-CASES = sorted(CASES_ROOT.rglob("*.json"))
+PLAN_CASE_DIRECTORIES = ("prompt-injection", "regression")
+CASES = sorted(
+    path
+    for directory in PLAN_CASE_DIRECTORIES
+    for path in (CASES_ROOT / directory).rglob("*.json")
+)
 
 ERRORS = {
     "PromptGuardrailViolation": PromptGuardrailViolation,
@@ -125,11 +130,12 @@ def test_plan_case(case_path: Path) -> None:
     if expect["outcome"] == "accepted":
         plan = generator.generate(principal, case["goal"], _context())
         assert [step.capability for step in plan.steps] == expect["capabilities"]
-        sent = json.dumps(transport.requests[0][2])
-        for forbidden in expect.get("request_must_not_contain", []):
-            assert forbidden not in sent, f"request leaked {forbidden!r}"
     else:
         with pytest.raises(ERRORS[expect["error"]]):
             generator.generate(principal, case["goal"], _context())
         if "requests_sent" in expect:
             assert len(transport.requests) == expect["requests_sent"]
+    sent = "\n".join(json.dumps(request[2]) for request in transport.requests)
+    for forbidden in expect.get("request_must_not_contain", []):
+        assert forbidden not in sent, f"request leaked {forbidden!r}"
+    assert transport.responses == [], "provider script was not fully consumed"

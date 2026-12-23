@@ -14,7 +14,55 @@ from .contracts import (
     CapabilityResultState,
     Evidence,
     GovernedCapabilityResult,
+    PlanProvenance,
 )
+
+
+def serialize_evidence(item: Evidence) -> dict[str, object]:
+    return {
+        "source": item.source,
+        "reference": item.reference,
+        "capability": item.capability,
+        "observed_at": item.observed_at.isoformat(),
+        "metadata": dict(item.metadata),
+        "query_hash": item.query_hash,
+    }
+
+
+def deserialize_evidence(raw: Mapping[str, object]) -> Evidence:
+    metadata = raw.get("metadata", {})
+    query_hash = raw.get("query_hash")
+    return Evidence(
+        source=str(raw["source"]),
+        reference=str(raw["reference"]),
+        capability=str(raw["capability"]),
+        observed_at=datetime.fromisoformat(str(raw["observed_at"])),
+        metadata=dict(metadata) if isinstance(metadata, Mapping) else {},
+        query_hash=str(query_hash) if query_hash is not None else None,
+    )
+
+
+def serialize_plan_provenance(provenance: PlanProvenance) -> dict[str, object]:
+    return {
+        "provider": provenance.provider,
+        "model": provenance.model,
+        "prompt_version": provenance.prompt_version,
+        "context_references": list(provenance.context_references),
+    }
+
+
+def deserialize_plan_provenance(raw: Mapping[str, object]) -> PlanProvenance:
+    references = raw.get("context_references", [])
+    return PlanProvenance(
+        provider=str(raw["provider"]),
+        model=str(raw["model"]),
+        prompt_version=str(raw["prompt_version"]),
+        context_references=(
+            tuple(str(item) for item in references)
+            if isinstance(references, (list, tuple))
+            else ()
+        ),
+    )
 
 
 def serialize_governed_capability_result(
@@ -27,17 +75,7 @@ def serialize_governed_capability_result(
         "value": result.value,
         "confidence": result.confidence,
         "query_hash": result.query_hash,
-        "evidence": [
-            {
-                "source": item.source,
-                "reference": item.reference,
-                "capability": item.capability,
-                "observed_at": item.observed_at.isoformat(),
-                "metadata": dict(item.metadata),
-                "query_hash": item.query_hash,
-            }
-            for item in result.evidence
-        ],
+        "evidence": [serialize_evidence(item) for item in result.evidence],
     }
 
 
@@ -51,17 +89,7 @@ def deserialize_governed_capability_result(
     for item in raw_evidence:
         if not isinstance(item, Mapping):
             raise ValueError("Serialized evidence entries must be objects.")
-        metadata = item.get("metadata", {})
-        evidence.append(
-            Evidence(
-                source=str(item["source"]),
-                reference=str(item["reference"]),
-                capability=str(item["capability"]),
-                observed_at=datetime.fromisoformat(str(item["observed_at"])),
-                metadata=dict(metadata) if isinstance(metadata, Mapping) else {},
-                query_hash=item.get("query_hash"),
-            )
-        )
+        evidence.append(deserialize_evidence(item))
     confidence_value = raw.get("confidence")
     if confidence_value is not None and not isinstance(confidence_value, (int, float)):
         raise ValueError("Serialized confidence must be a number.")

@@ -23,6 +23,7 @@ from control_api.directory import (
     ScimUserService,
     SessionRevocations,
 )
+from control_api.expert_sql import ExpertQueryControl
 from control_api.mcp_endpoint import McpHttpEndpoint
 from control_api.model_routing import model_plan_provider_from_environment
 from control_api.oidc_client import AuthlibOidcClient, OidcClientConfiguration
@@ -258,6 +259,7 @@ def create_application() -> AsgiGovernedReadApplication:
         scim=scim,
         mcp=mcp,
         schedules=schedules,
+        expert_query=ExpertQueryControl(kernel),
         max_concurrent_requests=int(
             _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
         ),

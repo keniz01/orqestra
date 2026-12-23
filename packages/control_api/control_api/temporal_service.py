@@ -41,7 +41,7 @@ from read_workflows import (
     WorkflowResultState,
     deserialize_governed_capability_result,
 )
-from task_runtime import PlanStep, Task, TaskRepository, TaskStatus
+from task_runtime import PlanStep, Task, TaskNotFound, TaskRepository, TaskStatus
 from temporal_workflows import (
     GovernedWorkflowOutcome,
     IdempotencyRecord,
@@ -49,6 +49,7 @@ from temporal_workflows import (
 )
 
 from .approvals import ApprovalCoordinator
+from .service import TimelineStep, WorkflowTimeline
 from .temporal_runtime import TemporalRuntime
 
 ShadowRecorder = Callable[[bool, tuple[str, ...]], None]
@@ -287,7 +288,10 @@ class WorkflowBackendService:
             trace_id=task.task_id,
         )
         report = ReadWorkflowReport.from_result(
-            plan.goal, result, trace_id=task.task_id
+            plan.goal,
+            result,
+            trace_id=task.task_id,
+            plan_provenance=plan.provenance,
         )
         self._reports.save(principal.org_id, report)
         self._emit(
@@ -313,6 +317,38 @@ class WorkflowBackendService:
         self, principal: Principal, *, limit: int = 20
     ) -> tuple[ReadWorkflowReport, ...]:
         return self._reports.list(principal.org_id, limit=limit)
+
+    def timeline_for(
+        self, principal: Principal, trace_id: str
+    ) -> WorkflowTimeline | None:
+        try:
+            task = self._tasks.get(principal, trace_id)
+        except TaskNotFound:
+            return None
+        report = self._reports.get(principal.org_id, trace_id)
+        steps = []
+        for step in task.steps:
+            record = self._step_results.get(
+                principal.org_id, f"{task.task_id}:{step.step_id}"
+            )
+            steps.append(
+                TimelineStep(
+                    step_id=step.step_id,
+                    capability=step.capability,
+                    status="completed" if record is not None else step.status.value,
+                    observed_at=(
+                        record.created_at.isoformat() if record is not None else None
+                    ),
+                )
+            )
+        return WorkflowTimeline(
+            trace_id=task.task_id,
+            task_status=task.status.value,
+            version=task.version,
+            steps=tuple(steps),
+            updated_at=task.updated_at.isoformat(),
+            report_state=report.state.value if report is not None else None,
+        )
 
     def cancel(self, principal: Principal, trace_id: str) -> None:
         task = self._tasks.get(principal, trace_id)
@@ -467,7 +503,7 @@ class WorkflowBackendService:
         results: list[GovernedCapabilityResult],
     ) -> GovernedReadOutcome:
         result = self._review(plan, self._runner.run(plan, results))
-        return self._complete(principal, task, result)
+        return self._complete(principal, task, result, plan=plan)
 
     def _finish_failure(
         self,
@@ -487,16 +523,24 @@ class WorkflowBackendService:
             if cancelled
             else "Temporal governed read workflow failed.",
         )
-        return self._complete(principal, task, result)
+        return self._complete(principal, task, result, plan=plan)
 
     def _complete(
-        self, principal: Principal, task: Task, result: ReadWorkflowResult
+        self,
+        principal: Principal,
+        task: Task,
+        result: ReadWorkflowResult,
+        *,
+        plan: ReadWorkflowPlan | None = None,
     ) -> GovernedReadOutcome:
         updated = replace(result, trace_id=task.task_id)
         if self._outcome_recorder is not None:
             self._outcome_recorder(updated.state.value)
         report = ReadWorkflowReport.from_result(
-            task.goal, updated, trace_id=task.task_id
+            task.goal,
+            updated,
+            trace_id=task.task_id,
+            plan_provenance=plan.provenance if plan is not None else None,
         )
         self._reports.save(task.owner.org_id, report)
         status = (

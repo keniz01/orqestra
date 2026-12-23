@@ -499,3 +499,114 @@ dd {
   border: 1px solid #b8c2d3;
   color: #344054;
 }
+
+.mode-switch {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.mode-active {
+  background: #536dfe;
+  border-color: #536dfe;
+  color: #fff;
+}
+
+select,
+.sql-workspace input {
+  border: 1px solid #b8c2d3;
+  border-radius: 0.65rem;
+  font: inherit;
+  padding: 0.75rem 0.85rem;
+}
+
+.report-actions {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.report-actions .report-export {
+  margin-bottom: 0;
+}
+
+.export-format {
+  font-size: 0.9rem;
+}
+
+.evidence-panel {
+  border-top: 1px solid #dfe5ef;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+}
+
+.evidence-list {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0;
+}
+
+.evidence-list > li {
+  background: #f4f7fb;
+  border-radius: 0.65rem;
+  padding: 0.85rem;
+}
+
+.evidence-header {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.evidence-meta {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin: 0.5rem 0 0;
+}
+
+.evidence-meta dd {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.timeline-failed {
+  border-color: #b42318 !important;
+}
+
+.timeline-pending {
+  opacity: 0.7;
+}
+
+.timeline-meta {
+  color: #526078;
+  font-size: 0.85rem;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table-scroll table {
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  width: 100%;
+}
+
+.table-scroll th,
+.table-scroll td {
+  border-bottom: 1px solid #dfe5ef;
+  padding: 0.5rem 0.65rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.query-result {
+  border-top: 1px solid #dfe5ef;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+}

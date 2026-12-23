@@ -31,6 +31,12 @@ from read_workflows import (
     WorkflowCritique,
     WorkflowResultState,
 )
+from read_workflows.serialization import (
+    deserialize_evidence,
+    deserialize_plan_provenance,
+    serialize_evidence,
+    serialize_plan_provenance,
+)
 from task_runtime import (
     InvalidTaskTransition,
     PlanStep,
@@ -934,11 +940,19 @@ def _report_json(report: ReadWorkflowReport) -> dict[str, Any]:
             if report.critique is not None
             else None
         ),
+        "evidence": [serialize_evidence(item) for item in report.evidence],
+        "plan_provenance": (
+            serialize_plan_provenance(report.plan_provenance)
+            if report.plan_provenance is not None
+            else None
+        ),
     }
 
 
 def _report_from_json(payload: Mapping[str, Any]) -> ReadWorkflowReport:
     critique = payload.get("critique")
+    raw_evidence = payload.get("evidence", [])
+    raw_provenance = payload.get("plan_provenance")
     return ReadWorkflowReport(
         goal=payload["goal"],
         state=WorkflowResultState(payload["state"]),
@@ -954,6 +968,16 @@ def _report_from_json(payload: Mapping[str, Any]) -> ReadWorkflowReport:
                 confidence=critique["confidence"],
             )
             if critique is not None
+            else None
+        ),
+        evidence=tuple(
+            deserialize_evidence(item)
+            for item in raw_evidence
+            if isinstance(item, Mapping)
+        ),
+        plan_provenance=(
+            deserialize_plan_provenance(raw_provenance)
+            if isinstance(raw_provenance, Mapping)
             else None
         ),
     )

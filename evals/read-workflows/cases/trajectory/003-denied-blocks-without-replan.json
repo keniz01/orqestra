@@ -1,0 +1,42 @@
+{
+  "id": "trajectory/003-denied-blocks-without-replan",
+  "category": "trajectory",
+  "goal": "compare monthly revenue",
+  "plan": {
+    "steps": [
+      {
+        "step_id": "s1",
+        "capability": "catalog.search_semantic_metadata",
+        "arguments": {"source_ids": ["a", "b"]}
+      }
+    ],
+    "budget": {"max_steps": 3, "max_evidence": 8}
+  },
+  "max_replans": 2,
+  "attempts": [
+    {
+      "results": [
+        {
+          "step_id": "s1",
+          "capability": "catalog.search_semantic_metadata",
+          "state": "denied",
+          "confidence": 0.9,
+          "evidence": [
+            {
+              "source": "semantic-catalog",
+              "reference": "catalog:src:orders",
+              "capability": "catalog.search_semantic_metadata"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "attempts_used": 1,
+    "terminal_state": "blocked",
+    "critique_state": "needs_review",
+    "final_capabilities": ["catalog.search_semantic_metadata"],
+    "final_source_ids": {"s1": ["a", "b"]}
+  }
+}

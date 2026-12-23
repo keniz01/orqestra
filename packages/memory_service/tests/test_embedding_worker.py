@@ -43,6 +43,18 @@ def test_embedding_shard_configuration_rejects_invalid_values():
         _embedding_shard(("org-1",), shard_index=2, shard_count=2)
 
 
+def test_embedding_sharding_distributes_one_thousand_tenants_evenly():
+    org_ids = _embedding_org_ids(",".join(f"org-{index}" for index in range(1000)))
+    shards = [
+        _embedding_shard(org_ids, shard_index=index, shard_count=7)
+        for index in range(7)
+    ]
+
+    assert set().union(*map(set, shards)) == set(org_ids)
+    assert sum(map(len, shards)) == 1000
+    assert max(map(len, shards)) - min(map(len, shards)) <= 1
+
+
 class _Result:
     def __init__(self, row=None, rows=(), rowcount=0):
         self._row = row

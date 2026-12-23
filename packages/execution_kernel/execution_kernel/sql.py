@@ -27,13 +27,29 @@ _FORBIDDEN_FUNCTIONS = {
     "dblink",
     "lo_import",
     "lo_export",
+    # MySQL/MariaDB side effects, file access, and lock primitives.
+    "sleep",
+    "benchmark",
+    "load_file",
+    "get_lock",
+    "release_lock",
+    "master_pos_wait",
+    "sys_exec",
+    "sys_eval",
 }
-_FORBIDDEN_TABLE_PREFIXES = ("pg_", "information_schema")
+_FORBIDDEN_TABLE_PREFIXES = (
+    "pg_",
+    "information_schema",
+    "performance_schema",
+    "mysql",
+)
 _MAX_QUERY_LENGTH = 10_000
 _MULTI_STATEMENT_RE = re.compile(r";\s*\S")
 
 
-def validate_read_query(sql: str, *, max_length: int = _MAX_QUERY_LENGTH) -> ValidatedQuery:
+def validate_read_query(
+    sql: str, *, max_length: int = _MAX_QUERY_LENGTH, dialect: str | None = None
+) -> ValidatedQuery:
     """Parse and validate one SELECT/WITH query without repairing it."""
 
     if not isinstance(sql, str) or not sql.strip():
@@ -48,7 +64,7 @@ def validate_read_query(sql: str, *, max_length: int = _MAX_QUERY_LENGTH) -> Val
         raise SqlValidationError("Multiple SQL statements are not allowed.")
 
     try:
-        statements = sqlglot.parse(sql)
+        statements = sqlglot.parse(sql, read=dialect)
     except sqlglot.errors.ParseError as exc:
         raise SqlValidationError("SQL query could not be parsed.") from exc
 
@@ -58,6 +74,8 @@ def validate_read_query(sql: str, *, max_length: int = _MAX_QUERY_LENGTH) -> Val
     statement = statements[0]
     if not isinstance(statement, (exp.Select, exp.With)):
         raise SqlValidationError("Only SELECT and WITH queries are allowed.")
+    if statement.find(exp.Into) is not None:
+        raise SqlValidationError("SELECT INTO is not allowed.")
 
     forbidden_functions = {
         node.name.lower()

@@ -19,6 +19,7 @@ from .registry import (
 from .runner import AsyncConnector, AsyncConnectorRunner
 from .integration import GovernedConnectorRunner
 from .http_api import AsyncHttpApiConnector, HttpTransport
+from .mysql import AsyncMySQLConnector, execute_read_only_mysql_statement
 from .postgres import AsyncPostgresConnector, execute_read_only_statement
 from .security import (
     Boto3SecretsManagerResolver,
@@ -32,6 +33,7 @@ __all__ = [
     "AsyncConnector",
     "AsyncConnectorRunner",
     "AsyncHttpApiConnector",
+    "AsyncMySQLConnector",
     "AsyncPostgresConnector",
     "Boto3SecretsManagerResolver",
     "BoundExecutionRequest",
@@ -52,5 +54,6 @@ __all__ = [
     "SecretReference",
     "SecretResolver",
     "SecretsManagerUnavailableError",
+    "execute_read_only_mysql_statement",
     "execute_read_only_statement",
 ]

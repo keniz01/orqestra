@@ -602,8 +602,29 @@ def test_kernel_rejects_cross_tenant_database_resolution():
         "SELECT * FROM information_schema.tables",
         "SELECT id FROM customers; SELECT id FROM orders",
         "SELECT id FROM customers -- comment",
+        "SELECT SLEEP(10) FROM customers",
+        "SELECT BENCHMARK(1000000, MD5('x')) FROM customers",
+        "SELECT LOAD_FILE('/etc/passwd') FROM customers",
+        "SELECT GET_LOCK('x', 10) FROM customers",
+        "SELECT * FROM mysql.user",
+        "SELECT * FROM performance_schema.threads",
+        "SELECT id INTO OUTFILE '/tmp/export' FROM customers",
     ],
 )
 def test_read_validator_rejects_unsafe_queries(sql):
     with pytest.raises(SqlValidationError):
         validate_read_query(sql)
+
+
+def test_read_validator_rejects_mysql_select_into_outfile():
+    with pytest.raises(SqlValidationError):
+        validate_read_query(
+            "SELECT id INTO OUTFILE '/tmp/export' FROM customers", dialect="mysql"
+        )
+
+
+def test_read_validator_accepts_mysql_backtick_select():
+    validated = validate_read_query("SELECT `id` FROM `customers`", dialect="mysql")
+
+    assert validated.tables == ("customers",)
+    assert validated.columns == frozenset({"id"})

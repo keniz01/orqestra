@@ -15,7 +15,7 @@ work required before a production launch decision.
 | OIDC authorization-code flow with opaque Redis sessions and CSRF | `packages/control_api/control_api/oidc_client.py`, `auth_flow.py`, `session_auth.py` |
 | Just-in-time approvals with TTL, separation of duties, and an inbox | `packages/approval_plane`, `packages/control_api/control_api/approvals.py` |
 | Capability delegation contracts and result budgets | `packages/execution_kernel/execution_kernel/contracts.py` |
-| Registered connector families (PostgreSQL, HTTP JSON) | `packages/connector_execution/connector_execution/registry.py` |
+| Registered connector families (PostgreSQL, MySQL, HTTP JSON) | `packages/connector_execution/connector_execution/registry.py` |
 | Immutable external audit retention through an Object Lock sink | `packages/control_api/control_api/audit.py` |
 | Model provider boundary (reference planner, HTTP typed plan, OpenAI-compatible chat) | `packages/read_workflows` |
 | Per-tenant model/provider routing with fail-closed tenant coverage and per-route circuit breakers | `packages/control_api/control_api/model_routing.py`, `packages/read_workflows/read_workflows/planner.py` |
@@ -37,9 +37,12 @@ work required before a production launch decision.
   claim-to-role mapping are implemented. Group membership is directory data and
   does not implicitly grant application roles; production IdP federation and
   claim configuration remain operator-owned.
-- **Multi-source connectors.** PostgreSQL and HTTP JSON families are
-  registered and the governed control-service path has coverage for both;
-  broader connector families and production endpoint acceptance remain open.
+- **Multi-source connectors.** PostgreSQL, MySQL, and HTTP JSON families are
+  registered. MySQL has a live Docker-backed acceptance harness
+  (`scripts/test-live-mysql.sh`) covering read-only execution, mutation
+  rejection, and schema-grant tenant isolation; broader connector families and
+  production endpoint acceptance remain open. MySQL has no row-level security,
+  so its tenant isolation is least-privilege schema grants, not session policy.
 
 ## Missing
 

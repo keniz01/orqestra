@@ -107,8 +107,7 @@ governed execution path, plus the product-depth slice:
 - governed report exports as JSON, CSV, and Markdown;
 - expert SQL as a capability-backed mode over the execution kernel.
 
-Retain expert SQL as a capability-backed mode. A dedicated approvals
-audit/report view remains open.
+Retain expert SQL as a capability-backed mode.
 
 **Exit:** users can complete the primary analytical workflows without authoring
 SQL while retaining expert control.

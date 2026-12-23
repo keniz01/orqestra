@@ -25,6 +25,7 @@ credentials, or connector details.
 | OIDC session, CSRF, and browser-origin policy | `packages/control_api/control_api/asgi.py`, `session_auth.py` |
 | Evidence-backed reports persisted per tenant | `packages/governed_orchestrator/governed_orchestrator/report_store.py` |
 | Tenant audit trail export (API + workspace download) | `GET /api/audit`, `apps/experience-web/src/App.tsx` |
+| Dedicated approvals audit/report view | `apps/experience-web/src/ApprovalsAudit.tsx` |
 
 ## Notes and limits
 
@@ -49,7 +50,7 @@ production-operator acceptance.
 
 ## Missing
 
-- A dedicated approvals audit/report view.
+None at the application boundary.
 
 ## Exit criteria
 

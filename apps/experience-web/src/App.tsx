@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import Approvals from "./Approvals";
+import ApprovalsAudit from "./ApprovalsAudit";
 import EvidencePanel, {
   EvidenceItem,
   PlanProvenance,
@@ -302,6 +303,7 @@ export default function App() {
       )}
 
       <Approvals />
+      <ApprovalsAudit />
       <Schedules />
       <Memory />
 

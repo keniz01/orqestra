@@ -4,13 +4,14 @@ import json
 from datetime import datetime, timezone
 
 from control_api.directory import (
+    SCIM_GROUP_SCHEMA,
     SCIM_PATCH_SCHEMA,
     SCIM_USER_SCHEMA,
     ScimCredentials,
     ScimUserService,
     SessionRevocations,
 )
-from execution_kernel import DirectoryConflict, DirectoryUser
+from execution_kernel import DirectoryConflict, DirectoryGroup, DirectoryUser
 
 _AUTHORIZATION = "Bearer token-1"
 
@@ -18,6 +19,7 @@ _AUTHORIZATION = "Bearer token-1"
 class _Store:
     def __init__(self) -> None:
         self.users: dict[tuple[str, str], DirectoryUser] = {}
+        self.groups: dict[tuple[str, str], DirectoryGroup] = {}
 
     def get_directory_user(self, org_id: str, user_id: str) -> DirectoryUser | None:
         return self.users.get((org_id, user_id))
@@ -54,6 +56,50 @@ class _Store:
         )
         self.users[(org_id, user_id)] = user
         return user
+
+    def get_directory_group(self, org_id, group_id):
+        return self.groups.get((org_id, group_id))
+
+    def list_directory_groups(
+        self, org_id, *, display_name=None, start_index=1, count=100
+    ):
+        groups = sorted(
+            (
+                group
+                for (owner, _), group in self.groups.items()
+                if owner == org_id
+                and (display_name is None or group.display_name == display_name)
+            ),
+            key=lambda group: (group.display_name, group.group_id),
+        )
+        return tuple(groups[start_index - 1 : start_index - 1 + count]), len(groups)
+
+    def upsert_directory_group(
+        self, org_id, *, group_id, display_name, active, member_user_ids=()
+    ):
+        if any(
+            owner == org_id
+            and group.display_name == display_name
+            and key != group_id
+            for (owner, key), group in self.groups.items()
+        ):
+            raise DirectoryConflict("Directory group display name is already in use.")
+        if any((org_id, member_id) not in self.users for member_id in member_user_ids):
+            raise DirectoryConflict("Directory group contains an unknown user.")
+        existing = self.groups.get((org_id, group_id))
+        now = datetime.now(timezone.utc)
+        group = DirectoryGroup(
+            org_id=org_id,
+            group_id=group_id,
+            display_name=display_name,
+            active=active,
+            version=existing.version + 1 if existing else 1,
+            created_at=existing.created_at if existing else now,
+            updated_at=now,
+            member_user_ids=tuple(member_user_ids),
+        )
+        self.groups[(org_id, group_id)] = group
+        return group
 
 
 class _Backend:
@@ -256,3 +302,56 @@ def test_scim_rejects_unsupported_filters_and_query_values():
     assert _call(service, query={"filter": "active eq true"}).status == 400
     assert _call(service, query={"count": "1000"}).status == 400
     assert _call(service, query={"startIndex": "0"}).status == 400
+
+
+def _group_body(group_id="group-1", display_name="Analysts", members=()):
+    return json.dumps(
+        {
+            "schemas": [SCIM_GROUP_SCHEMA],
+            "externalId": group_id,
+            "displayName": display_name,
+            "members": [{"value": member} for member in members],
+        }
+    ).encode()
+
+
+def test_scim_groups_provision_members_and_keep_tenants_isolated():
+    service, store, _, _, _ = _service()
+    _call(service, method="POST", body=_user_body())
+    created = _call(
+        service,
+        method="POST",
+        path="/scim/v2/Groups",
+        body=_group_body(members=("user-1",)),
+    )
+
+    assert created.status == 201
+    assert created.payload["members"][0]["value"] == "user-1"
+    assert store.groups[("org-1", "group-1")].member_user_ids == ("user-1",)
+    assert _call(service, path="/scim/v2/Groups/group-1", authorization="Bearer token-2").status == 404
+
+
+def test_scim_groups_reject_unknown_or_conflicting_members_and_names():
+    service, _, _, _, _ = _service()
+    unknown = _call(
+        service,
+        method="POST",
+        path="/scim/v2/Groups",
+        body=_group_body(members=("missing",)),
+    )
+    assert unknown.status == 409
+
+    _call(service, method="POST", body=_user_body())
+    _call(
+        service,
+        method="POST",
+        path="/scim/v2/Groups",
+        body=_group_body(members=("user-1",)),
+    )
+    conflict = _call(
+        service,
+        method="POST",
+        path="/scim/v2/Groups",
+        body=_group_body(group_id="group-2", members=("user-1",)),
+    )
+    assert conflict.status == 409

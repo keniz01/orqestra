@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
@@ -19,6 +19,7 @@ from .settings import required_setting as _required_setting
 
 _DEFAULT_TENANT_CLAIM = "https://app.secure-db-access-gateway.org/tenant_id"
 _DEFAULT_ROLES_CLAIM = "https://app.read-only-database-explorer.org/roles"
+_DEFAULT_GROUPS_CLAIM = "groups"
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +51,17 @@ class OidcClientConfiguration:
     scope: str = "openid profile email"
     tenant_claim: str = _DEFAULT_TENANT_CLAIM
     roles_claim: str = _DEFAULT_ROLES_CLAIM
+    groups_claim: str = _DEFAULT_GROUPS_CLAIM
+    role_mappings: Mapping[str, str] = field(default_factory=dict)
     tenants: tuple[TenantIssuer, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name in ("tenant_claim", "roles_claim", "groups_claim"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field_name} must be a non-empty string")
+        mappings = _normalize_role_mappings(self.role_mappings)
+        object.__setattr__(self, "role_mappings", mappings)
 
     @classmethod
     def from_environment(cls) -> OidcClientConfiguration:
@@ -67,6 +78,13 @@ class OidcClientConfiguration:
             roles_claim=(
                 _read_setting("ORQESTRA_OIDC_ROLES_CLAIM")
                 or _DEFAULT_ROLES_CLAIM
+            ),
+            groups_claim=(
+                _read_setting("ORQESTRA_OIDC_GROUPS_CLAIM")
+                or _DEFAULT_GROUPS_CLAIM
+            ),
+            role_mappings=_parse_role_mappings(
+                _read_setting("ORQESTRA_OIDC_ROLE_MAPPINGS")
             ),
             tenants=_parse_tenants(_read_setting("ORQESTRA_OIDC_TENANTS")),
         )
@@ -323,16 +341,34 @@ def _principal_from_claims(
         or not org_id.strip()
     ):
         return None
-    roles = claims.get("roles") or _claim_value(claims, configuration.roles_claim) or []
-    if isinstance(roles, str):
-        roles = [roles]
-    if not isinstance(roles, (list, tuple, set, frozenset)):
-        return None
-    normalized_roles = frozenset(
-        role.strip().lower()
-        for role in roles
-        if isinstance(role, str) and role.strip()
+    raw_roles = (
+        claims.get("roles")
+        or _claim_value(claims, configuration.roles_claim)
+        or []
     )
+    if configuration.role_mappings:
+        raw_roles = (
+            _claim_value(claims, configuration.groups_claim)
+            or raw_roles
+        )
+    if isinstance(raw_roles, str):
+        raw_roles = [raw_roles]
+    if not isinstance(raw_roles, (list, tuple, set, frozenset)):
+        return None
+    if configuration.role_mappings:
+        normalized_roles = frozenset(
+            configuration.role_mappings[role.strip()]
+            for role in raw_roles
+            if isinstance(role, str)
+            and role.strip()
+            and role.strip() in configuration.role_mappings
+        )
+    else:
+        normalized_roles = frozenset(
+            role.strip().lower()
+            for role in raw_roles
+            if isinstance(role, str) and role.strip()
+        )
     attributes = {
         str(key): value
         for key, value in claims.items()
@@ -356,6 +392,35 @@ def _claim_value(claims: Mapping[str, Any], claim_name: str) -> Any:
             return None
         value = value[segment]
     return value
+
+
+def _normalize_role_mappings(
+    mappings: Mapping[str, object],
+) -> dict[str, str]:
+    if not isinstance(mappings, Mapping):
+        raise ValueError("role_mappings must be an object.")
+    normalized: dict[str, str] = {}
+    for claim, role in mappings.items():
+        if (
+            not isinstance(claim, str)
+            or not claim.strip()
+            or not isinstance(role, str)
+            or not role.strip()
+        ):
+            raise ValueError("Role mappings require non-empty claim and role strings.")
+        key = claim.strip()
+        value = role.strip().lower()
+        if key in normalized and normalized[key] != value:
+            raise ValueError(f"Conflicting role mapping for claim: {key}.")
+        normalized[key] = value
+    return normalized
+
+
+def _parse_role_mappings(raw: str) -> Mapping[str, str]:
+    if not raw:
+        return {}
+    data = _load_json_object(raw, label="ORQESTRA_OIDC_ROLE_MAPPINGS")
+    return _normalize_role_mappings(data)
 
 
 

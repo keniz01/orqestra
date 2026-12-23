@@ -17,13 +17,14 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
-from execution_kernel import DirectoryConflict, DirectoryUser
+from execution_kernel import DirectoryConflict, DirectoryGroup, DirectoryUser
 from governance import GovernanceEvent
 
-from .settings import load_json_object, read_setting
 from .session_store import SessionBackend
+from .settings import load_json_object, read_setting
 
 SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User"
+SCIM_GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group"
 SCIM_LIST_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
 SCIM_PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
 SCIM_ERROR_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:Error"
@@ -60,6 +61,29 @@ class DirectoryStore(Protocol):
     ) -> DirectoryUser:
         ...
 
+    def get_directory_group(self, org_id: str, group_id: str) -> DirectoryGroup | None:
+        ...
+
+    def list_directory_groups(
+        self,
+        org_id: str,
+        *,
+        display_name: str | None = None,
+        start_index: int = 1,
+        count: int = 100,
+    ) -> tuple[tuple[DirectoryGroup, ...], int]:
+        ...
+
+    def upsert_directory_group(
+        self,
+        org_id: str,
+        *,
+        group_id: str,
+        display_name: str,
+        active: bool,
+        member_user_ids: tuple[str, ...] = (),
+    ) -> DirectoryGroup:
+        ...
 
 class ScimCredentials:
     """Resolve the tenant for a SCIM bearer token from server-owned settings."""
@@ -226,6 +250,12 @@ class ScimUserService:
             if method == "POST":
                 return self._create(org_id, body)
             raise _ScimError(405, "Method not allowed.", None)
+        if path.rstrip("/") == "/scim/v2/Groups":
+            if method == "GET":
+                return self._list_groups(org_id, query)
+            if method == "POST":
+                return self._create_group(org_id, body)
+            raise _ScimError(405, "Method not allowed.", None)
         prefix = "/scim/v2/Users/"
         if path.startswith(prefix) and "/" not in path[len(prefix) :]:
             user_id = path[len(prefix) :]
@@ -242,6 +272,23 @@ class ScimUserService:
                 return self._patch(org_id, user_id, body)
             if method == "DELETE":
                 return self._delete(org_id, user_id)
+            raise _ScimError(405, "Method not allowed.", None)
+        prefix = "/scim/v2/Groups/"
+        if path.startswith(prefix) and "/" not in path[len(prefix) :]:
+            group_id = path[len(prefix) :]
+            if not group_id.strip():
+                raise _ScimError(404, "Group not found.", None)
+            if method == "GET":
+                group = self._store.get_directory_group(org_id, group_id)
+                if group is None:
+                    raise _ScimError(404, "Group not found.", None)
+                return ScimResult(200, _group_resource(group))
+            if method == "PUT":
+                return self._replace_group(org_id, group_id, body)
+            if method == "PATCH":
+                return self._patch_group(org_id, group_id, body)
+            if method == "DELETE":
+                return self._delete_group(org_id, group_id)
             raise _ScimError(405, "Method not allowed.", None)
         raise _ScimError(404, "Resource not found.", None)
 
@@ -366,6 +413,148 @@ class ScimUserService:
         )
         return ScimResult(204)
 
+    def _create_group(self, org_id: str, body: bytes) -> ScimResult:
+        payload = _group_payload(body)
+        group_id = _required(payload, "externalId")
+        display_name = _required(payload, "displayName")
+        active = payload.get("active", True)
+        if not isinstance(active, bool):
+            raise _ScimError(400, "active must be a boolean.", "invalidValue")
+        members = _members(payload.get("members", []))
+        existing = self._store.get_directory_group(org_id, group_id)
+        group = self._store.upsert_directory_group(
+            org_id,
+            group_id=group_id,
+            display_name=display_name,
+            active=active,
+            member_user_ids=members,
+        )
+        self._after_group_change(
+            org_id, group, created=existing is None, reason="SCIM group provisioned."
+        )
+        return ScimResult(201, _group_resource(group))
+
+    def _list_groups(self, org_id: str, query: Mapping[str, str]) -> ScimResult:
+        start_index = _query_int(query, "startIndex", default=1, minimum=1)
+        count = _query_int(
+            query, "count", default=MAX_SCIM_PAGE_SIZE, minimum=0,
+            maximum=MAX_SCIM_PAGE_SIZE,
+        )
+        display_name: str | None = None
+        raw_filter = query.get("filter")
+        if raw_filter:
+            match = re.fullmatch(
+                r'displayName\s+eq\s+"([^"]+)"', raw_filter.strip(), re.IGNORECASE
+            )
+            if match is None:
+                raise _ScimError(
+                    400, "Only displayName eq filters are supported.", "invalidFilter"
+                )
+            display_name = match.group(1)
+        groups, total = self._store.list_directory_groups(
+            org_id, display_name=display_name, start_index=start_index, count=count
+        )
+        return ScimResult(
+            200,
+            {
+                "schemas": [SCIM_LIST_SCHEMA],
+                "totalResults": total,
+                "startIndex": start_index,
+                "itemsPerPage": len(groups),
+                "Resources": [_group_resource(group) for group in groups],
+            },
+        )
+
+    def _replace_group(self, org_id: str, group_id: str, body: bytes) -> ScimResult:
+        payload = _group_payload(body)
+        external_id = payload.get("externalId")
+        if external_id is not None and external_id != group_id:
+            raise _ScimError(400, "externalId must match the group id.", "invalidValue")
+        existing = self._store.get_directory_group(org_id, group_id)
+        if existing is None:
+            raise _ScimError(404, "Group not found.", None)
+        active = payload.get("active", existing.active)
+        if not isinstance(active, bool):
+            raise _ScimError(400, "active must be a boolean.", "invalidValue")
+        group = self._store.upsert_directory_group(
+            org_id,
+            group_id=group_id,
+            display_name=_required(payload, "displayName"),
+            active=active,
+            member_user_ids=_members(payload.get("members", [])),
+        )
+        self._after_group_change(org_id, group, created=False, reason="SCIM group replaced.")
+        return ScimResult(200, _group_resource(group))
+
+    def _patch_group(self, org_id: str, group_id: str, body: bytes) -> ScimResult:
+        payload = _json_body(body)
+        schemas = payload.get("schemas")
+        if not isinstance(schemas, list) or SCIM_PATCH_SCHEMA not in schemas:
+            raise _ScimError(400, "PatchOp schema is required.", "invalidSyntax")
+        existing = self._store.get_directory_group(org_id, group_id)
+        if existing is None:
+            raise _ScimError(404, "Group not found.", None)
+        display_name = existing.display_name
+        active = existing.active
+        members = existing.member_user_ids
+        operations = payload.get("Operations")
+        if not isinstance(operations, list) or not operations:
+            raise _ScimError(400, "Operations must be a non-empty list.", "invalidValue")
+        for operation in operations:
+            if not isinstance(operation, Mapping):
+                raise _ScimError(400, "Operation is invalid.", "invalidValue")
+            if str(operation.get("op", "")).lower() != "replace":
+                raise _ScimError(400, "Only replace is supported.", "invalidValue")
+            path = operation.get("path")
+            value = operation.get("value")
+            if path is None:
+                if not isinstance(value, Mapping):
+                    raise _ScimError(400, "Value is invalid.", "invalidValue")
+                if "displayName" in value:
+                    display_name = _text_value(value["displayName"], "displayName")
+                if "active" in value:
+                    candidate = value["active"]
+                    if not isinstance(candidate, bool):
+                        raise _ScimError(400, "active must be a boolean.", "invalidValue")
+                    active = candidate
+                if "members" in value:
+                    members = _members(value["members"])
+            elif path == "displayName":
+                display_name = _text_value(value, "displayName")
+            elif path == "active":
+                if not isinstance(value, bool):
+                    raise _ScimError(400, "active must be a boolean.", "invalidValue")
+                active = value
+            elif path == "members":
+                members = _members(value)
+            else:
+                raise _ScimError(400, "Unsupported path.", "invalidPath")
+            if not isinstance(active, bool):
+                raise _ScimError(400, "active must be a boolean.", "invalidValue")
+        group = self._store.upsert_directory_group(
+            org_id,
+            group_id=group_id,
+            display_name=display_name,
+            active=active,
+            member_user_ids=members,
+        )
+        self._after_group_change(org_id, group, created=False, reason="SCIM group patched.")
+        return ScimResult(200, _group_resource(group))
+
+    def _delete_group(self, org_id: str, group_id: str) -> ScimResult:
+        existing = self._store.get_directory_group(org_id, group_id)
+        if existing is None:
+            raise _ScimError(404, "Group not found.", None)
+        group = self._store.upsert_directory_group(
+            org_id,
+            group_id=group_id,
+            display_name=existing.display_name,
+            active=False,
+            member_user_ids=existing.member_user_ids,
+        )
+        self._after_group_change(org_id, group, created=False, reason="SCIM group deprovisioned.")
+        return ScimResult(204)
+
     def _after_change(
         self,
         org_id: str,
@@ -395,6 +584,33 @@ class ScimUserService:
                     "user_id": user.user_id,
                     "active": user.active,
                     "version": user.version,
+                },
+            )
+        )
+
+    def _after_group_change(
+        self,
+        org_id: str,
+        group: DirectoryGroup,
+        *,
+        created: bool,
+        reason: str,
+    ) -> None:
+        if self._audit_sink is None:
+            return
+        self._audit_sink(
+            GovernanceEvent(
+                org_id=org_id,
+                event_type="scim.group_created" if created else "scim.group_updated",
+                actor_user_id=_ACTOR,
+                decision="allow",
+                reason=reason,
+                capability="directory.groups",
+                payload={
+                    "group_id": group.group_id,
+                    "active": group.active,
+                    "member_count": len(group.member_user_ids),
+                    "version": group.version,
                 },
             )
         )
@@ -431,6 +647,28 @@ def _user_payload(body: bytes) -> Mapping[str, Any]:
                 400, f"{field_name} is not supported.", "invalidValue"
             )
     return payload
+
+
+def _group_payload(body: bytes) -> Mapping[str, Any]:
+    payload = _json_body(body)
+    schemas = payload.get("schemas")
+    if not isinstance(schemas, list) or SCIM_GROUP_SCHEMA not in schemas:
+        raise _ScimError(400, "Group schema is required.", "invalidSyntax")
+    return payload
+
+
+def _members(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise _ScimError(400, "members must be a list.", "invalidValue")
+    result: list[str] = []
+    for member in value:
+        if not isinstance(member, Mapping):
+            raise _ScimError(400, "Group member is invalid.", "invalidValue")
+        user_id = _text_value(member.get("value", member.get("id")), "member")
+        if user_id in result:
+            raise _ScimError(400, "Group members must be unique.", "invalidValue")
+        result.append(user_id)
+    return tuple(result)
 
 
 def _required(payload: Mapping[str, Any], field_name: str) -> str:
@@ -477,6 +715,23 @@ def _resource(user: DirectoryUser) -> dict[str, object]:
             "created": _isoformat(user.created_at),
             "lastModified": _isoformat(user.updated_at),
             "version": f'W/"{user.version}"',
+        },
+    }
+
+
+def _group_resource(group: DirectoryGroup) -> dict[str, object]:
+    return {
+        "schemas": [SCIM_GROUP_SCHEMA],
+        "id": group.group_id,
+        "externalId": group.group_id,
+        "displayName": group.display_name,
+        "active": group.active,
+        "members": [{"value": user_id, "$ref": f"/scim/v2/Users/{user_id}"} for user_id in group.member_user_ids],
+        "meta": {
+            "resourceType": "Group",
+            "created": _isoformat(group.created_at),
+            "lastModified": _isoformat(group.updated_at),
+            "version": f'W/"{group.version}"',
         },
     }
 

@@ -9,6 +9,7 @@ from control_api.oidc_client import (
     OidcClientConfiguration,
     OidcStateStore,
     TenantIssuer,
+    _parse_role_mappings,
     _principal_from_claims,
 )
 from execution_kernel import Principal
@@ -148,7 +149,6 @@ def test_oidc_client_accepts_dotted_claims_serialized_as_nested_objects():
         },
         configuration(),
     )
-
     assert principal == Principal(
         user_id="user-1",
         org_id="org-1",
@@ -161,6 +161,39 @@ def test_oidc_client_accepts_dotted_claims_serialized_as_nested_objects():
         },
     )
 
+
+def test_oidc_claims_use_server_owned_group_to_role_mappings():
+    config = OidcClientConfiguration(
+        issuer=configuration().issuer,
+        client_id=configuration().client_id,
+        client_secret=configuration().client_secret,
+        redirect_uri=configuration().redirect_uri,
+        role_mappings={"analytics-admins": "admin", "analysts": "viewer"},
+    )
+    principal = _principal_from_claims(
+        {
+            "sub": "user-1",
+            "https://app.secure-db-access-gateway.org/tenant_id": "org-1",
+            "groups": ["analytics-admins", "unmapped"],
+        },
+        config,
+    )
+
+    assert principal is not None
+    assert principal.roles == frozenset({"admin"})
+
+
+def test_oidc_claim_mapping_rejects_invalid_and_conflicting_configuration():
+    with pytest.raises(ValueError, match="non-empty"):
+        OidcClientConfiguration(
+            issuer=configuration().issuer,
+            client_id=configuration().client_id,
+            client_secret=configuration().client_secret,
+            redirect_uri=configuration().redirect_uri,
+            role_mappings={"": "viewer"},
+        )
+    with pytest.raises(ValueError, match="duplicate key"):
+        _parse_role_mappings('{"analysts":"viewer","analysts":"admin"}')
 
 def _set_oidc_environment(monkeypatch, *, issuer: str, redirect_uri: str) -> None:
     monkeypatch.setenv("ORQESTRA_ENVIRONMENT", "production")

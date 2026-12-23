@@ -247,6 +247,35 @@ class WsgiGovernedReadApplication:
                 current_request_id,
                 started,
             )
+        if method == "GET" and path == "/api/memory":
+            try:
+                limit = int(parse_qs(str(environ.get("QUERY_STRING", ""))).get(
+                    "limit", ["100"]
+                )[0])
+                records = self._control.memory_records(principal, limit=limit)
+            except (TypeError, ValueError):
+                return self._response(
+                    start_response,
+                    "400 Bad Request",
+                    {"error": "Invalid request."},
+                    current_request_id,
+                    started,
+                )
+            except RuntimeError:
+                return self._response(
+                    start_response,
+                    "501 Not Implemented",
+                    {"error": "Memory surface is not configured."},
+                    current_request_id,
+                    started,
+                )
+            return self._response(
+                start_response,
+                "200 OK",
+                {"memories": [_memory_json(record) for record in records]},
+                current_request_id,
+                started,
+            )
         if method == "POST" and path.startswith("/api/workflows/") and path.endswith("/cancel"):
             trace_id = path.removeprefix("/api/workflows/").removesuffix("/cancel")
             try:
@@ -652,6 +681,22 @@ def _audit_json(event) -> dict[str, object]:
         "capability": event.capability,
         "payload": dict(event.payload),
         "occurred_at": event.occurred_at.isoformat(),
+    }
+
+
+def _memory_json(record) -> dict[str, object]:
+    return {
+        "memory_id": record.memory_id,
+        "scope": record.scope.value,
+        "classification": record.classification.value,
+        "content": record.content,
+        "provenance": {
+            "source": record.provenance.source,
+            "source_id": record.provenance.source_id,
+            "recorded_by": record.provenance.recorded_by,
+            "reason": record.provenance.reason,
+        },
+        "created_at": record.created_at.isoformat(),
     }
 
 

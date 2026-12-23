@@ -20,6 +20,7 @@ from execution_kernel import (
     QueryPlan,
     TenantBinding,
     TenantBindingRegistry,
+    TenantResolutionError,
     SqlValidationError,
     set_tenant_context,
     validate_read_query,
@@ -155,6 +156,55 @@ def test_set_tenant_context_sets_scope_once_and_rejects_blank_org():
     with pytest.raises(ValueError, match="org_id"):
         set_tenant_context(connection, None)
     assert len(connection.calls) == 1
+
+
+def test_tenant_binding_registry_replaces_bindings_atomically():
+    first = TenantBinding(
+        org_id="org-1",
+        database_id="analytics",
+        connector_id="connector-1",
+        target="target-1",
+    )
+    second = TenantBinding(
+        org_id="org-2",
+        database_id="analytics",
+        connector_id="connector-2",
+        target="target-2",
+    )
+    registry = TenantBindingRegistry({("org-1", "analytics"): first})
+
+    assert registry.version == 1
+    assert registry.resolve(Principal("user-1", "org-1"), "analytics") is first
+    assert registry.replace({("org-2", "analytics"): second}) == 2
+    with pytest.raises(TenantResolutionError):
+        registry.resolve(Principal("user-1", "org-1"), "analytics")
+    assert registry.resolve(Principal("user-2", "org-2"), "analytics") is second
+
+
+def test_tenant_binding_registry_rejects_empty_or_mismatched_replacements():
+    registry = TenantBindingRegistry(
+        {
+            ("org-1", "analytics"): TenantBinding(
+                org_id="org-1",
+                database_id="analytics",
+                connector_id="connector-1",
+                target="target-1",
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="must not be empty"):
+        registry.replace({})
+    with pytest.raises(ValueError, match="does not match"):
+        registry.replace(
+            {
+                ("org-2", "analytics"): TenantBinding(
+                    org_id="org-1",
+                    database_id="analytics",
+                    connector_id="connector-1",
+                    target="target-1",
+                )
+            }
+        )
 
 
 def make_kernel(audit_events, executor=None):

@@ -3,12 +3,44 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import pytest
 from governance import GovernanceEvent
 from execution_kernel import PromptGuardrailViolation
-from memory_service.embedding_worker import EmbeddingJobWorker
+from memory_service.embedding_worker import (
+    EmbeddingJobWorker,
+    _embedding_org_ids,
+    _embedding_shard,
+    _round_robin,
+)
 
 
 NOW = datetime(2026, 12, 4, tzinfo=timezone.utc)
+
+
+def test_embedding_tenant_configuration_is_deduplicated_and_shardable():
+    org_ids = _embedding_org_ids("org-3, org-1, org-2, org-1")
+
+    assert org_ids == ("org-1", "org-2", "org-3")
+    assert _embedding_shard(org_ids, shard_index=0, shard_count=2) == (
+        "org-1",
+        "org-3",
+    )
+    assert _embedding_shard(org_ids, shard_index=1, shard_count=2) == ("org-2",)
+
+
+def test_embedding_scheduler_rotates_tenant_priority_between_cycles():
+    org_ids = ("org-1", "org-2", "org-3")
+
+    assert _round_robin(org_ids, 0) == ("org-1", "org-2", "org-3")
+    assert _round_robin(org_ids, 1) == ("org-2", "org-3", "org-1")
+    assert _round_robin(org_ids, 4) == ("org-2", "org-3", "org-1")
+
+
+def test_embedding_shard_configuration_rejects_invalid_values():
+    with pytest.raises(ValueError, match="must be positive"):
+        _embedding_shard(("org-1",), shard_index=0, shard_count=0)
+    with pytest.raises(ValueError, match="within the shard count"):
+        _embedding_shard(("org-1",), shard_index=2, shard_count=2)
 
 
 class _Result:

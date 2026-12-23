@@ -1,8 +1,8 @@
 # Orqestra documentation index
 
-**Status:** Approved for implementation
-**Decision gate:** Phase 5 product implementation
-**Last reviewed:** 2026-12-18
+**Status:** Canonical documentation index
+**Decision gate:** Phase 5 product-depth and production-acceptance work
+**Last reviewed:** 2026-12-23
 **Baseline:** external reference repository `secure-db-access-gateway`
 (commit `c1345bab06b7c89062b6484e262dc5df1557dd79`, not part of this
 repository's history)
@@ -55,6 +55,25 @@ Note: `phaseN-*` names for phases 1–4 follow the AI-native roadmap; the
 
 Superseded handoff/status snapshots are retained under
 [`archive/README.md`](archive/README.md).
+
+## Maintenance policy
+
+Not every document in `docs/` is a current plan. Maintain these as the
+canonical operational and architectural sources:
+
+- this index, the architecture decision record, roadmap, phase records, and
+  current product follow-up;
+- the security plan, current status, operator checklist, sign-off packet, and
+  security inventories/registers;
+- deployment, operational-control, staging, connector/network, archive/legal
+  hold, and durable-repository references.
+
+The files under `docs/archive/` are immutable historical snapshots and should
+not be used for current decisions. Design or migration records that describe a
+completed transition may remain for traceability, but should be moved to the
+archive when their current operational guidance is fully represented by a
+living document. `scripts/check-docs.sh` intentionally requires active
+documents to remain reachable from this index.
 
 ## Deployment and operations
 

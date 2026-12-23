@@ -63,7 +63,7 @@ from governed_orchestrator import (
     PostgresTaskRepository,
     PostgresWorkflowReportStore,
 )
-from memory_service import PostgresMemoryStore
+from memory_service import MemoryClassification, PostgresMemoryStore
 from read_workflows import (
     CatalogMetadataSearch,
     CatalogReadPlanBuilder,
@@ -211,13 +211,11 @@ def create_application() -> AsgiGovernedReadApplication:
         shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
         outcome_recorder=metrics.record_workflow,
     )
-    context_provider = _CatalogContextProvider(
-        catalog,
-        PostgresMemoryStore(
-            control_database_dsn,
-            embedding_provider=embedding_provider,
-        ),
+    memory_store = PostgresMemoryStore(
+        control_database_dsn,
+        embedding_provider=embedding_provider,
     )
+    context_provider = _CatalogContextProvider(catalog, memory_store)
     schedules = ScheduleService(
         PostgresScheduleRepository(control_database_dsn),
         TemporalScheduleBackend(runtime, task_queue=temporal_settings.task_queue),
@@ -233,6 +231,14 @@ def create_application() -> AsgiGovernedReadApplication:
         canceller=backend_service.cancel,
         audit_reader=lambda principal, limit: ledger.events_for(
             principal, limit=limit
+        ),
+        memory_reader=lambda principal, limit: tuple(
+            record
+            for record in memory_store.retrieve(
+                principal, scope_id=principal.org_id, limit=limit
+            )
+            if record.classification
+            in {MemoryClassification.PUBLIC, MemoryClassification.INTERNAL}
         ),
     )
     return AsgiGovernedReadApplication(

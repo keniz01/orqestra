@@ -16,6 +16,14 @@ from approval_plane import (
 from control_api import ApprovalInboxControl, WsgiGovernedReadApplication
 from execution_kernel import Principal
 from governance import GovernanceEvent
+from memory_service import (
+    MemoryClassification,
+    MemoryProvenance,
+    MemoryRecord,
+    MemoryRetention,
+    MemoryScope,
+    RetentionClass,
+)
 from read_workflows import ReadWorkflowReport, WorkflowResultState
 
 EXPIRES_AT = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -62,6 +70,24 @@ class Control:
                 actor_user_id=principal.user_id,
                 decision="allow",
                 reason="test event",
+            ),
+        )[:limit]
+
+    def memory_records(self, principal, *, limit):
+        return (
+            MemoryRecord(
+                org_id=principal.org_id,
+                scope=MemoryScope.TENANT,
+                scope_id=principal.org_id,
+                content="Revenue is reported in USD.",
+                classification=MemoryClassification.INTERNAL,
+                retention=MemoryRetention(RetentionClass.STANDARD),
+                provenance=MemoryProvenance(
+                    source="test",
+                    source_id="memory-1",
+                    recorded_by="test",
+                    reason="test context",
+                ),
             ),
         )[:limit]
 
@@ -214,6 +240,19 @@ def test_http_adapter_lists_pending_approvals():
     assert payload["approvals"][0]["approval_id"] == "approval-1"
     assert payload["approvals"][0]["status"] == "pending"
     assert payload["approvals"][0]["version"] == 0
+
+
+def test_http_adapter_lists_tenant_memory_records():
+    app = WsgiGovernedReadApplication(
+        Control(),
+        Resolver(Principal("user-1", "org-1", frozenset({"viewer"}))),
+    )
+
+    response, payload = call(app, "GET", "/api/memory")
+
+    assert response[0] == "200 OK"
+    assert payload["memories"][0]["classification"] == "internal"
+    assert payload["memories"][0]["content"] == "Revenue is reported in USD."
 
 
 def test_http_adapter_records_an_approval_decision():

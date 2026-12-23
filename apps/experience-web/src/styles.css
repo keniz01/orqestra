@@ -134,7 +134,15 @@ textarea {
   margin: -0.25rem 0 0;
 }
 
+.schedule-form input {
+  border: 1px solid #b8c2d3;
+  border-radius: 0.65rem;
+  font: inherit;
+  padding: 0.75rem 0.85rem;
+}
+
 textarea:focus,
+input:focus,
 button:focus-visible {
   outline: 3px solid #aeb9ff;
   outline-offset: 2px;
@@ -378,6 +386,112 @@ dd {
 .approval-actions {
   display: flex;
   gap: 0.5rem;
+}
+
+.schedule-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.schedule-form code {
+  font-family: ui-monospace, monospace;
+}
+
+.schedule-list {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 0;
+}
+
+.schedule-item {
+  align-items: start;
+  background: #f4f7fb;
+  border-radius: 0.65rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  padding: 0.85rem;
+}
+
+.schedule-item small {
+  color: #526078;
+  display: block;
+}
+
+.schedule-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.memory-list {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 0;
+}
+
+.memory-item {
+  background: #f4f7fb;
+  border-radius: 0.65rem;
+  padding: 0.85rem;
+}
+
+.memory-item p {
+  margin: 0.5rem 0;
+}
+
+.memory-item small,
+.memory-meta {
+  color: #526078;
+  font-size: 0.85rem;
+}
+
+.memory-meta {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.memory-classification {
+  color: #3d50c6;
+  font-weight: 800;
+  text-transform: capitalize;
+}
+
+.governance-list {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.governance-list li {
+  background: #f4f7fb;
+  border-radius: 0.65rem;
+  padding: 0.85rem;
+}
+
+.governance-list small {
+  color: #526078;
+  display: block;
+}
+
+.governance-list p {
+  margin-bottom: 0;
+}
+
+.secondary {
+  background: #eef1f5;
+  color: #344054;
+}
+
+.report-export {
+  margin-bottom: 1rem;
 }
 
 .approval-actions .secondary {

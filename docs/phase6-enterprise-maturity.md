@@ -33,11 +33,13 @@ work required before a production launch decision.
 
 ## Partial
 
-- **Enterprise identity.** SCIM Groups are not implemented; group-to-role
-  mapping remains IdP-claim-owned.
+- **Enterprise identity.** SCIM Group provisioning and server-owned IdP
+  claim-to-role mapping are implemented. Group membership is directory data and
+  does not implicitly grant application roles; production IdP federation and
+  claim configuration remain operator-owned.
 - **Multi-source connectors.** PostgreSQL and HTTP JSON families are
-  registered; governed read execution in the control service remains
-  PostgreSQL-only.
+  registered and the governed control-service path has coverage for both;
+  broader connector families and production endpoint acceptance remain open.
 
 ## Missing
 

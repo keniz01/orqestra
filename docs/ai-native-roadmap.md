@@ -1,8 +1,9 @@
 # AI-Native Platform Roadmap
 
-**Status:** Phase 0 approved; Phases 1–6 implemented at the application boundary (Phase 6 operator items deferred)
-**Decision gate:** Phase 5 product implementation
-**Last reviewed:** 2026-11-27
+**Status:** Phase 0 approved; Phases 1–6 implemented at the application
+boundary, with production/operator items deferred
+**Decision gate:** Phase 5 product-depth and production-acceptance work
+**Last reviewed:** 2026-12-23
 
 The approved architecture decisions are recorded in
 [`architecture-decision-record.md`](architecture-decision-record.md).
@@ -96,18 +97,15 @@ access. The first release slice is proven by the Phase 4 integration test:
 goal → semantic discovery → typed plan → governed execution →
 evidence-backed report.
 
-## Phase 5 — Rebuild the product experience — **NEXT**
+## Phase 5 — Rebuild the product experience — **IMPLEMENTATION SLICE COMPLETE**
 
-Replace the SQL-first dashboard with:
+The repository now provides the goal-oriented read-workflow experience and
+governed execution path. Remaining product-depth work includes:
 
-- goal-oriented workspaces for the first governed read workflow;
 - live plan and execution timelines;
 - evidence and provenance panels;
-- approval inbox;
-- policy explanations;
-- saved workflows;
-- tenant-scoped organizational memory;
-- governed reports and exports.
+- governed reports and exports beyond JSON;
+- expert SQL as a capability-backed mode.
 
 Retain expert SQL as a capability-backed mode.
 

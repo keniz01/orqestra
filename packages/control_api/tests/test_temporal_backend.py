@@ -1,9 +1,24 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import pytest
-from execution_kernel import Principal
+from connector_execution import (
+    AsyncHttpApiConnector,
+    ConnectorBinding,
+    ConnectorBindingRegistry,
+    ConnectorIdentity,
+    ConnectorRegistry,
+    EgressPolicy,
+    ExecutionRequest,
+    ExecutionTimeout,
+    GovernedConnectorRunner,
+    SecretReference,
+)
+from execution_kernel import PolicyDecision, Principal
 from read_workflows import (
     CapabilityResultState,
     DeterministicReadWorkflowPlanner,
@@ -13,6 +28,7 @@ from read_workflows import (
     GovernedContext,
     NarrowingReadWorkflowReplanner,
     ReadPlanStep,
+    ReadWorkflowPlan,
     WorkflowResultState,
     serialize_governed_capability_result,
 )
@@ -23,7 +39,6 @@ from task_runtime.store import (
     TaskNotFound,
     TaskScopeError,
 )
-from uuid import uuid4
 from temporal_workflows import IdempotencyRecord, StepOutcome
 
 
@@ -55,6 +70,7 @@ class _FakeIdempotencyStore:
         )
         return deepcopy(response)
 
+from control_api import GoalRequest, GovernedReadControl
 from control_api.settings import TemporalSettings, temporal_settings_from_environment
 from control_api.temporal_runtime import (
     TemporalRuntime,
@@ -257,6 +273,7 @@ def make_service(
     runtime: FakeRuntime,
     step_results: FakeStepResults,
     executor: FakeExecutor,
+    planner=None,
     ledger: _FakeLedger,
     recorder: list[tuple[bool, tuple[str, ...]]] | None = None,
     critic=None,
@@ -270,7 +287,7 @@ def make_service(
     reports = _FakeReportStore()
     service = WorkflowBackendService(
         backend=backend,
-        planner=DeterministicReadWorkflowPlanner(),
+        planner=planner or DeterministicReadWorkflowPlanner(),
         runtime=runtime,  # type: ignore[arg-type]
         tasks=tasks,
         reports=reports,
@@ -290,6 +307,138 @@ def make_service(
         ),
     )
     return service, tasks, reports
+
+
+class _HttpPlanner:
+    def plan_for(self, principal, goal, context):
+        assert context.tenant_id == principal.org_id
+        return ReadWorkflowPlan(
+            goal=goal,
+            steps=(
+                ReadPlanStep(
+                    "read-orders",
+                    "data.plan_read_query",
+                    {"resource": "orders"},
+                ),
+            ),
+        )
+
+
+class _HttpTransport:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    def get(self, url, *, headers, timeout, max_bytes):
+        self.calls.append(
+            {
+                "url": url,
+                "headers": dict(headers),
+                "timeout": timeout,
+                "max_bytes": max_bytes,
+            }
+        )
+        return 200, b'[{"id": 7, "status": "ready"}]'
+
+
+class _ConnectorCapabilityExecutor:
+    def __init__(self, runner: GovernedConnectorRunner) -> None:
+        self._runner = runner
+
+    def execute(self, principal, task_id, step):
+        request = ExecutionRequest(
+            principal=principal,
+            database_id="analytics",
+            statement="/v1/orders",
+            task_id=task_id,
+        )
+        result = asyncio.run(
+            self._runner.run(request, timeout=ExecutionTimeout(1))
+        )
+        query_hash = hashlib.sha256(
+            request.statement.encode("utf-8")
+        ).hexdigest()
+        return GovernedCapabilityResult(
+            step_id=step.step_id,
+            capability=step.capability,
+            state=CapabilityResultState.SUCCEEDED,
+            value=result.rows,
+            evidence=(
+                Evidence(
+                    source="http-api",
+                    reference="https://api.example.test/v1/orders",
+                    capability=step.capability,
+                    query_hash=query_hash,
+                ),
+            ),
+            confidence=1.0,
+            query_hash=query_hash,
+        )
+
+
+class _AllowHttpPolicy:
+    def evaluate(self, request):
+        assert request.capability == "data.execute_read_query"
+        assert request.principal.org_id == "org-1"
+        assert request.database_id == "analytics"
+        return PolicyDecision(True, "Allowed by test policy.")
+
+
+def test_control_service_reaches_http_connector_through_governed_workflow_path():
+    transport = _HttpTransport()
+    connector_events = []
+    connector_runner = GovernedConnectorRunner(
+        policy=_AllowHttpPolicy(),
+        bindings=ConnectorBindingRegistry(
+            {
+                ("org-1", "analytics"): ConnectorBinding(
+                    ConnectorIdentity("org-1", "analytics", "http"),
+                    "https://api.example.test",
+                    SecretReference("connectors/org-1/analytics"),
+                    EgressPolicy(allowed_hosts=frozenset({"api.example.test"})),
+                )
+            }
+        ),
+        audit_sink=connector_events.append,
+        connectors=ConnectorRegistry(
+            [AsyncHttpApiConnector(transport=transport)]
+        ),
+    )
+    step_results = FakeStepResults()
+    runtime = FakeRuntime(step_results)
+    shadow_results = []
+    service, _tasks, _reports = make_service(
+        backend="shadow",
+        runtime=runtime,
+        step_results=step_results,
+        executor=_ConnectorCapabilityExecutor(connector_runner),
+        planner=_HttpPlanner(),
+        ledger=_FakeLedger(),
+        recorder=shadow_results,
+    )
+    principal_value = principal()
+    control = GovernedReadControl(
+        service,
+        type(
+            "ContextProvider",
+            (),
+            {"build": lambda _self, _principal, _goal: GovernedContext("org-1", ())},
+        )(),
+    )
+
+    response = control.submit(principal_value, GoalRequest("show orders"))
+
+    assert response.report.state is WorkflowResultState.COMPLETED
+    assert response.report.values == {
+        "read-orders": ({"id": 7, "status": "ready"},)
+    }
+    assert transport.calls[0]["url"] == "https://api.example.test/v1/orders"
+    assert [event.decision for event in connector_events] == ["allow", "allow"]
+    assert [event.event_type for event in connector_events] == [
+        "capability_decision",
+        "capability_executed",
+    ]
+    assert all(event.task_id == response.trace_id for event in connector_events)
+    assert shadow_results == [(True, ())]
 
 
 def test_temporal_mode_returns_temporal_assembled_report() -> None:

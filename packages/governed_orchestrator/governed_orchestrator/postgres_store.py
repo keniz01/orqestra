@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 from execution_kernel import (
     AgentIdentity,
     DirectoryConflict,
+    DirectoryGroup,
     DirectoryUser,
     Principal,
     set_tenant_context,
@@ -689,6 +690,127 @@ class PostgresControlPlaneStore:
             raise LookupError("Directory user was not persisted.")
         return _directory_user_from_row(row)
 
+    def get_directory_group(self, org_id: str, group_id: str) -> DirectoryGroup | None:
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            row = connection.execute(
+                """
+                SELECT g.org_id, g.group_id, g.display_name, g.active, g.version,
+                       g.created_at, g.updated_at,
+                       COALESCE(
+                           array_agg(m.user_id ORDER BY m.user_id)
+                               FILTER (WHERE m.user_id IS NOT NULL),
+                           ARRAY[]::text[]
+                       ) AS member_user_ids
+                FROM directory_groups g
+                LEFT JOIN directory_group_members m
+                    ON m.org_id = g.org_id AND m.group_id = g.group_id
+                WHERE g.org_id = %s AND g.group_id = %s
+                GROUP BY g.org_id, g.group_id
+                """,
+                (org_id, group_id),
+            ).fetchone()
+        return _directory_group_from_row(row) if row is not None else None
+
+    def list_directory_groups(
+        self,
+        org_id: str,
+        *,
+        display_name: str | None = None,
+        start_index: int = 1,
+        count: int = 100,
+    ) -> tuple[tuple[DirectoryGroup, ...], int]:
+        if start_index < 1:
+            raise ValueError("start_index must be positive")
+        if not 0 <= count <= 100:
+            raise ValueError("count must be between 0 and 100")
+        condition = "g.org_id = %s"
+        parameters: list[object] = [org_id]
+        if display_name is not None:
+            condition += " AND g.display_name = %s"
+            parameters.append(display_name)
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            total_row = connection.execute(
+                f"SELECT count(*) AS total FROM directory_groups g WHERE {condition}",
+                parameters,
+            ).fetchone()
+            rows = connection.execute(
+                f"""
+                SELECT g.org_id, g.group_id, g.display_name, g.active, g.version,
+                       g.created_at, g.updated_at,
+                       COALESCE(
+                           array_agg(m.user_id ORDER BY m.user_id)
+                               FILTER (WHERE m.user_id IS NOT NULL),
+                           ARRAY[]::text[]
+                       ) AS member_user_ids
+                FROM directory_groups g
+                LEFT JOIN directory_group_members m
+                    ON m.org_id = g.org_id AND m.group_id = g.group_id
+                WHERE {condition}
+                GROUP BY g.org_id, g.group_id
+                ORDER BY g.display_name, g.group_id
+                OFFSET %s LIMIT %s
+                """,
+                [*parameters, start_index - 1, count],
+            ).fetchall()
+        total = int(total_row["total"]) if total_row is not None else 0
+        return tuple(_directory_group_from_row(row) for row in rows), total
+
+    def upsert_directory_group(
+        self,
+        org_id: str,
+        *,
+        group_id: str,
+        display_name: str,
+        active: bool,
+        member_user_ids: tuple[str, ...] = (),
+    ) -> DirectoryGroup:
+        with self._connect() as connection:
+            set_tenant_context(connection, org_id)
+            try:
+                row = connection.execute(
+                    """
+                    INSERT INTO directory_groups (org_id, group_id, display_name, active)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (org_id, group_id) DO UPDATE SET
+                        display_name = excluded.display_name,
+                        active = excluded.active,
+                        version = directory_groups.version + 1,
+                        updated_at = now()
+                    RETURNING org_id, group_id, display_name, active, version,
+                              created_at, updated_at
+                    """,
+                    (org_id, group_id, display_name, active),
+                ).fetchone()
+                if row is None:
+                    raise LookupError("Directory group was not persisted.")
+                connection.execute(
+                    """
+                    DELETE FROM directory_group_members
+                    WHERE org_id = %s AND group_id = %s
+                    """,
+                    (org_id, group_id),
+                )
+                if member_user_ids:
+                    connection.executemany(
+                        """
+                        INSERT INTO directory_group_members (org_id, group_id, user_id)
+                        VALUES (%s, %s, %s)
+                        """,
+                        [(org_id, group_id, user_id) for user_id in member_user_ids],
+                    )
+                row["member_user_ids"] = list(member_user_ids)
+            except psycopg.errors.ForeignKeyViolation as exc:
+                raise DirectoryConflict(
+                    "Directory group contains an unknown user."
+                ) from exc
+            except psycopg.errors.UniqueViolation as exc:
+                raise DirectoryConflict(
+                    "Directory group display name is already in use."
+                ) from exc
+        return _directory_group_from_row(row)
+
     def _emit(self, event: GovernanceEvent) -> None:
         if self._event_sink is not None:
             self._event_sink(event)
@@ -874,4 +996,18 @@ def _directory_user_from_row(row: Mapping[str, Any]) -> DirectoryUser:
         version=int(row["version"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+    )
+
+
+def _directory_group_from_row(row: Mapping[str, Any]) -> DirectoryGroup:
+    members = row.get("member_user_ids") or ()
+    return DirectoryGroup(
+        org_id=row["org_id"],
+        group_id=row["group_id"],
+        display_name=row["display_name"],
+        active=bool(row["active"]),
+        version=int(row["version"]),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        member_user_ids=tuple(members),
     )

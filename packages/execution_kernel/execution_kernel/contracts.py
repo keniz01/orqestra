@@ -64,6 +64,40 @@ class DirectoryUser:
                 raise ValueError(f"{field_name} must include timezone information")
 
 
+@dataclass(frozen=True, slots=True)
+class DirectoryGroup:
+    """A tenant-owned group provisioned through the identity directory."""
+
+    org_id: str
+    group_id: str
+    display_name: str
+    active: bool
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    member_user_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name in ("org_id", "group_id", "display_name"):
+            object.__setattr__(
+                self,
+                field_name,
+                _required_text(getattr(self, field_name), field_name),
+            )
+        if not isinstance(self.active, bool):
+            raise ValueError("active must be a boolean")
+        if self.version < 1:
+            raise ValueError("version must be positive")
+        members = tuple(_required_text(member, "member_user_id") for member in self.member_user_ids)
+        if len(set(members)) != len(members):
+            raise ValueError("group members must be unique")
+        object.__setattr__(self, "member_user_ids", members)
+        for field_name in ("created_at", "updated_at"):
+            value = getattr(self, field_name)
+            if not isinstance(value, datetime) or value.tzinfo is None:
+                raise ValueError(f"{field_name} must include timezone information")
+
+
 class DirectoryConflict(ValueError):
     """Raised when directory provisioning conflicts with an existing identity."""
 

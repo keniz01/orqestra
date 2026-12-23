@@ -1,11 +1,40 @@
-# Product Requirements — Next Session
+# Product Requirements — Current Follow-up
 
-**Status:** Draft
-**As of:** 2026-12-18
-**Inputs:** verified staging end-to-end run, DOM/UX inspection, functionality
-stock-take
-**Traceability:** `docs/ai-native-roadmap.md` (Phase 5 "Rebuild the product
-experience" is the active decision gate)
+**Status:** Implementation backlog reconciled against source and tests
+**As of:** 2026-12-23
+**Inputs:** repository source, focused tests, full Python suite, frontend
+typecheck/build, and current Git history
+
+This document supersedes the 2026-12-18 stock-take. The implementation and
+tests are authoritative for repository status; staging and production claims
+are listed separately and are not inferred from documentation alone.
+
+## 0. Evidence snapshot
+
+The current checkout was verified with:
+
+- `python -m pytest -q`: **477 passed, 85 skipped**;
+- `apps/experience-web`: `npm run lint` and `npm run build`: **passed**;
+- `scripts/check-docs.sh`: **passed**.
+
+The following repository-owned slices are present in source and covered by
+tests:
+
+- goal-driven catalog planning and server-owned source/database resolution:
+  `packages/read_workflows/read_workflows/catalog_reads.py`,
+  `packages/control_api/control_api/server.py`;
+- seeded tenant catalog and memory fixtures:
+  `scripts/seed_fixture_tenant.py`,
+  `tests/integration/test_fixture_tenant.py`;
+- evidence critique and bounded narrowing replanning:
+  `packages/read_workflows/read_workflows/critic.py`,
+  `packages/read_workflows/read_workflows/replanner.py`,
+  `packages/control_api/tests/test_temporal_backend.py`;
+- the four experience-web UX fixes:
+  `apps/experience-web/src/App.tsx`,
+  `apps/experience-web/src/styles.css`;
+- SCIM user provisioning, approval inbox/JIT flow, PostgreSQL and HTTP JSON
+  connector adapters, MCP, audit export, schedules, and operational metrics.
 
 ## 0. Verified baseline (works today)
 
@@ -20,19 +49,19 @@ Staging (Docker on the MacBook, Keycloak harness, Temporal, MiniStack):
 | Tenant-scoped read against tenant DB via Secrets Manager | `kernel.capability_executed allow` |
 | Evidence-backed report + audit ledger + trace history | UI report, governance events |
 
-The governed read path is real and demonstrable end-to-end on staging. What
-remains is mostly real intelligence behind the probe (planner context, SQL
-materialization, critic/replan), external integrations, and production
+The governed read path and its repository-owned planning, context, critique,
+and replanning components are implemented. What remains is live-environment
+acceptance, product-depth UX, external integrations, and production
 operations.
 
-## 1. UX requirements
+## 1. UX requirements — **IMPLEMENTED**
 
 | ID | Requirement | Acceptance criteria | Prio |
 |---|---|---|---|
-| UX-1 | Evidence sections stack vertically so long citations/hashes render on one line | `.evidence-grid` single column; 64-char hash `li.scrollWidth == li.clientWidth` at 1600px and 500px viewports; no element overflows | P0 |
-| UX-2 | Every workflow state has a distinct status chip | `.status-blocked` (amber), `.status-failed` (red), `.status-pending`/`running` (neutral/blue) defined; blocked chip no longer transparent | P0 |
-| UX-3 | Result metric values never overflow their card | `.metrics dd { overflow-wrap: anywhere }`; long JSON value stays inside the card at 500px | P1 |
-| UX-4 | Review outcome renders no stray blank line | Reason line rendered only when non-empty | P2 |
+| UX-1 | Evidence sections stack vertically so long citations/hashes render on one line | Implemented in `styles.css`; frontend build passes | P0 |
+| UX-2 | Every workflow state has a distinct status chip | Implemented in `styles.css`; frontend build passes | P0 |
+| UX-3 | Result metric values never overflow their card | Implemented in `styles.css`; frontend build passes | P1 |
+| UX-4 | Review outcome renders no stray blank line | Implemented in `App.tsx`; frontend build passes | P2 |
 
 ## 2. Product functionality requirements
 
@@ -40,31 +69,31 @@ operations.
 
 | ID | Requirement | Notes / acceptance | Prio |
 |---|---|---|---|
-| F-1 | Replace the staging probe with goal-driven capability adapters | `_ServerOwnedQueryBuilder` currently runs `SELECT 1 AS governed_read FROM control_tasks LIMIT 1`; build typed read plans from catalog context instead | P0 |
-| F-2 | Seed tenant catalog + memory so context assembly is non-trivial | Semantic catalog is empty in practice; a seeded fixture tenant proves policy-filtered context end-to-end | P0 |
-| F-3 | Wire critic/replanner into production | `_review` returns a synthetic accepted critique today; bounded replanning is dead code | P0 |
-| F-4 | Exercise the embedding-worker path | Needs Ollama; prove write → embedding job → worker → vector retrieval. **Verified 2026-12-21**: `scripts/test-live-postgres.sh` passes 72/72 including `test_embedding_worker_live.py` against local Ollama (`qwen3-embedding:4b`) | P1 |
-| F-5 | Test a real model provider | `evals/read-workflows/test_live_provider.py` exists but is skipped in CI; needs a configured endpoint. **Chat provider verified 2026-12-21** against local Ollama (`Phi-3.5-mini-instruct`); the plan-provider case still needs `ORQESTRA_MODEL_ENDPOINT` | P1 |
+| F-1 | Replace the staging probe with goal-driven capability adapters | **Implemented:** catalog metadata is scored into a bounded typed read plan and executed through the governed connector path; covered by read-workflow/control tests | P0 |
+| F-2 | Seed tenant catalog + memory so context assembly is non-trivial | **Implemented:** fixture seeding is idempotent and tenant-isolated; integration coverage verifies policy-filtered catalog and memory context | P0 |
+| F-3 | Wire critic/replanner into production | **Implemented:** `WorkflowBackendService` uses `EvidenceCritic` and bounded `NarrowingReadWorkflowReplanner`; backend tests cover completion and bounded retry behavior | P0 |
+| F-4 | Exercise the embedding-worker path | Repository implementation and live-test coverage exist; rerun requires Docker/Ollama and is not asserted by the ordinary suite | P1 |
+| F-5 | Test a real model provider | Provider implementations and eval coverage exist; live acceptance remains endpoint/configuration-dependent | P1 |
 
 ### B. Governance and integration depth
 
 | ID | Requirement | Notes | Prio |
 |---|---|---|---|
-| F-6 | Per-connector OPA action policies | Policy currently covers only the kernel read capability | P1 |
-| F-7 | Additional connector families beyond PostgreSQL | Registered connector adapters | P1 |
-| F-8 | Approval inbox UX + JIT approval flow | Approval plane exists server-side; no UI | P1 |
-| F-9 | Agent identity / delegated capability tokens + MCP surface | Complete: tenant agent registry, signed delegation tokens, and an HTTP-hosted MCP endpoint (`POST /api/mcp`) executing through the kernel | P2 |
-| F-10 | Audit UI/export and operational dashboards | Complete: tenant audit export plus Prometheus `/metrics`, alert rules, and a Grafana dashboard in `deploy/monitoring/` | P2 |
-| F-11 | Capacity validation and backup/restore drills | Local staging 2026-12-21: `scripts/capacity_smoke.py` completed 8/8 concurrent governed reads (p50 2.05s, p95 2.07s); Temporal backup/restore drill matched row counts; control-DB drill runs in `test-staging-recovery.sh` | P2 |
+| F-6 | Per-connector OPA action policies | **Implemented in repository:** connector identity and action are included in OPA requests and policy tests | P1 |
+| F-7 | Additional connector families beyond PostgreSQL | **Repository slice implemented:** HTTP JSON connector is registered and the governed control-service workflow path has regression coverage alongside PostgreSQL | P1 |
+| F-8 | Approval inbox UX + JIT approval flow | **Implemented in repository:** approval API, web inbox, and park/resume flow are present and tested | P1 |
+| F-9 | Agent identity / delegated capability tokens + MCP surface | **Implemented in repository:** tenant agent registry, signed delegation tokens, and HTTP MCP endpoint are present and tested | P2 |
+| F-10 | Audit UI/export and operational dashboards | **Implemented in repository:** audit export, Prometheus metrics, alert rules, and dashboard are present | P2 |
+| F-11 | Capacity validation and backup/restore drills | Scripts and test coverage exist; live execution remains environment-dependent | P2 |
 
 ### C. Security-plan phases still open
 
 | ID | Requirement | Prio |
 |---|---|---|
-| F-12 | Phase 3: forced RLS on all remaining tenant-sensitive tables; dedicated read-only roles applied | Local staging 2026-12-21: live guard test enforces forced RLS + policy on every deployed table; tenant read-only role applied and smoke-tested; a restricted control-runtime role is blocked by `FOR UPDATE` on the append-only ledger | P1 |
-| F-13 | Phase 4: consolidate to one governed query pipeline | Complete: both production entries share `connector_execution.execute_read_only_statement`, with parity tests in `tests/integration/test_query_pipeline_parity.py` | P1 |
-| F-14 | Phases 7–8: production Presidio/OpenMetadata integration; production secret-manager client and adapter-specific network enforcement | P1 |
-| F-15 | Phase 9: final sweep of unused policy/masking/audit modules | P2 |
+| F-12 | Phase 3: forced RLS on all remaining tenant-sensitive tables; dedicated read-only roles applied | Repository guards, migrations, and role scripts exist; live PostgreSQL verification is environment-dependent | P1 |
+| F-13 | Phase 4: consolidate to one governed query pipeline | **Implemented in repository:** production entries share `connector_execution.execute_read_only_statement`; parity tests exist | P1 |
+| F-14 | Phases 7–8: production Presidio/OpenMetadata integration; production secret-manager client and adapter-specific network enforcement | Repository boundaries and local harnesses exist; production endpoints and enforcement remain operator-owned | P1 |
+| F-15 | Phase 9: final sweep of unused policy/masking/audit modules | **Implemented in repository:** dead-module guard and CI checks exist | P2 |
 
 ### D. Operator-only (blocked on infrastructure, not code)
 
@@ -80,22 +109,47 @@ operations.
 | F-23 | Authenticated ZAP scan | Local staging 2026-12-21: `run-zap-baseline.sh` supports session injection; scan verified the session (HTTP 200) and crawled authenticated API routes; 0 failures/warnings |
 | F-24 | Formal security sign-off | Packet ready for signature in `docs/security-signoff.md` |
 
+## 3. Operator-owned work boundary
+
+The following eight tasks require production infrastructure access, an
+operator-owned account, or an accountable approval. They are not repository
+implementation tasks and should not be marked complete from source or unit
+tests alone.
+
+| # | Operator task | Repository reference |
+|---:|---|---|
+| 1 | Provision and operate the production IdP and tenant federation | F-16; `docs/security-hardening-wave2-operations.md` |
+| 2 | Create and rotate real AWS Secrets Manager connector entries | F-17; `docs/security-hardening-wave2-operations.md` |
+| 3 | Enforce production host/network egress policy | F-19; `docs/network-egress-allowlist.md` |
+| 4 | Provision production Object Lock/WORM storage and legal-hold ownership | F-20; `docs/ARCHIVE_AND_LEGAL_HOLD.md` |
+| 5 | Configure the production Temporal namespace, TLS, backups, and cutover | F-21; `docs/temporal-migration-design.md` |
+| 6 | Deploy and operate production Presidio/OpenMetadata endpoints | F-22; `docs/phase7-data-governance.md` |
+| 7 | Run production-like capacity/recovery evidence where infrastructure access is required | F-11; `docs/security-hardening-wave2-operations.md` |
+| 8 | Complete formal security sign-off and approve launch | F-24; `docs/security-signoff.md` |
+
+Local staging evidence can reduce risk for these tasks, but does not transfer
+production ownership or constitute formal acceptance.
+
 ### E. Documentation
 
 | ID | Requirement | Prio |
 |---|---|---|
 | F-25 | Missing phase docs (roadmap 5–6, hardening-plan phase 6) | Done: `phase5-product-experience.md`, `phase6-enterprise-maturity.md`, `phase6-audit-evidence.md` | P2 |
 
-## 3. Out of scope
+## 4. Out of scope
 
 - Writes/transformations (roadmap Phase 7).
 - VPS / Kubernetes / remote deployment (ADR: staging-only Docker; see
   `docs/architecture-decision-record.md`).
 
-## 4. Suggested next-session sequence
+## 5. Current next actions
 
-1. UX-1 → UX-4 as one small web PR (verified in the browser).
-2. F-1 + F-2 together (probe becomes real; context becomes meaningful).
-3. F-3 (critic/replan) with eval cases as the regression gate.
-4. F-4/F-5 only when Ollama / a model endpoint is available.
-5. F-12 → F-15 as separate security slices; operator items stay parked.
+1. Reconcile or close stale GitHub issue #72 after confirming the OPA-only
+   implementation and its negative-path tests.
+2. Add/execute an end-to-end control-service test proving the HTTP JSON
+   connector is reachable through the same governed workflow path as
+   PostgreSQL.
+3. Run the live Docker/Ollama, recovery, capacity, and production-like
+   integration checks in an environment that provides those dependencies.
+4. Obtain formal security sign-off and complete operator-owned production
+   provisioning; do not mark those as repository implementation tasks.

@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Approvals from "./Approvals";
+import Memory from "./Memory";
+import Schedules from "./Schedules";
 import { apiBase, csrfToken } from "./api";
 
 type WorkflowReport = {
@@ -22,6 +24,15 @@ type WorkflowResponse = {
   report: WorkflowReport;
 };
 
+type AuditEvent = {
+  event_id: string;
+  event_type: string;
+  decision: string;
+  reason: string;
+  capability: string | null;
+  occurred_at: string;
+};
+
 const suggestedGoals = [
   "Compare monthly revenue for the last six months",
   "Which customer segments changed the most this quarter?",
@@ -34,6 +45,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [history, setHistory] = useState<WorkflowReport[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -57,6 +69,26 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    fetch(`${apiBase}/api/audit?limit=10`, { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) {
+          return null;
+        }
+        return (await response.json()) as { events?: AuditEvent[] };
+      })
+      .then((payload) => {
+        if (active && payload?.events) {
+          setAuditEvents(payload.events);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   async function downloadAudit() {
     setError("");
     try {
@@ -66,6 +98,7 @@ export default function App() {
       if (!response.ok) {
         throw new Error("Audit export failed.");
       }
+
       const payload = (await response.json()) as unknown;
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: "application/json",
@@ -79,6 +112,21 @@ export default function App() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Audit export failed.");
     }
+  }
+
+  function downloadReport() {
+    if (!report) {
+      return;
+    }
+    const blob = new Blob([JSON.stringify(report, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${report.trace_id}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
   }
 
   async function submitGoal(event: FormEvent<HTMLFormElement>) {
@@ -184,6 +232,8 @@ export default function App() {
       </section>
 
       <Approvals />
+      <Schedules />
+      <Memory />
 
       <section className="card" aria-labelledby="audit-heading">
         <div className="section-heading">
@@ -199,6 +249,31 @@ export default function App() {
           Download this tenant's recorded governance events as JSON.
         </p>
       </section>
+
+      {auditEvents.length > 0 && (
+        <section className="card governance" aria-labelledby="governance-heading">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Policy explanations</p>
+              <h2 id="governance-heading">Recent governance decisions</h2>
+            </div>
+            <span className="history-count">{auditEvents.length}</span>
+          </div>
+          <ul className="governance-list">
+            {auditEvents.map((event) => (
+              <li key={event.event_id}>
+                <div>
+                  <strong>{event.event_type.replaceAll("_", " ")}</strong>
+                  <small>
+                    {event.capability ?? "workflow"} · {event.decision}
+                  </small>
+                </div>
+                <p>{event.reason}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {history.length > 0 && (
         <section className="card history" aria-labelledby="history-heading">
@@ -239,6 +314,9 @@ export default function App() {
               {report.state}
             </span>
           </div>
+          <button type="button" className="secondary report-export" onClick={downloadReport}>
+            Export report
+          </button>
           <dl className="metrics">
             {Object.entries(report.values).map(([key, value]) => (
               <div key={key}>

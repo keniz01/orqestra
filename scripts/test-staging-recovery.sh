@@ -15,6 +15,14 @@ docker build --file Dockerfile.control --tag "orqestra-control:${tag}" .
 docker build --file Dockerfile.web --tag "orqestra-web:${tag}" .
 
 "${compose[@]}" up --detach --wait postgres
+# The live suite below asserts the deployed schema, so apply the same
+# migrations and deployment-owned roles as the live-postgres harness.
+for migration in migrations/*.sql; do
+  "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 \
+    -U orqestra_test -d orqestra_test <"$migration" >/dev/null
+done
+"${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 \
+  -U orqestra_test -d orqestra_test <scripts/provision-postgres-roles.sql >/dev/null
 "${compose[@]}" exec -T postgres psql -U orqestra_test -d orqestra_test \
   -v ON_ERROR_STOP=1 \
   -c "CREATE TABLE IF NOT EXISTS recovery_marker (id integer PRIMARY KEY, value text NOT NULL);" \
@@ -26,16 +34,25 @@ marker="$("${compose[@]}" exec -T postgres psql -U orqestra_test -d orqestra_tes
   -c "SELECT value FROM recovery_marker WHERE id = 1;")"
 test "$marker" = "before-restart"
 
-"${compose[@]}" exec -T postgres pg_dump -U orqestra_test -d orqestra_test >"$dump_file"
+"${compose[@]}" exec -T postgres pg_dump \
+  -U orqestra_test -d orqestra_test >"$dump_file"
+# Restore into a separate database: restoring over the source would re-run
+# ALTER DEFAULT PRIVILEGES and leave the live suite's schema invariants dirty.
+restore_db="orqestra_test_restore"
 "${compose[@]}" exec -T postgres psql -U orqestra_test -d orqestra_test \
   -v ON_ERROR_STOP=1 \
-  -c "DROP TABLE recovery_marker;"
-"${compose[@]}" exec -T postgres psql -U orqestra_test -d orqestra_test \
+  -c "DROP DATABASE IF EXISTS $restore_db;" \
+  -c "CREATE DATABASE $restore_db;"
+"${compose[@]}" exec -T postgres psql -U orqestra_test -d "$restore_db" \
   -v ON_ERROR_STOP=1 <"$dump_file" >/dev/null
 
-restored="$("${compose[@]}" exec -T postgres psql -U orqestra_test -d orqestra_test -At \
+restored="$("${compose[@]}" exec -T postgres psql -U orqestra_test -d "$restore_db" -At \
   -c "SELECT value FROM recovery_marker WHERE id = 1;")"
 test "$restored" = "before-restart"
+"${compose[@]}" exec -T postgres psql -U orqestra_test -d orqestra_test \
+  -v ON_ERROR_STOP=1 -c "DROP TABLE recovery_marker;" >/dev/null
+"${compose[@]}" exec -T postgres psql -U orqestra_test -d orqestra_test \
+  -v ON_ERROR_STOP=1 -c "DROP DATABASE $restore_db;" >/dev/null
 
 export ORQESTRA_TEST_POSTGRES_DSN="postgresql://orqestra_test:orqestra_test_password@127.0.0.1:55433/orqestra_test"
 python3 -m pytest -q \

@@ -399,6 +399,9 @@ durable state transitions, and audit events. Enable it with:
 - `ORQESTRA_EMBEDDING_MODEL=qwen3-embedding:4b`
 - `ORQESTRA_EMBEDDING_ENDPOINT=http://localhost:11434/v1/embeddings`
 - `ORQESTRA_EMBEDDING_ORG_IDS=<comma-separated server-owned organization IDs>`
+- `ORQESTRA_EMBEDDING_SHARD_INDEX=0` and
+  `ORQESTRA_EMBEDDING_SHARD_COUNT=<number-of-embedding-workers>` to divide the
+  configured tenant list across identical worker replicas
 - the Ollama model pulled locally: `ollama pull qwen3-embedding:4b`
 
 ```bash

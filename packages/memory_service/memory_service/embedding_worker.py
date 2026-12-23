@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Protocol
@@ -394,6 +394,36 @@ def _read_setting(name: str, *, default: str | None = None) -> str:
     raise ValueError(f"{name} is required")
 
 
+def _embedding_org_ids(raw: str) -> tuple[str, ...]:
+    org_ids = tuple(sorted({item.strip() for item in raw.split(",") if item.strip()}))
+    if not org_ids:
+        raise ValueError("ORQESTRA_EMBEDDING_ORG_IDS must contain an organization")
+    return org_ids
+
+
+def _embedding_shard(
+    org_ids: Iterable[str], *, shard_index: int, shard_count: int
+) -> tuple[str, ...]:
+    if shard_count < 1:
+        raise ValueError("ORQESTRA_EMBEDDING_SHARD_COUNT must be positive")
+    if shard_index < 0 or shard_index >= shard_count:
+        raise ValueError(
+            "ORQESTRA_EMBEDDING_SHARD_INDEX must be within the shard count"
+        )
+    return tuple(
+        org_id
+        for position, org_id in enumerate(org_ids)
+        if position % shard_count == shard_index
+    )
+
+
+def _round_robin(org_ids: tuple[str, ...], offset: int) -> tuple[str, ...]:
+    if not org_ids:
+        return ()
+    start = offset % len(org_ids)
+    return org_ids[start:] + org_ids[:start]
+
+
 def main() -> None:
     from .openai_embedding import OllamaEmbeddingProvider, OpenAIEmbeddingProvider
     from governed_orchestrator import PostgresControlPlaneStore
@@ -402,13 +432,18 @@ def main() -> None:
     parser.add_argument("--once", action="store_true", help="process one job per tenant")
     args = parser.parse_args()
     dsn = _read_setting("ORQESTRA_CONTROL_DATABASE_DSN")
-    org_ids = tuple(
-        item.strip()
-        for item in _read_setting("ORQESTRA_EMBEDDING_ORG_IDS").split(",")
-        if item.strip()
+    org_ids = _embedding_org_ids(
+        _read_setting("ORQESTRA_EMBEDDING_ORG_IDS")
+    )
+    shard_index = int(_read_setting("ORQESTRA_EMBEDDING_SHARD_INDEX", default="0"))
+    shard_count = int(_read_setting("ORQESTRA_EMBEDDING_SHARD_COUNT", default="1"))
+    org_ids = _embedding_shard(
+        org_ids,
+        shard_index=shard_index,
+        shard_count=shard_count,
     )
     if not org_ids:
-        raise ValueError("ORQESTRA_EMBEDDING_ORG_IDS must contain an organization")
+        raise ValueError("embedding shard does not contain an organization")
     provider_name = _read_setting("ORQESTRA_EMBEDDING_PROVIDER", default="none")
     if provider_name == "ollama":
         provider: EmbeddingProvider = OllamaEmbeddingProvider(
@@ -452,8 +487,13 @@ def main() -> None:
             _read_setting("ORQESTRA_EMBEDDING_MAX_INPUT_CHARS", default="12000")
         ),
     )
+    cycle = 0
     while True:
-        processed = sum(worker.drain(org_id, max_jobs=1) for org_id in org_ids)
+        processed = sum(
+            worker.drain(org_id, max_jobs=1)
+            for org_id in _round_robin(org_ids, cycle)
+        )
+        cycle += 1
         if args.once or processed == 0:
             return
         time.sleep(1)

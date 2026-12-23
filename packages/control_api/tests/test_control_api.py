@@ -4,6 +4,14 @@ from dataclasses import dataclass
 
 import pytest
 from execution_kernel import Principal
+from memory_service import (
+    MemoryClassification,
+    MemoryProvenance,
+    MemoryRecord,
+    MemoryRetention,
+    MemoryScope,
+    RetentionClass,
+)
 from read_workflows import GovernedContext, ReadWorkflowReport, WorkflowResultState
 
 from control_api import GovernedReadControl, GoalRequest
@@ -63,3 +71,51 @@ def test_goal_boundary_assembles_context_and_replays_tenant_scoped_report():
     assert control.reports_for(principal) == (report,)
     with pytest.raises(ValueError):
         control.submit(principal, GoalRequest("   "))
+
+
+def test_memory_boundary_hides_confidential_and_restricted_records():
+    principal = Principal("user-1", "org-1", frozenset({"viewer"}))
+    retention = MemoryRetention(RetentionClass.STANDARD)
+
+    def memory_reader(_principal, _limit):
+        return tuple(
+            MemoryRecord(
+                org_id="org-1",
+                scope=MemoryScope.TENANT,
+                scope_id="org-1",
+                content=classification.value,
+                classification=classification,
+                retention=retention,
+                provenance=MemoryProvenance(
+                    source="test",
+                    source_id=classification.value,
+                    recorded_by="test",
+                    reason="test",
+                ),
+            )
+            for classification in MemoryClassification
+        )
+
+    service = FakeService(
+        ReadWorkflowReport(
+            goal="memory",
+            state=WorkflowResultState.COMPLETED,
+            values={},
+            citations=("test",),
+            query_hashes=(),
+            confidence=1.0,
+            trace_id="task-1",
+        )
+    )
+    control = GovernedReadControl(
+        service,
+        ContextProvider(GovernedContext("org-1", ()), []),
+        memory_reader=memory_reader,
+    )
+
+    records = control.memory_records(principal)
+
+    assert {record.classification for record in records} == {
+        MemoryClassification.PUBLIC,
+        MemoryClassification.INTERNAL,
+    }

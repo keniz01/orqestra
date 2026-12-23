@@ -56,11 +56,22 @@ for _ in $(seq 1 "$wait_attempts"); do
   sleep 1
 done
 curl --fail --silent "$(discovery_url orqestra)" >/dev/null
-compose exec -T keycloak /opt/keycloak/bin/kcadm.sh config credentials \
-  --server http://127.0.0.1:8080 \
-  --realm master \
-  --user "${ORQESTRA_KEYCLOAK_ADMIN_USERNAME:-admin}" \
-  --password "$(cat "$admin_password_file")" >/dev/null
+# The host discovery check can succeed against the outgoing container while
+# the recreated one is still starting, so retry the admin login until ready.
+for attempt in $(seq 1 "$wait_attempts"); do
+  if compose exec -T keycloak /opt/keycloak/bin/kcadm.sh config credentials \
+    --server http://127.0.0.1:8080 \
+    --realm master \
+    --user "${ORQESTRA_KEYCLOAK_ADMIN_USERNAME:-admin}" \
+    --password "$(cat "$admin_password_file")" >/dev/null 2>&1; then
+    break
+  fi
+  if [[ "$attempt" -eq "$wait_attempts" ]]; then
+    echo "Keycloak admin endpoint did not become ready." >&2
+    exit 1
+  fi
+  sleep 1
+done
 
 kcadm() {
   compose exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@" 2>/dev/null

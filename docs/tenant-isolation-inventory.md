@@ -2,7 +2,7 @@
 
 **Status:** Living inventory
 **As of:** 2026-12-18
-**Migration:** `migrations/001_control_plane.sql`, `migrations/002_drop_legacy_workflow_engine.sql`
+**Migration:** `migrations/001_control_plane.sql` through `migrations/008_directory_groups.sql`
 
 This inventory records the repository-owned PostgreSQL tables that carry
 tenant-sensitive state. `app.org_id` is transaction-local and must come from a
@@ -25,6 +25,8 @@ bypass row-level security.
 | `agent_identities` | `org_id` | Forced RLS; `app.org_id` policy (migration 005) | Complete |
 | `directory_users` | `org_id` | Forced RLS; `app.org_id` policy (migration 006) | Complete |
 | `workflow_schedules` | `org_id` | Forced RLS; `app.org_id` policy (migration 007) | Complete |
+| `directory_groups` | `org_id` | Forced RLS; `app.org_id` policy (migration 008) | Complete |
+| `directory_group_members` | `org_id` | Forced RLS; `app.org_id` policy (migration 008) | Complete |
 
 The former workflow reliability tables (`workflow_leases`,
 `workflow_idempotency`, `workflow_cancellations`, `workflow_checkpoints`)

@@ -7,6 +7,7 @@ from .service import (
     GoalRequest,
     GoalResponse,
     ReadContextProvider,
+    RedisTenantExecutionQuota,
     TenantExecutionQuota,
     TenantExecutionQuotaExceeded,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "GoalRequest",
     "GoalResponse",
     "ReadContextProvider",
+    "RedisTenantExecutionQuota",
     "TenantExecutionQuota",
     "TenantExecutionQuotaExceeded",
     "PrincipalResolver",

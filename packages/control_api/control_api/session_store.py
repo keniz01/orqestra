@@ -6,7 +6,7 @@ import json
 import secrets
 import time
 from collections.abc import Callable, Mapping
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from execution_kernel import Principal
 
@@ -32,6 +32,13 @@ class SessionBackend(Protocol):
         """Return whether the backend is reachable."""
 
 
+class RedisCommandBackend(Protocol):
+    """Minimal Redis command surface used by distributed control primitives."""
+
+    def eval(self, script: str, numkeys: int, *keys_and_args: object) -> object:
+        """Evaluate an atomic server-side Redis script."""
+
+
 class _RedisClient(Protocol):
     """The redis-py surface used by RedisSessionBackend."""
 
@@ -48,6 +55,9 @@ class _RedisClient(Protocol):
         ...
 
     def ping(self) -> object:
+        ...
+
+    def eval(self, script: str, numkeys: int, *keys_and_args: object) -> object:
         ...
 
 
@@ -77,7 +87,7 @@ class RedisSessionBackend:
         }
         if password:
             options["password"] = password
-        return cls(redis.Redis.from_url(url, **options))
+        return cls(cast(_RedisClient, redis.Redis.from_url(url, **options)))
 
     def setex(self, key: str, ttl_seconds: int, value: str) -> object:
         return self._client.setex(key, ttl_seconds, value)
@@ -96,6 +106,9 @@ class RedisSessionBackend:
             return bool(self._client.ping())
         except Exception:
             return False
+
+    def eval(self, script: str, numkeys: int, *keys_and_args: object) -> object:
+        return self._client.eval(script, numkeys, *keys_and_args)
 
 
 class OpaqueSessionStore:
@@ -175,6 +188,12 @@ class OpaqueSessionStore:
 
     @property
     def backend(self) -> SessionBackend:
+        return self._backend
+
+    @property
+    def command_backend(self) -> RedisCommandBackend:
+        if not isinstance(self._backend, RedisSessionBackend):
+            raise RuntimeError("A Redis session backend is required.")
         return self._backend
 
     @property

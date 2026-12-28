@@ -1,0 +1,16 @@
+{
+	admin off
+}
+
+:80 {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+	reverse_proxy web:8080 {
+		lb_policy round_robin
+	}
+}

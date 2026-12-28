@@ -10,6 +10,9 @@ mock_llm=false
 use_temporal=false
 use_embedding_worker=false
 use_ministack=false
+embedding_worker_replicas=1
+control_replicas=1
+web_replicas=1
 while (($#)); do
   case "$1" in
     --pull)
@@ -23,6 +26,31 @@ while (($#)); do
       ;;
     --embedding-worker)
       use_embedding_worker=true
+      ;;
+    --embedding-worker-replicas)
+      if (($# < 2)); then
+        printf '%s requires a positive replica count.\n' "$1" >&2
+        exit 2
+      fi
+      embedding_worker_replicas="$2"
+      use_embedding_worker=true
+      shift
+      ;;
+    --control-replicas)
+      if (($# < 2)); then
+        printf '%s requires a positive replica count.\n' "$1" >&2
+        exit 2
+      fi
+      control_replicas="$2"
+      shift
+      ;;
+    --web-replicas)
+      if (($# < 2)); then
+        printf '%s requires a positive replica count.\n' "$1" >&2
+        exit 2
+      fi
+      web_replicas="$2"
+      shift
       ;;
     --ministack)
       use_ministack=true
@@ -38,7 +66,9 @@ while (($#)); do
     -h|--help)
       cat <<'USAGE'
 Usage: ./scripts/deploy-staging.sh [up|down|restart|status]
-       [--pull] [--mock-llm] [--temporal] [--embedding-worker] [--ministack] [--full]
+       [--pull] [--mock-llm] [--temporal] [--embedding-worker]
+       [--embedding-worker-replicas COUNT] [--ministack] [--full]
+       [--control-replicas COUNT] [--web-replicas COUNT]
 
 With no --pull flag, build the control and web images from this checkout.
 With --pull, use the immutable control and web images selected by
@@ -47,10 +77,15 @@ With --mock-llm, enable the optional deterministic local model provider.
 With --temporal, add the Temporal overlay and the Temporal worker (set
 ORQESTRA_WORKFLOW_BACKEND=temporal to make it authoritative).
 With --embedding-worker, run the durable embedding job worker.
+With --embedding-worker-replicas COUNT, launch COUNT workers with explicit
+shard indices (0 through COUNT-1); COUNT must not exceed the configured
+organization count.
 With --ministack, run the local AWS Secrets Manager emulator as a separate
 project and point ORQESTRA_AWS_ENDPOINT_URL at it.
 With --full, enable all three overlays so staging matches the production
 service shape (only URLs, secrets, credentials, and config are substituted).
+With --control-replicas COUNT and --web-replicas COUNT, scale the API and
+frontend through Docker Compose; only the Caddy reverse proxy is published.
 Set ORQESTRA_COMPOSE_OVERRIDE to layer an untracked local override file
 (for example host loopback mappings or published ports).
 USAGE
@@ -62,6 +97,17 @@ USAGE
       ;;
   esac
   shift
+done
+
+if [[ ! "$embedding_worker_replicas" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'Embedding worker replica count must be a positive integer.\n' >&2
+  exit 2
+fi
+for replica_count in "$control_replicas" "$web_replicas"; do
+  if [[ ! "$replica_count" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'Control and web replica counts must be positive integers.\n' >&2
+    exit 2
+  fi
 done
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -79,7 +125,7 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
-compose=(docker compose -f docker-compose.yml)
+compose=(docker compose -f docker-compose.yml -f docker-compose.staging.yml)
 if [[ "$use_temporal" == true ]]; then
   compose+=( -f docker-compose.wave2-temporal.yml --profile temporal-worker )
 fi
@@ -94,13 +140,43 @@ if [[ "$mode" == "pull" ]]; then
   : "${ORQESTRA_WEB_DIGEST:?Set ORQESTRA_WEB_DIGEST for --pull}"
   compose+=( -f docker-compose.prod.yml )
 fi
+: "${ORQESTRA_CADDY_IMAGE:?Set ORQESTRA_CADDY_IMAGE to a pinned image digest}"
 if [[ -n "${ORQESTRA_COMPOSE_OVERRIDE:-}" ]]; then
   compose+=( -f "$ORQESTRA_COMPOSE_OVERRIDE" )
 fi
 compose_core=( "${compose[@]}" )
+scale_args=(--scale "control=$control_replicas" --scale "web=$web_replicas")
 if [[ "$use_embedding_worker" == true ]]; then
   compose+=( --profile embedding-worker )
 fi
+
+embedding_worker_name() {
+  printf 'orqestra-embedding-worker-%s' "$1"
+}
+
+remove_embedding_worker_replicas() {
+  local container
+  while IFS= read -r container; do
+    [[ -z "$container" ]] || docker rm -f "$container" >/dev/null 2>&1 || true
+  done < <(docker ps -aq --filter 'name=orqestra-embedding-worker-')
+}
+
+remove_embedding_worker_service() {
+  "${compose_core[@]}" rm -sf embedding-worker >/dev/null 2>&1 || true
+  remove_embedding_worker_replicas
+}
+
+start_embedding_worker_replicas() {
+  local index
+  remove_embedding_worker_service
+  for index in $(seq 0 "$((embedding_worker_replicas - 1))"); do
+    "${compose[@]}" run -d --no-deps \
+      --name "$(embedding_worker_name "$index")" \
+      -e "ORQESTRA_EMBEDDING_SHARD_INDEX=$index" \
+      -e "ORQESTRA_EMBEDDING_SHARD_COUNT=$embedding_worker_replicas" \
+      embedding-worker
+  done
+}
 
 ministack_compose=(docker compose -p orqestra-secrets -f docker-compose.wave2-secrets.yml)
 
@@ -130,24 +206,44 @@ case "$action" in
     if [[ "$use_embedding_worker" == true ]]; then
       # The embedding worker is a one-shot drain process, so it is started
       # after the long-running services are healthy instead of under --wait.
-      "${compose_core[@]}" up -d --wait
-      "${compose[@]}" up -d --no-deps embedding-worker
+      "${compose_core[@]}" "${scale_args[@]}" up -d --wait
+      if ((embedding_worker_replicas == 1)); then
+        remove_embedding_worker_replicas
+        "${compose[@]}" up -d --no-deps embedding-worker
+      else
+        # Compose cannot assign a different shard index to each scaled
+        # replica. Run named one-off containers so every worker gets an
+        # explicit, non-overlapping shard assignment.
+        start_embedding_worker_replicas
+      fi
     else
-      "${compose[@]}" up -d --wait
+      "${compose[@]}" "${scale_args[@]}" up -d --wait
     fi
     ;;
   down)
     "${compose[@]}" down --remove-orphans
+    remove_embedding_worker_replicas
     if [[ "$use_ministack" == true ]]; then
       "${ministack_compose[@]}" down --remove-orphans
     fi
     exit 0
     ;;
   restart)
-    "${compose[@]}" restart
+    if [[ "$use_embedding_worker" == true && "$embedding_worker_replicas" -gt 1 ]]; then
+      for index in $(seq 0 "$((embedding_worker_replicas - 1))"); do
+        docker restart "$(embedding_worker_name "$index")" >/dev/null
+      done
+    else
+      "${compose[@]}" restart
+    fi
     ;;
   status)
     "${compose[@]}" ps
+    if [[ "$use_embedding_worker" == true && "$embedding_worker_replicas" -gt 1 ]]; then
+      for index in $(seq 0 "$((embedding_worker_replicas - 1))"); do
+        docker ps -a --filter "name=$(embedding_worker_name "$index")"
+      done
+    fi
     if [[ "$use_ministack" == true ]]; then
       "${ministack_compose[@]}" ps
     fi
@@ -156,7 +252,7 @@ case "$action" in
 esac
 
 "${compose[@]}" ps
-curl --fail --silent --show-error "http://127.0.0.1:${ORQESTRA_WEB_PORT:-8080}/healthz" >/dev/null
+curl --fail --silent --show-error "http://127.0.0.1:${ORQESTRA_STAGING_PORT:-8080}/healthz" >/dev/null
 "${compose[@]}" exec -T control python -c \
   'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/healthz", timeout=3)'
 for _ in $(seq 1 30); do
@@ -169,4 +265,4 @@ for _ in $(seq 1 30); do
 done
 "${compose[@]}" exec -T control python -c \
   'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=3)'
-printf 'staging deployment is healthy at http://127.0.0.1:%s\n' "${ORQESTRA_WEB_PORT:-8080}"
+printf 'staging deployment is healthy at http://127.0.0.1:%s\n' "${ORQESTRA_STAGING_PORT:-8080}"

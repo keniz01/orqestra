@@ -70,8 +70,13 @@ with a hash-chained audit ledger.
 - Local Object Lock storage proves application behavior and storage-level
   retention, not a certified compliant archive.
 - No penetration test or formal security assessment has been performed.
-- Per-tenant execution quota is not implemented; concurrency is a global
-  ASGI request semaphore plus the per-tenant schedule quota.
+- Per-tenant execution quota is implemented at the application boundary with
+  atomic Redis-backed tenant-keyed leases and fail-closed error handling. The
+  process-local quota remains available for single-process tests; shared Redis
+  availability and capacity remain deployment concerns. The lease TTL must
+  exceed the maximum execution duration because a long-running execution can
+  outlive its lease, and release failure can turn a successful execution into
+  a failed request.
 - Native Temporal frontend client-auth is not viable with the auto-setup
   image; mTLS is enforced at the nginx gRPC proxy. Certificate authority and
   production auth policy remain operator-owned.

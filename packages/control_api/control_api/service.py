@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import secrets
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -12,6 +14,8 @@ from governance import GovernanceEvent
 from governed_orchestrator import GovernedReadOutcome
 from memory_service import MemoryClassification, MemoryRecord
 from read_workflows import GovernedContext, ReadWorkflowReport
+
+from .session_store import RedisCommandBackend
 
 _T = TypeVar("_T")
 
@@ -52,6 +56,125 @@ class TenantExecutionQuota:
                     del self._slots[org_id]
                 else:
                     self._slots[org_id] = (semaphore, active - 1)
+
+
+_ACQUIRE_LEASE_SCRIPT = """
+local redis_time = redis.call('TIME')
+local now = tonumber(redis_time[1]) * 1000 + math.floor(tonumber(redis_time[2]) / 1000)
+local expiry = now + tonumber(ARGV[1])
+local capacity = tonumber(ARGV[2])
+local token = ARGV[3]
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+if redis.call('ZCARD', KEYS[1]) >= capacity then
+  redis.call('EXPIRE', KEYS[1], ARGV[4])
+  return 0
+end
+redis.call('ZADD', KEYS[1], 'NX', expiry, token)
+redis.call('EXPIRE', KEYS[1], ARGV[4])
+return 1
+"""
+
+_RELEASE_LEASE_SCRIPT = """
+local token = ARGV[1]
+local removed = redis.call('ZREM', KEYS[1], token)
+if redis.call('ZCARD', KEYS[1]) == 0 then
+  redis.call('DEL', KEYS[1])
+end
+return removed
+"""
+
+
+class RedisTenantExecutionQuota:
+    """A tenant-scoped lease semaphore shared by all control replicas."""
+
+    def __init__(
+        self,
+        backend: RedisCommandBackend,
+        max_concurrent: int,
+        *,
+        lease_ttl_seconds: int = 300,
+        key_prefix: str = "orqestra:execution-quota:",
+    ) -> None:
+        if max_concurrent < 1:
+            raise ValueError("max_concurrent must be positive")
+        if lease_ttl_seconds < 1:
+            raise ValueError("lease_ttl_seconds must be positive")
+        if not key_prefix:
+            raise ValueError("key_prefix must not be empty")
+        self._backend = backend
+        self._max_concurrent = max_concurrent
+        self._lease_ttl_seconds = lease_ttl_seconds
+        self._key_prefix = key_prefix
+
+    def run(self, org_id: str, operation: Callable[[], _T]) -> _T:
+        if not isinstance(org_id, str) or not org_id.strip():
+            raise ValueError("org_id must be a non-empty string")
+        token = self.acquire(org_id)
+        try:
+            return operation()
+        finally:
+            self.release(org_id, token)
+
+    def acquire(self, org_id: str) -> str:
+        if not isinstance(org_id, str) or not org_id.strip():
+            raise ValueError("org_id must be a non-empty string")
+        token = secrets.token_urlsafe(32)
+        key = self._key(org_id)
+        try:
+            result = self._backend.eval(
+                _ACQUIRE_LEASE_SCRIPT,
+                1,
+                key,
+                self._lease_ttl_seconds * 1_000,
+                self._max_concurrent,
+                token,
+                self._lease_ttl_seconds * 2,
+            )
+        except Exception as exc:
+            raise TenantExecutionQuotaExceeded(
+                "Tenant execution quota is unavailable."
+            ) from exc
+        if _redis_integer(result) == 1:
+            return token
+        if _redis_integer(result) == 0:
+            raise TenantExecutionQuotaExceeded("Tenant execution quota exceeded.")
+        raise TenantExecutionQuotaExceeded(
+            "Tenant execution quota returned an invalid response."
+        )
+
+    def release(self, org_id: str, token: str) -> None:
+        if not isinstance(org_id, str) or not org_id.strip():
+            raise ValueError("org_id must be a non-empty string")
+        if not isinstance(token, str) or not token:
+            raise ValueError("token must be a non-empty string")
+        try:
+            released = self._backend.eval(
+                _RELEASE_LEASE_SCRIPT,
+                1,
+                self._key(org_id),
+                token,
+            )
+        except Exception as exc:
+            raise RuntimeError("Tenant execution lease cleanup failed.") from exc
+        if _redis_integer(released) not in (0, 1):
+            raise RuntimeError("Tenant execution lease returned an invalid response.")
+
+    def _key(self, org_id: str) -> str:
+        tenant_hash = hashlib.sha256(org_id.encode("utf-8")).hexdigest()
+        return f"{self._key_prefix}{tenant_hash}"
+
+
+def _redis_integer(value: object) -> int | None:
+    if type(value) is int:
+        return value
+    if type(value) is bytes:
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    if type(value) is str and value in {"0", "1"}:
+        return int(value)
+    return None
 
 
 def _required_text(value: str, field_name: str) -> str:
@@ -158,13 +281,14 @@ class GovernedReadControl:
         memory_reader: Callable[[Principal, int], tuple[MemoryRecord, ...]]
         | None = None,
         max_concurrent_executions_per_tenant: int = 4,
+        execution_quota: TenantExecutionQuota | RedisTenantExecutionQuota | None = None,
     ) -> None:
         self._service = service
         self._context_provider = context_provider
         self._canceller = canceller
         self._audit_reader = audit_reader
         self._memory_reader = memory_reader
-        self._execution_quota = TenantExecutionQuota(
+        self._execution_quota = execution_quota or TenantExecutionQuota(
             max_concurrent_executions_per_tenant
         )
 

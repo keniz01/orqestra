@@ -209,13 +209,27 @@ and audit-chain check agent.
 
 The deployment script checks Docker Desktop and Compose v2, validates required
 secret files through Compose rendering, builds local application images, starts
-the default services (`postgres`, `redis`, `control`, `web`, `opa`), waits for
-health checks, and probes both application and web endpoints:
+the default services (`postgres`, `redis`, `control`, `web`, `opa`) plus the
+local Caddy reverse proxy, waits for health checks, and probes the proxy
+endpoint:
 
 ```bash
 cd ~/orqestra
+export ORQESTRA_CADDY_IMAGE=caddy:<version>@sha256:<digest>
 ./scripts/deploy-staging.sh up
 ```
+
+The staging override removes the web container's host binding; Caddy is the
+only published service. Docker Compose v2 scaling is explicit, so a
+replica-ready run uses:
+
+```bash
+./scripts/deploy-staging.sh up --control-replicas 2 --web-replicas 2
+```
+
+Do not add `deploy.replicas` to ordinary Compose files. The web proxy resolves
+scaled `web` containers through Docker DNS, and each web replica resolves
+scaled `control` containers through Docker's embedded resolver.
 
 To run the full production service shape - Temporal server, UI, and worker,
 the embedding job worker, and the local Secrets Manager emulator - use one
@@ -401,11 +415,36 @@ durable state transitions, and audit events. Enable it with:
 - `ORQESTRA_EMBEDDING_ORG_IDS=<comma-separated server-owned organization IDs>`
 - `ORQESTRA_EMBEDDING_SHARD_INDEX=0` and
   `ORQESTRA_EMBEDDING_SHARD_COUNT=<number-of-embedding-workers>` to divide the
-  configured tenant list across identical worker replicas
+  configured tenant list across identical worker replicas. Shard indices are
+  zero-based and each worker must receive a unique index; the count must not
+  exceed the configured organization count.
 - the Ollama model pulled locally: `ollama pull qwen3-embedding:4b`
 
 ```bash
-docker compose --profile embedding-worker up -d --wait
+./scripts/deploy-staging.sh up --embedding-worker
+```
+
+The default starts one worker with shard index `0` and shard count `1`.
+For repeatable multi-worker staging, launch named one-off containers with
+explicit, non-overlapping assignments:
+
+```bash
+./scripts/deploy-staging.sh up --embedding-worker-replicas 2
+./scripts/deploy-staging.sh status --embedding-worker-replicas 2
+./scripts/deploy-staging.sh down --embedding-worker-replicas 2
+```
+
+The replica count must be positive and no greater than the number of unique
+IDs in `ORQESTRA_EMBEDDING_ORG_IDS`. Each worker is assigned
+`ORQESTRA_EMBEDDING_SHARD_INDEX=0..COUNT-1`; workers only claim jobs for
+organizations in their assigned shard, so replicas do not duplicate work.
+For a deterministic acceptance run, set two or more known organization IDs,
+start the workers with the command above, create one embedding job per
+organization, and verify each job completes once while `status` shows the
+named workers. The live test can then be run with:
+
+```bash
+pytest -m live tests/integration/test_embedding_worker_live.py
 ```
 
 With `ORQESTRA_EMBEDDING_PROVIDER=none`, writes remain durable and enqueue

@@ -100,6 +100,23 @@ def test_dockerfile_base_images_are_digest_pinned():
     assert violations == [], f"unpinned Dockerfile base images: {violations}"
 
 
+def test_staging_scaling_uses_reverse_proxy_only():
+    base = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    staging = (ROOT / "docker-compose.staging.yml").read_text(encoding="utf-8")
+    nginx = (ROOT / "apps/experience-web/nginx.conf").read_text(encoding="utf-8")
+    caddy = (ROOT / "deploy/staging/Caddyfile").read_text(encoding="utf-8")
+
+    assert "deploy:" not in base
+    assert "deploy:" not in staging
+    assert "web:\n    ports: !reset []" in staging
+    assert '127.0.0.1:${ORQESTRA_STAGING_PORT:-8080}:80' in staging
+    assert "reverse_proxy web:8080" in caddy
+    assert "lb_policy round_robin" in caddy
+    assert "resolver 127.0.0.11" in nginx
+    assert "set $control_backend http://control:8000" in nginx
+    assert "proxy_pass $control_backend" in nginx
+
+
 def test_release_workflow_requires_immutable_provenance_and_sbom():
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"

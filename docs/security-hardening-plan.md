@@ -74,7 +74,7 @@ workstreams A–H complete in local staging). Merged milestones:
 
 Phases 3, 7, and 8 are not fully complete as roadmap phases. Their remaining
 deployment and integration work is listed below. Phase 4 is audited with
-one recorded gap (per-tenant execution quota);
+the tenant execution quota implemented at the application boundary;
 Phase 9 is complete (Wave 3 A/B/E/F plus the 2026-12-22 dead-module sweep
 and CI guard).
 
@@ -257,9 +257,13 @@ exists only in `execution_kernel/sql.py`, masking is applied once in the
 kernel after execution, and connector bounds cover timeouts, rows, and bytes.
 No duplicate SQL, authorization, tenant, or masking path remains.
 
-Recorded gap: tenant quota and concurrency (step 4) are currently a global
-ASGI request semaphore plus the per-tenant schedule quota, not a per-tenant
-execution quota.
+The production control service now uses an atomic Redis-backed, tenant-keyed
+execution lease quota with bounded expiry and fail-closed Redis error handling.
+The process-local quota remains available for single-process tests; shared
+Redis availability and capacity remain deployment concerns. The configured
+lease TTL must exceed the maximum execution duration because a long-running
+execution can outlive its lease, and a release failure can turn an otherwise
+successful execution into a failed request.
 
 ## Phase 5: remove the custom workflow engine — **COMPLETE (local staging)**
 

@@ -41,6 +41,8 @@ def test_embedding_shard_configuration_rejects_invalid_values():
         _embedding_shard(("org-1",), shard_index=0, shard_count=0)
     with pytest.raises(ValueError, match="within the shard count"):
         _embedding_shard(("org-1",), shard_index=2, shard_count=2)
+    with pytest.raises(ValueError, match="does not contain an organization"):
+        _embedding_shard(("org-1",), shard_index=1, shard_count=2)
 
 
 def test_embedding_sharding_distributes_one_thousand_tenants_evenly():

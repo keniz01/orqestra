@@ -136,7 +136,7 @@ production ownership or constitute formal acceptance.
 |---|---|---|
 | F-25 | Missing phase docs (roadmap 5–6, hardening-plan phase 6) | Done: `phase5-product-experience.md`, `phase6-enterprise-maturity.md`, `phase6-audit-evidence.md` | P2 |
 
-| F-26 | Per-tenant execution quota | **Implemented in repository:** goal submissions and approval resumes use a bounded, tenant-keyed process-local execution quota; deployment-wide coordination remains operator/infrastructure work | P1 |
+| F-26 | Per-tenant execution quota | **Implemented in repository:** production control-service execution uses a bounded Redis-backed tenant-keyed lease quota with atomic acquire/release and fail-closed error handling; the process-local quota remains the default for single-process tests. Operations must set the lease TTL above the maximum execution duration because long-running executions can outlive their lease, and release failure can surface a successful execution as failed | P1 |
 
 ## 4. Out of scope
 

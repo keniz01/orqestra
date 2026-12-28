@@ -1,0 +1,36 @@
+services:
+  web:
+    ports: !reset []
+
+  caddy:
+    image: ${ORQESTRA_CADDY_IMAGE:?Set ORQESTRA_CADDY_IMAGE to a pinned image digest}
+    ports:
+      - "127.0.0.1:${ORQESTRA_STAGING_PORT:-8080}:80"
+    volumes:
+      - ./deploy/staging/Caddyfile:/etc/caddy/Caddyfile:ro
+      - staging_caddy_data:/data
+      - staging_caddy_config:/config
+    networks:
+      - frontend
+    depends_on:
+      web:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  staging_caddy_data:
+  staging_caddy_config:

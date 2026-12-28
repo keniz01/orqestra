@@ -37,13 +37,17 @@ Before deployment, the operator owns:
 ./scripts/deploy-web01.sh openbao
 # Initialize and unseal OpenBao using the operator-owned recovery procedure.
 ./scripts/web01-openbao-sync.sh
-./scripts/deploy-web01.sh up
+./scripts/deploy-web01.sh up --control-replicas 2 --web-replicas 2
 ```
 
 `deploy-web01.sh` fails on non-Linux hosts, validates every overlay, waits for
 Compose health checks, and probes the HTTPS application endpoint. It does not
 initialize OpenBao or accept a digest-less image. The operator must complete
 OpenBao initialization and unseal/recovery evidence before the first deployment.
+The replica counts are passed to Docker Compose with `--scale`; do not use
+`deploy.replicas` with ordinary Compose. Caddy is the only host-published
+service, while Docker DNS distributes requests across the control and web
+replicas.
 The deployment script extracts Caddy's generated internal root CA from the
 volume, writes it to `WEB01_CADDY_CA_FILE`, and uses it for the local health
 probe. The certificate is public trust material, but the path should still be

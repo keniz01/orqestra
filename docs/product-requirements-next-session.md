@@ -50,9 +50,9 @@ Staging (Docker on the MacBook, Keycloak harness, Temporal, MiniStack):
 | Evidence-backed report + audit ledger + trace history | UI report, governance events |
 
 The governed read path and its repository-owned planning, context, critique,
-and replanning components are implemented. What remains is live-environment
-acceptance, product-depth UX, external integrations, and production
-operations.
+replanning, connector-policy, multi-connector, and per-tenant execution-quota
+components are implemented. What remains is live-environment acceptance,
+external integrations, and production operations.
 
 ## 1. UX requirements — **IMPLEMENTED**
 
@@ -136,6 +136,8 @@ production ownership or constitute formal acceptance.
 |---|---|---|
 | F-25 | Missing phase docs (roadmap 5–6, hardening-plan phase 6) | Done: `phase5-product-experience.md`, `phase6-enterprise-maturity.md`, `phase6-audit-evidence.md` | P2 |
 
+| F-26 | Per-tenant execution quota | **Implemented in repository:** goal submissions and approval resumes use a bounded, tenant-keyed process-local execution quota; deployment-wide coordination remains operator/infrastructure work | P1 |
+
 ## 4. Out of scope
 
 - Writes/transformations (roadmap Phase 7).
@@ -144,12 +146,7 @@ production ownership or constitute formal acceptance.
 
 ## 5. Current next actions
 
-1. Reconcile or close stale GitHub issue #72 after confirming the OPA-only
-   implementation and its negative-path tests.
-2. Add/execute an end-to-end control-service test proving the HTTP JSON
-   connector is reachable through the same governed workflow path as
-   PostgreSQL.
-3. Run the live Docker/Ollama, recovery, capacity, and production-like
+1. Run the live Docker/Ollama, recovery, capacity, and production-like
    integration checks in an environment that provides those dependencies.
-4. Obtain formal security sign-off and complete operator-owned production
+2. Obtain formal security sign-off and complete operator-owned production
    provisioning; do not mark those as repository implementation tasks.

@@ -372,9 +372,9 @@ Remaining blockers are deliberate: the repository defines the secret-manager
 resolution and egress-policy contracts, but does not yet provide a production
 secret-manager client or adapter-specific network enforcement. Physical
 destinations remain server-owned configuration rather than being invented here.
-OPA authorization currently covers the connector capability boundary;
-per-connector action policies and production secret-manager/network integration
-remain required before Phase 8 can be considered complete.
+OPA authorization covers the connector capability boundary, including
+per-connector action policies. Production secret-manager/network integration
+remains required before Phase 8 can be considered complete.
 
 ## Phase 9: delete deployment and dependency dead weight — **COMPLETE**
 

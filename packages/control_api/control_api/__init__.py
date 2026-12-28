@@ -7,6 +7,8 @@ from .service import (
     GoalRequest,
     GoalResponse,
     ReadContextProvider,
+    TenantExecutionQuota,
+    TenantExecutionQuotaExceeded,
 )
 from .http import PrincipalResolver, WsgiGovernedReadApplication
 from .observability import RequestMetrics
@@ -19,6 +21,8 @@ __all__ = [
     "GoalRequest",
     "GoalResponse",
     "ReadContextProvider",
+    "TenantExecutionQuota",
+    "TenantExecutionQuotaExceeded",
     "PrincipalResolver",
     "WsgiGovernedReadApplication",
     "RequestMetrics",

@@ -18,7 +18,13 @@ from connector_execution import (
     GovernedConnectorRunner,
     SecretReference,
 )
-from execution_kernel import PolicyDecision, Principal
+from execution_kernel import (
+    DecisionProvenance,
+    OpaPolicyEvaluator,
+    PolicyDecision,
+    PolicyDecisionResponse,
+    Principal,
+)
 from read_workflows import (
     CapabilityResultState,
     DeterministicReadWorkflowPlanner,
@@ -267,6 +273,38 @@ class FakeRuntime:
         self.cancelled.append((org_id, workflow_id))
 
 
+class _ExecutingRuntime:
+    """Test stand-in for the worker executing the injected governed capability."""
+
+    def __init__(self, executor, step_results: FakeStepResults) -> None:
+        self._executor = executor
+        self._step_results = step_results
+
+    def run_workflow(self, principal, workflow_id, steps):
+        outcomes = []
+        for step in steps:
+            result = self._executor.execute(principal, workflow_id, step)
+            self._step_results.put(principal.org_id, workflow_id, result)
+            outcomes.append(
+                StepOutcome(
+                    step_id=step.step_id,
+                    capability=step.capability,
+                    state=result.state.value,
+                    query_hash=result.query_hash,
+                )
+            )
+        from temporal_workflows import GovernedWorkflowOutcome
+
+        return GovernedWorkflowOutcome(
+            workflow_id=workflow_id,
+            steps=tuple(outcomes),
+            terminal_status="completed",
+        )
+
+    def cancel(self, org_id: str, workflow_id: str) -> None:
+        raise AssertionError("cancel not used in this test")
+
+
 def make_service(
     *,
     backend: str,
@@ -383,6 +421,30 @@ class _AllowHttpPolicy:
         return PolicyDecision(True, "Allowed by test policy.")
 
 
+class _OpaAllowHttpService:
+    def __init__(self) -> None:
+        self.requests = []
+
+    def decide(self, request):
+        self.requests.append(request)
+        assert request.tenant_id == "org-1"
+        assert request.database_id == "analytics"
+        assert request.connector_id == "http"
+        assert request.action == "read"
+        assert request.purpose == "connector_execution"
+        return PolicyDecisionResponse(
+            allowed=True,
+            reason="Allowed by OPA test policy.",
+            provenance=DecisionProvenance(
+                source="opa",
+                policy_version="test-policy-v1",
+                decision_id="decision-http-read",
+                evaluated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                tenant_id=request.tenant_id,
+            ),
+        )
+
+
 def test_control_service_reaches_http_connector_through_governed_workflow_path():
     transport = _HttpTransport()
     connector_events = []
@@ -439,6 +501,64 @@ def test_control_service_reaches_http_connector_through_governed_workflow_path()
     ]
     assert all(event.task_id == response.trace_id for event in connector_events)
     assert shadow_results == [(True, ())]
+
+
+def test_control_service_temporal_workflow_reaches_http_connector_through_opa():
+    transport = _HttpTransport()
+    connector_events = []
+    policy_service = _OpaAllowHttpService()
+    connector_runner = GovernedConnectorRunner(
+        policy=OpaPolicyEvaluator(policy_service),
+        bindings=ConnectorBindingRegistry(
+            {
+                ("org-1", "analytics"): ConnectorBinding(
+                    ConnectorIdentity("org-1", "analytics", "http"),
+                    "https://api.example.test",
+                    SecretReference("connectors/org-1/analytics"),
+                    EgressPolicy(allowed_hosts=frozenset({"api.example.test"})),
+                )
+            }
+        ),
+        audit_sink=connector_events.append,
+        connectors=ConnectorRegistry([AsyncHttpApiConnector(transport=transport)]),
+    )
+    step_results = FakeStepResults()
+    executor = _ConnectorCapabilityExecutor(connector_runner)
+    runtime = _ExecutingRuntime(executor, step_results)
+    service, _tasks, _reports = make_service(
+        backend="temporal",
+        runtime=runtime,  # type: ignore[arg-type]
+        step_results=step_results,
+        executor=executor,  # type: ignore[arg-type]
+        planner=_HttpPlanner(),
+        ledger=_FakeLedger(),
+    )
+    control = GovernedReadControl(
+        service,
+        type(
+            "ContextProvider",
+            (),
+            {"build": lambda _self, _principal, _goal: GovernedContext("org-1", ())},
+        )(),
+    )
+
+    response = control.submit(principal(), GoalRequest("show orders"))
+
+    assert response.report.state is WorkflowResultState.COMPLETED
+    assert response.report.values == {
+        "read-orders": ({"id": 7, "status": "ready"},)
+    }
+    assert transport.calls[0]["url"] == "https://api.example.test/v1/orders"
+    assert len(policy_service.requests) == 1
+    assert policy_service.requests[0].task_id == response.trace_id
+    assert [event.decision for event in connector_events] == ["allow", "allow"]
+    assert [event.event_type for event in connector_events] == [
+        "capability_decision",
+        "capability_executed",
+    ]
+    assert all(event.org_id == "org-1" for event in connector_events)
+    assert all(event.task_id == response.trace_id for event in connector_events)
+    assert step_results.get("org-1", f"{response.trace_id}:read-orders") is not None
 
 
 def test_temporal_mode_returns_temporal_assembled_report() -> None:

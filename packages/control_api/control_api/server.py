@@ -245,6 +245,12 @@ def create_application() -> AsgiGovernedReadApplication:
         backend_service,
         context_provider,
         canceller=backend_service.cancel,
+        max_concurrent_executions_per_tenant=bounded_int_setting(
+            "ORQESTRA_MAX_CONCURRENT_EXECUTIONS_PER_TENANT",
+            default="4",
+            minimum=1,
+            maximum=1_024,
+        ),
         audit_reader=lambda principal, limit: ledger.events_for(
             principal, limit=limit
         ),

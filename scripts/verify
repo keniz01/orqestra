@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root_dir"
+
+python3 scripts/ship-check --ci
+python3 -m pytest -q
+ruff check --select F packages tests
+python3 scripts/check-dead-modules.py
+mypy packages/*/
+./scripts/validate-compose.sh
+./scripts/validate-wave2-compose.sh
+./scripts/test-opa.sh
+./scripts/check-security-baseline.sh
+./scripts/check-docs.sh
+
+command -v npm >/dev/null 2>&1 || {
+  printf '%s\n' "npm is required for frontend verification."
+  exit 1
+}
+(cd apps/experience-web && npm ci && npm run lint && npm run build)

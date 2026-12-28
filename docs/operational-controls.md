@@ -9,6 +9,12 @@ workflow execution:
 - `ORQESTRA_MAX_CONCURRENT_REQUESTS` defaults to `32`.
 - `ORQESTRA_MAX_REQUEST_BYTES` defaults to `16384`.
 - `ORQESTRA_MAX_GOAL_CHARS` defaults to `2000`.
+- Server-owned numeric settings are fail-closed and bounded at startup:
+  request concurrency is `1..1024`, request bytes are `1..10000000`, goal
+  characters are `1..100000`, model/provider and redaction timeouts are
+  `0.1..300` seconds, OPA timeout is `0.1..60` seconds, replans are `0..10`,
+  approval TTL is `1..604800` seconds, and embedding input is
+  `1..1000000` characters.
 - `X-Request-ID` is accepted only when it contains bounded, log-safe characters;
   otherwise the service generates a new correlation ID.
 - `/readyz` checks tenant configuration, control-plane PostgreSQL, OPA, and

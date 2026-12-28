@@ -103,6 +103,28 @@ def test_event_payload_is_copied_and_timestamps_require_timezone():
         )
 
 
+def test_event_payload_is_json_serializable_and_bounded():
+    with pytest.raises(ValueError, match="JSON-serializable"):
+        GovernanceEvent(
+            org_id="org-1",
+            event_type="task.created",
+            actor_user_id="user-1",
+            decision="allow",
+            reason="Task created.",
+            payload={"invalid": object()},
+        )
+
+    with pytest.raises(ValueError, match="maximum size"):
+        GovernanceEvent(
+            org_id="org-1",
+            event_type="task.created",
+            actor_user_id="user-1",
+            decision="allow",
+            reason="Task created.",
+            payload={"large": "x" * 66_000},
+        )
+
+
 def test_postgres_governance_adapter_satisfies_repository_contract():
     ledger = _ledger()
 

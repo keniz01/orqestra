@@ -3,6 +3,8 @@ from __future__ import annotations
 import pytest
 
 from control_api.settings import (
+    bounded_float_setting,
+    bounded_int_setting,
     embedding_provider_from_environment,
     is_production_environment,
     read_setting,
@@ -52,6 +54,33 @@ def test_unset_setting_reads_empty_and_required_setting_raises(monkeypatch):
     assert required_setting("ORQESTRA_EXAMPLE", default="fallback") == "fallback"
     with pytest.raises(ValueError, match="ORQESTRA_EXAMPLE is required"):
         required_setting("ORQESTRA_EXAMPLE")
+
+
+def test_bounded_settings_reject_non_finite_and_out_of_range_values(monkeypatch):
+    monkeypatch.setenv("ORQESTRA_TIMEOUT", "nan")
+    with pytest.raises(ValueError, match="finite"):
+        bounded_float_setting("ORQESTRA_TIMEOUT", minimum=0.1, maximum=10)
+
+    monkeypatch.setenv("ORQESTRA_COUNT", "0")
+    with pytest.raises(ValueError, match="between"):
+        bounded_int_setting("ORQESTRA_COUNT", minimum=1, maximum=10)
+
+
+def test_bounded_settings_accept_defaults_and_valid_values(monkeypatch):
+    monkeypatch.setenv("ORQESTRA_TIMEOUT", "2.5")
+    monkeypatch.setenv("ORQESTRA_COUNT", "3")
+
+    assert bounded_float_setting("ORQESTRA_TIMEOUT", minimum=0.1, maximum=10) == 2.5
+    assert bounded_int_setting("ORQESTRA_COUNT", minimum=1, maximum=10) == 3
+    assert (
+        bounded_int_setting(
+            "ORQESTRA_DEFAULT_COUNT",
+            default="4",
+            minimum=1,
+            maximum=10,
+        )
+        == 4
+    )
 
 
 @pytest.mark.parametrize(

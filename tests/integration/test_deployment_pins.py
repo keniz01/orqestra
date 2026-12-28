@@ -14,6 +14,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 _LOCAL_BUILD_IMAGES = {"orqestra-postgres:local", "orqestra-postgres:test"}
+_REMOVED_WORKFLOW_TABLES = {
+    "workflow_leases",
+    "workflow_idempotency",
+    "workflow_cancellations",
+    "workflow_checkpoints",
+}
 
 
 def _dockerfile_runtime_dependencies() -> set[str]:
@@ -71,6 +77,39 @@ def test_every_compose_image_is_digest_pinned_or_locally_built():
     assert violations == [], f"unpinned images: {violations}"
 
 
+def test_workflow_actions_are_pinned_to_commit_shas():
+    violations: list[str] = []
+    for workflow in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for line_number, line in enumerate(
+            workflow.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            match = re.search(r"\buses:\s*[^@\s]+@([^\s#]+)", line)
+            if match is not None and not re.fullmatch(r"[0-9a-f]{40}", match.group(1)):
+                violations.append(f"{workflow.name}:{line_number}: {match.group(1)}")
+    assert violations == [], f"workflow actions are not immutable: {violations}"
+
+
+def test_dockerfile_base_images_are_digest_pinned():
+    violations: list[str] = []
+    for dockerfile in sorted(ROOT.glob("Dockerfile*")):
+        for line_number, line in enumerate(
+            dockerfile.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            if line.startswith("FROM ") and "@sha256:" not in line:
+                violations.append(f"{dockerfile.name}:{line_number}")
+    assert violations == [], f"unpinned Dockerfile base images: {violations}"
+
+
+def test_release_workflow_requires_immutable_provenance_and_sbom():
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "tags: |" in text
+    assert "${{ github.sha }}" in text
+    assert text.count("provenance: true") == 3
+    assert text.count("sbom: true") == 3
+
+
 def _main_compose_service_blocks() -> dict[str, str]:
     lines = (ROOT / "docker-compose.yml").read_text(encoding="utf-8").splitlines()
     blocks: dict[str, list[str]] = {}
@@ -102,3 +141,41 @@ def test_main_compose_services_are_hardened():
             if directive not in block:
                 violations.append(f"{name}: missing {directive}")
     assert violations == [], f"unhardened services: {violations}"
+
+
+def test_migration_tables_are_recorded_and_forced_rls_is_declared():
+    """Prevent new durable tenant tables from bypassing the isolation inventory."""
+    migration_text = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted((ROOT / "migrations").glob("*.sql"))
+    )
+    declared = set(
+        re.findall(
+            r"CREATE TABLE IF NOT EXISTS\s+([a-z_]+)\s*\(",
+            migration_text,
+            flags=re.IGNORECASE,
+        )
+    )
+    current = declared - _REMOVED_WORKFLOW_TABLES
+    inventory_text = (ROOT / "docs/tenant-isolation-inventory.md").read_text(
+        encoding="utf-8"
+    )
+    inventory = set(
+        re.findall(r"^\| `([a-z_]+)` \|", inventory_text, flags=re.MULTILINE)
+    )
+    assert current <= inventory, (
+        "migration tables missing from docs/tenant-isolation-inventory.md: "
+        f"{sorted(current - inventory)}"
+    )
+
+    forced_tables = set(
+        re.findall(
+            r"ALTER TABLE\s+([a-z_]+)\s+FORCE ROW LEVEL SECURITY",
+            migration_text,
+            flags=re.IGNORECASE,
+        )
+    )
+    assert current <= forced_tables, (
+        "migration tables missing FORCE ROW LEVEL SECURITY: "
+        f"{sorted(current - forced_tables)}"
+    )

@@ -10,6 +10,7 @@ rather than blanking a setting.
 from __future__ import annotations
 
 import json
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,6 +50,44 @@ def required_setting(name: str, *, default: str | None = None) -> str:
     if default is not None:
         return default
     raise ValueError(f"{name} is required.")
+
+
+def bounded_float_setting(
+    name: str,
+    *,
+    default: str | None = None,
+    minimum: float,
+    maximum: float,
+) -> float:
+    """Read a finite float constrained to a server-owned interval."""
+    value = required_setting(name, default=default)
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a number.") from exc
+    if not math.isfinite(parsed) or not minimum <= parsed <= maximum:
+        raise ValueError(
+            f"{name} must be finite and between {minimum} and {maximum}."
+        )
+    return parsed
+
+
+def bounded_int_setting(
+    name: str,
+    *,
+    default: str | None = None,
+    minimum: int,
+    maximum: int,
+) -> int:
+    """Read an integer constrained to a server-owned interval."""
+    value = required_setting(name, default=default)
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be an integer.") from exc
+    if not minimum <= parsed <= maximum:
+        raise ValueError(f"{name} must be between {minimum} and {maximum}.")
+    return parsed
 
 
 def is_production_environment() -> bool:
@@ -197,8 +236,11 @@ def governance_submission_client_from_environment(
                 "ORQESTRA_PRESIDIO_ANONYMIZER_ENDPOINT",
                 default="http://presidio-anonymizer:3000/anonymize",
             ),
-            timeout_seconds=float(
-                required_setting("ORQESTRA_PRESIDIO_TIMEOUT", default="5")
+            timeout_seconds=bounded_float_setting(
+                "ORQESTRA_PRESIDIO_TIMEOUT",
+                default="5",
+                minimum=0.1,
+                maximum=300,
             ),
         )
     )
@@ -207,8 +249,11 @@ def governance_submission_client_from_environment(
         redactor=redactor,
         audit_sink=audit_sink,
         api_token=read_setting("ORQESTRA_OPENMETADATA_API_TOKEN") or None,
-        timeout_seconds=float(
-            required_setting("ORQESTRA_GOVERNANCE_TIMEOUT", default="5")
+        timeout_seconds=bounded_float_setting(
+            "ORQESTRA_GOVERNANCE_TIMEOUT",
+            default="5",
+            minimum=0.1,
+            maximum=300,
         ),
     )
 
@@ -230,11 +275,17 @@ def embedding_provider_from_environment() -> EmbeddingProvider | None:
                 "ORQESTRA_EMBEDDING_MODEL",
                 default="qwen3-embedding:4b",
             ),
-            timeout_seconds=float(
-                required_setting("ORQESTRA_EMBEDDING_TIMEOUT", default="30")
+            timeout_seconds=bounded_float_setting(
+                "ORQESTRA_EMBEDDING_TIMEOUT",
+                default="30",
+                minimum=0.1,
+                maximum=300,
             ),
-            max_input_chars=int(
-                required_setting("ORQESTRA_EMBEDDING_MAX_INPUT_CHARS", default="12000")
+            max_input_chars=bounded_int_setting(
+                "ORQESTRA_EMBEDDING_MAX_INPUT_CHARS",
+                default="12000",
+                minimum=1,
+                maximum=1_000_000,
             ),
         )
     if provider != "openai":
@@ -245,10 +296,16 @@ def embedding_provider_from_environment() -> EmbeddingProvider | None:
             "ORQESTRA_EMBEDDING_ENDPOINT",
             default="https://api.openai.com/v1/embeddings",
         ),
-        timeout_seconds=float(
-            required_setting("ORQESTRA_EMBEDDING_TIMEOUT", default="10")
+        timeout_seconds=bounded_float_setting(
+            "ORQESTRA_EMBEDDING_TIMEOUT",
+            default="10",
+            minimum=0.1,
+            maximum=300,
         ),
-        max_input_chars=int(
-            required_setting("ORQESTRA_EMBEDDING_MAX_INPUT_CHARS", default="12000")
+        max_input_chars=bounded_int_setting(
+            "ORQESTRA_EMBEDDING_MAX_INPUT_CHARS",
+            default="12000",
+            minimum=1,
+            maximum=1_000_000,
         ),
     )

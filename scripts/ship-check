@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Fail-closed checks for the repository delivery workflow."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+FORBIDDEN_PATHS = (
+    re.compile(r"(^|/)\.env(?:\..*)?$"),
+    re.compile(r"(^|/)secrets?/"),
+    re.compile(r"\.(?:pem|key|p12|pfx)$", re.IGNORECASE),
+)
+GENERATED_UNTRACKED = {"uv.lock"}
+ACTION_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def git(root: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout
+
+
+def changed_paths(root: Path, *, staged: bool) -> list[str]:
+    args = ["diff", "--cached", "--name-only", "--diff-filter=ACMRTUXB"]
+    if not staged:
+        args = ["status", "--porcelain=v1"]
+        return [line[3:] for line in git(root, *args).splitlines() if len(line) >= 4]
+    return [line for line in git(root, *args).splitlines() if line]
+
+
+def status_entries(root: Path) -> list[tuple[str, str]]:
+    entries = []
+    for line in git(root, "status", "--porcelain=v1").splitlines():
+        if len(line) >= 4:
+            entries.append((line[:2], line[3:]))
+    return entries
+
+
+def reject_conflicts(entries: list[tuple[str, str]]) -> list[str]:
+    return [path for state, path in entries if "U" in state or state == "AA"]
+
+
+def reject_paths(paths: list[str], *, untracked_only: set[str] | None = None) -> list[str]:
+    failures = []
+    for path in paths:
+        if untracked_only is not None and path not in untracked_only:
+            continue
+        if path in GENERATED_UNTRACKED or (
+            path != ".env.example"
+            and any(pattern.search(path) for pattern in FORBIDDEN_PATHS)
+        ):
+            failures.append(path)
+    return failures
+
+
+def check_action_pins(root: Path) -> list[str]:
+    failures = []
+    for workflow in sorted((root / ".github" / "workflows").glob("*.yml")):
+        for line_number, line in enumerate(
+            workflow.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            match = re.search(r"^\s*-\s+uses:\s+([^@\s]+)@([^\s#]+)", line)
+            if match and not ACTION_SHA.fullmatch(match.group(2)):
+                failures.append(f"{workflow}:{line_number}: {match.group(0).strip()}")
+    return failures
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--staged", action="store_true", help="check only the staged diff")
+    parser.add_argument("--ci", action="store_true", help="run repository-wide CI delivery checks")
+    args = parser.parse_args()
+    root = args.repo.resolve()
+
+    failures: list[str] = []
+    entries = status_entries(root)
+    failures.extend(f"unresolved merge conflict: {path}" for path in reject_conflicts(entries))
+
+    if args.ci:
+        failures.extend(f"unapproved workflow action reference: {item}" for item in check_action_pins(root))
+        tracked = set(git(root, "ls-files").splitlines())
+        failures.extend(
+            f"forbidden tracked path: {path}"
+            for path in reject_paths(sorted(tracked))
+        )
+    elif args.staged:
+        staged_paths = changed_paths(root, staged=True)
+        if not staged_paths:
+            failures.append("no staged files")
+        failures.extend(f"forbidden staged path: {path}" for path in reject_paths(staged_paths))
+    else:
+        branch = git(root, "branch", "--show-current").strip()
+        if branch in {"", "main", "master"}:
+            failures.append(f"shipping must happen from a feature branch, not {branch or 'detached HEAD'}")
+        untracked = {path for state, path in entries if state == "??"}
+        failures.extend(
+            f"forbidden untracked path: {path}"
+            for path in reject_paths(sorted(untracked), untracked_only=untracked)
+        )
+
+    if failures:
+        print("Delivery checks failed:", file=sys.stderr)
+        print("\n".join(f"  - {failure}" for failure in failures), file=sys.stderr)
+        return 1
+
+    print("Delivery checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

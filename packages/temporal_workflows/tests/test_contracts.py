@@ -4,7 +4,9 @@ import pytest
 
 from temporal_workflows import (
     GovernedWorkflowOutcome,
+    GovernedWorkflowRequest,
     StepOutcome,
+    StepRequest,
     shadow_verify,
     temporal_workflow_id,
 )
@@ -106,8 +108,6 @@ def test_shadow_verify_reports_state_and_identity_divergence():
 def test_workflow_request_round_trips_through_the_data_converter():
     from temporalio.converter import DataConverter
 
-    from temporal_workflows import GovernedWorkflowRequest, StepRequest
-
     request = GovernedWorkflowRequest(
         org_id="org-1",
         user_id="user-1",
@@ -124,3 +124,23 @@ def test_workflow_request_round_trips_through_the_data_converter():
         converter.to_payloads([request]), [GovernedWorkflowRequest]
     )[0]
     assert decoded == request
+
+
+def test_workflow_request_rejects_duplicate_steps_and_oversized_arguments():
+    duplicate = StepRequest("s1", "capability", {})
+    with pytest.raises(ValueError, match="step_id values"):
+        GovernedWorkflowRequest(
+            org_id="org-1",
+            user_id="user-1",
+            roles=("viewer",),
+            workflow_id="wf-1",
+            steps=(duplicate, duplicate),
+        )
+
+    with pytest.raises(ValueError, match="maximum text length"):
+        StepRequest("s1", "capability", {"description": "x" * 16_385})
+
+
+def test_step_request_rejects_direct_sensitive_inputs():
+    with pytest.raises(ValueError, match="must not contain direct"):
+        StepRequest("s1", "capability", {"query": "select 1"})

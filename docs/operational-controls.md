@@ -9,7 +9,10 @@ workflow execution:
 - `ORQESTRA_MAX_CONCURRENT_REQUESTS` defaults to `32`.
 - `ORQESTRA_MAX_CONCURRENT_EXECUTIONS_PER_TENANT` defaults to `4`. Goal
   submissions and approval resumes acquire a non-blocking, tenant-keyed
-  execution slot; rejection returns `429` without starting work.
+  execution lease; rejection returns `429` without starting work.
+- `ORQESTRA_EXECUTION_QUOTA_LEASE_TTL_SECONDS` defaults to `300` and is bounded
+  to `1..3600` seconds. Production uses atomic Redis leases shared by control
+  replicas; the process-local quota remains available for isolated tests.
 - `ORQESTRA_MAX_REQUEST_BYTES` defaults to `16384`.
 - `ORQESTRA_MAX_GOAL_CHARS` defaults to `2000`.
 - Server-owned numeric settings are fail-closed and bounded at startup:
@@ -19,10 +22,10 @@ workflow execution:
   `0.1..300` seconds, OPA timeout is `0.1..60` seconds, replans are `0..10`,
   approval TTL is `1..604800` seconds, and embedding input is
   `1..1000000` characters.
-- Execution quota state is process-local. It protects each control API
-  process and preserves tenant isolation within that process, but does not
-  coordinate across replicas; a distributed quota coordinator is required
-  before treating this as a deployment-wide quota.
+- Redis leases are bounded rather than durable execution records: if an
+  execution outlives its lease TTL, another replica may acquire capacity.
+  Set the TTL above the maximum expected execution duration; use a durable
+  workflow lease or fencing token if stronger guarantees are required.
 - `X-Request-ID` is accepted only when it contains bounded, log-safe characters;
   otherwise the service generates a new correlation ID.
 - `/readyz` checks tenant configuration, control-plane PostgreSQL, OPA, and

@@ -36,7 +36,7 @@ export RUSTFS_ACCESS_KEY=validation
 export RUSTFS_SECRET_KEY=validation-only
 export ORQESTRA_APP_HOSTNAME=app.example.test
 export ORQESTRA_ID_HOSTNAME=id.example.test
-export ORQESTRA_CADDY_IMAGE=caddy:validation
+export ORQESTRA_CADDY_IMAGE=caddy:validation@sha256:0000000000000000000000000000000000000000000000000000000000000000
 export ORQESTRA_OPENBAO_IMAGE=openbao/openbao:validation
 export ORQESTRA_PROMETHEUS_IMAGE=prom/prometheus:validation
 export ORQESTRA_GRAFANA_IMAGE=grafana/grafana:validation
@@ -58,5 +58,9 @@ docker compose \
   -f docker-compose.wave2-worm.yml \
   -f docker-compose.web01.yml \
   --profile temporal-worker config --quiet
+
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.staging.yml config --quiet
 
 printf 'web01 Compose validation passed\n'

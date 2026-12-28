@@ -52,6 +52,48 @@ for image_var in ORQESTRA_CADDY_IMAGE ORQESTRA_OPENBAO_IMAGE \
     exit 1
   fi
 done
+control_replicas=1
+web_replicas=1
+action=up
+while (($#)); do
+  case "$1" in
+    --control-replicas)
+      if (($# < 2)); then
+        printf '%s requires a positive replica count.\n' "$1" >&2
+        exit 2
+      fi
+      control_replicas="$2"
+      shift
+      ;;
+    --web-replicas)
+      if (($# < 2)); then
+        printf '%s requires a positive replica count.\n' "$1" >&2
+        exit 2
+      fi
+      web_replicas="$2"
+      shift
+      ;;
+    up|openbao|down|restart|status)
+      action="$1"
+      ;;
+    -h|--help)
+      printf 'Usage: %s [up|openbao|down|restart|status] [--control-replicas N] [--web-replicas N]\n' "$0"
+      exit 0
+      ;;
+    *)
+      printf 'Usage: %s [up|openbao|down|restart|status] [--control-replicas N] [--web-replicas N]\n' "$0" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+for replica_count in "$control_replicas" "$web_replicas"; do
+  if [[ ! "$replica_count" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'Control and web replica counts must be positive integers.\n' >&2
+    exit 2
+  fi
+done
+
 compose=(
   docker compose
   --project-name "$project"
@@ -67,15 +109,7 @@ compose=(
   --profile temporal-worker
 )
 
-action="${1:-up}"
-case "$action" in
-  up|openbao|down|restart|status)
-    ;;
-  *)
-    printf 'Usage: %s [up|down|restart|status]\n' "$0" >&2
-    exit 2
-    ;;
-esac
+scale_args=(--scale "control=$control_replicas" --scale "web=$web_replicas")
 
 case "$action" in
   openbao)
@@ -86,7 +120,7 @@ case "$action" in
     ;;
   up)
     "${compose[@]}" config --quiet
-    "${compose[@]}" up -d --wait
+    "${compose[@]}" "${scale_args[@]}" up -d --wait
     ca_file="$(mktemp)"
     cleanup_ca() {
       rm -f "$ca_file"

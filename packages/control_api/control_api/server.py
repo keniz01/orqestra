@@ -9,6 +9,7 @@ from control_api import (
     ApprovalInboxControl,
     AsgiGovernedReadApplication,
     GovernedReadControl,
+    RedisTenantExecutionQuota,
 )
 from approval_plane import PostgresApprovalRepository
 from control_api.audit import (
@@ -241,15 +242,26 @@ def create_application() -> AsgiGovernedReadApplication:
         approval_required=approval_required,
         allowed_roles=_schedule_roles(),
     )
+    max_concurrent_executions_per_tenant = bounded_int_setting(
+        "ORQESTRA_MAX_CONCURRENT_EXECUTIONS_PER_TENANT",
+        default="4",
+        minimum=1,
+        maximum=1_024,
+    )
     control = GovernedReadControl(
         backend_service,
         context_provider,
         canceller=backend_service.cancel,
-        max_concurrent_executions_per_tenant=bounded_int_setting(
-            "ORQESTRA_MAX_CONCURRENT_EXECUTIONS_PER_TENANT",
-            default="4",
-            minimum=1,
-            maximum=1_024,
+        max_concurrent_executions_per_tenant=max_concurrent_executions_per_tenant,
+        execution_quota=RedisTenantExecutionQuota(
+            sessions.command_backend,
+            max_concurrent_executions_per_tenant,
+            lease_ttl_seconds=bounded_int_setting(
+                "ORQESTRA_EXECUTION_QUOTA_LEASE_TTL_SECONDS",
+                default="300",
+                minimum=1,
+                maximum=3_600,
+            ),
         ),
         audit_reader=lambda principal, limit: ledger.events_for(
             principal, limit=limit

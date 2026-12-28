@@ -410,11 +410,14 @@ def _embedding_shard(
         raise ValueError(
             "ORQESTRA_EMBEDDING_SHARD_INDEX must be within the shard count"
         )
-    return tuple(
+    selected = tuple(
         org_id
         for position, org_id in enumerate(org_ids)
         if position % shard_count == shard_index
     )
+    if not selected:
+        raise ValueError("embedding shard does not contain an organization")
+    return selected
 
 
 def _round_robin(org_ids: tuple[str, ...], offset: int) -> tuple[str, ...]:
@@ -442,8 +445,6 @@ def main() -> None:
         shard_index=shard_index,
         shard_count=shard_count,
     )
-    if not org_ids:
-        raise ValueError("embedding shard does not contain an organization")
     provider_name = _read_setting("ORQESTRA_EMBEDDING_PROVIDER", default="none")
     if provider_name == "ollama":
         provider: EmbeddingProvider = OllamaEmbeddingProvider(

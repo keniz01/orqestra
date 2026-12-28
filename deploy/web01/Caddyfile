@@ -12,7 +12,9 @@
 		Referrer-Policy "no-referrer"
 		-Server
 	}
-	reverse_proxy web:8080
+	reverse_proxy web:8080 {
+		lb_policy round_robin
+	}
 }
 
 {$ID_HOSTNAME} {

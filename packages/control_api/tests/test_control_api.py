@@ -7,6 +7,7 @@ import pytest
 from control_api import (
     GoalRequest,
     GovernedReadControl,
+    RedisTenantExecutionQuota,
     TenantExecutionQuota,
     TenantExecutionQuotaExceeded,
 )
@@ -20,6 +21,72 @@ from memory_service import (
     RetentionClass,
 )
 from read_workflows import GovernedContext, ReadWorkflowReport, WorkflowResultState
+
+
+class FakeRedisQuota:
+    def __init__(self) -> None:
+        self.entries: dict[str, dict[str, int]] = {}
+        self.now_ms = 1_000
+        self.fail = False
+        self.malformed = False
+
+    def eval(self, script, numkeys, *args):
+        if self.fail:
+            raise ConnectionError("redis unavailable")
+        key = str(args[0])
+        if "ZREMRANGEBYSCORE" in script:
+            ttl_ms, capacity, token, _ttl = args[1:]
+            entries = self.entries.setdefault(key, {})
+            for old_token, old_expiry in list(entries.items()):
+                if old_expiry <= self.now_ms:
+                    del entries[old_token]
+            if len(entries) >= int(capacity):
+                return "malformed" if self.malformed else 0
+            entries[str(token)] = self.now_ms + int(ttl_ms)
+            return "malformed" if self.malformed else 1
+        token = str(args[1])
+        removed = int(token in self.entries.get(key, {}))
+        self.entries.get(key, {}).pop(token, None)
+        if not self.entries.get(key):
+            self.entries.pop(key, None)
+        return removed
+
+
+def test_redis_quota_acquires_and_releases_a_tenant_lease():
+    backend = FakeRedisQuota()
+    quota = RedisTenantExecutionQuota(backend, 1, lease_ttl_seconds=10)
+
+    token = quota.acquire("org-1")
+    assert token
+    with pytest.raises(TenantExecutionQuotaExceeded):
+        quota.acquire("org-1")
+    quota.release("org-1", token)
+    assert quota.acquire("org-1")
+
+
+def test_redis_quota_isolates_tenants_and_cleans_expired_leases():
+    backend = FakeRedisQuota()
+    quota = RedisTenantExecutionQuota(backend, 1, lease_ttl_seconds=10)
+
+    first = quota.acquire("org-1")
+    assert quota.acquire("org-2")
+    backend.now_ms += 11_000
+    assert quota.acquire("org-1")
+    quota.release("org-1", first)
+
+
+def test_redis_quota_fails_closed_on_redis_failure_or_malformed_response():
+    backend = FakeRedisQuota()
+    quota = RedisTenantExecutionQuota(backend, 1)
+
+    backend.fail = True
+    with pytest.raises(TenantExecutionQuotaExceeded, match="unavailable"):
+        quota.acquire("org-1")
+
+    backend.fail = False
+    backend.malformed = True
+    with pytest.raises(TenantExecutionQuotaExceeded, match="invalid"):
+        quota.acquire("org-1")
 
 
 @dataclass

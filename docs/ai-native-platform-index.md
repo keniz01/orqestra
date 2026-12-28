@@ -19,10 +19,19 @@ phased roadmap.
 4. [Proposed repository structure](ai-native-repository-structure.md)
 5. [Phased implementation roadmap](ai-native-roadmap.md)
 6. [Approved architecture decision record](architecture-decision-record.md)
+7. [Commercial product vision](commercial-product-vision.md)
+8. [Commercial roadmap v2](commercial-roadmap-v2.md)
+9. [Product naming candidates](product-naming-candidates.md)
+10. [Immediate commercial cleanup](immediate-commercial-cleanup.md)
+11. [Documentation consolidation and naming plan](documentation-consolidation-plan.md)
 
 The approved identity, connector, model, approval, classification, retention,
 audit, and autonomy decisions are recorded in
 [`architecture-decision-record.md`](architecture-decision-record.md).
+Commercial positioning, product boundaries, target market, and validation
+gates are recorded in
+[`commercial-product-vision.md`](commercial-product-vision.md) and
+[`commercial-roadmap-v2.md`](commercial-roadmap-v2.md).
 
 ## Phase slice records
 
@@ -77,6 +86,7 @@ documents to remain reachable from this index.
 
 ## Deployment and operations
 
+- [Development and delivery workflow](development-workflow.md)
 - [Local staging deployment](deployment.md)
 - [Operational controls and alert thresholds](operational-controls.md)
 - [web01 production-like staging](web01-staging.md)

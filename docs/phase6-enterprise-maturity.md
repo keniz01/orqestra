@@ -40,9 +40,9 @@ work required before a production launch decision.
 - **Multi-source connectors.** PostgreSQL, MySQL, and HTTP JSON families are
   registered. MySQL has a live Docker-backed acceptance harness
   (`scripts/test-live-mysql.sh`) covering read-only execution, mutation
-  rejection, and schema-grant tenant isolation; broader connector families and
-  production endpoint acceptance remain open. MySQL has no row-level security,
-  so its tenant isolation is least-privilege schema grants, not session policy.
+  rejection, and schema-grant tenant isolation; production endpoint acceptance
+  remains open. MySQL has no row-level security, so its tenant isolation is
+  least-privilege schema grants, not session policy.
 
 ## Missing
 
@@ -80,7 +80,7 @@ of the operator items below remains open.
 
 Production launch criteria are satisfied for the defined autonomy levels once
 the deferred operator items above are accepted or completed. Application-boundary
-work is complete; see F-6 and F-7 in
+work is complete, including per-connector OPA action policies and the registered
+PostgreSQL, MySQL, and HTTP JSON connector families; see F-6 and F-7 in
 [`product-requirements-next-session.md`](product-requirements-next-session.md)
-for the remaining product-depth items (per-connector OPA action policies and
-additional connector families).
+for the implementation evidence.

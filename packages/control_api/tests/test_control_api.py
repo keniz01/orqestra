@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 
 import pytest
+from control_api import (
+    GoalRequest,
+    GovernedReadControl,
+    TenantExecutionQuota,
+    TenantExecutionQuotaExceeded,
+)
 from execution_kernel import Principal
 from memory_service import (
     MemoryClassification,
@@ -13,8 +20,6 @@ from memory_service import (
     RetentionClass,
 )
 from read_workflows import GovernedContext, ReadWorkflowReport, WorkflowResultState
-
-from control_api import GovernedReadControl, GoalRequest
 
 
 @dataclass
@@ -119,3 +124,71 @@ def test_memory_boundary_hides_confidential_and_restricted_records():
         MemoryClassification.PUBLIC,
         MemoryClassification.INTERNAL,
     }
+
+
+def test_tenant_execution_quota_allows_configured_concurrency():
+    quota = TenantExecutionQuota(2)
+    entered = threading.Barrier(2)
+    both_entered = threading.Event()
+    release = threading.Event()
+    results: list[str] = []
+
+    def operation() -> str:
+        entered.wait(timeout=1)
+        if entered.n_waiting == 0:
+            both_entered.set()
+        release.wait(timeout=1)
+        return "done"
+
+    threads = [
+        threading.Thread(
+            target=lambda: results.append(quota.run("org-1", operation))
+        )
+        for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    assert both_entered.wait(timeout=1)
+    release.set()
+    for thread in threads:
+        thread.join(timeout=1)
+
+    assert results == ["done", "done"]
+
+
+def test_tenant_execution_quota_isolated_between_tenants():
+    quota = TenantExecutionQuota(1)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocked_operation() -> None:
+        entered.set()
+        release.wait(timeout=1)
+
+    first = threading.Thread(target=quota.run, args=("org-1", blocked_operation))
+    first.start()
+    assert entered.wait(timeout=1)
+
+    assert quota.run("org-2", lambda: "other") == "other"
+    release.set()
+    first.join(timeout=1)
+
+
+def test_tenant_execution_quota_rejects_when_tenant_is_at_capacity():
+    quota = TenantExecutionQuota(1)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocked_operation() -> None:
+        entered.set()
+        release.wait(timeout=1)
+
+    first = threading.Thread(target=quota.run, args=("org-1", blocked_operation))
+    first.start()
+    assert entered.wait(timeout=1)
+
+    with pytest.raises(TenantExecutionQuotaExceeded, match="quota"):
+        quota.run("org-1", lambda: None)
+
+    release.set()
+    first.join(timeout=1)

@@ -6,6 +6,7 @@ settings. Client input, goals, and model output never choose a route.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Iterable, Mapping
 
@@ -18,7 +19,12 @@ from read_workflows import (
     TypedPlanGenerator,
 )
 
-from .settings import load_json_object, read_setting, required_setting
+from .settings import (
+    bounded_float_setting,
+    load_json_object,
+    read_setting,
+    required_setting,
+)
 
 PLANNING_ALLOWED_CAPABILITIES = frozenset(
     {"catalog.search_semantic_metadata", "data.plan_read_query"}
@@ -78,7 +84,12 @@ def _legacy_route(observer: Callable[[str], None] | None) -> ModelRoute:
         ),
         endpoint=read_setting("ORQESTRA_MODEL_ENDPOINT"),
         api_key_setting="ORQESTRA_MODEL_API_KEY",
-        timeout_seconds=required_setting("ORQESTRA_MODEL_TIMEOUT", default="10"),
+        timeout_seconds=bounded_float_setting(
+            "ORQESTRA_MODEL_TIMEOUT",
+            default="10",
+            minimum=0.1,
+            maximum=300,
+        ),
         observer=observer,
     )
 
@@ -118,7 +129,12 @@ def _route(
         api_key_setting=entry.get("api_key_setting", "ORQESTRA_MODEL_API_KEY"),
         timeout_seconds=entry.get(
             "timeout_seconds",
-            required_setting("ORQESTRA_MODEL_TIMEOUT", default="10"),
+            bounded_float_setting(
+                "ORQESTRA_MODEL_TIMEOUT",
+                default="10",
+                minimum=0.1,
+                maximum=300,
+            ),
         ),
         observer=observer,
     )
@@ -156,8 +172,10 @@ def _build_route(
         timeout = float(timeout_seconds)
     except (TypeError, ValueError) as exc:
         raise ValueError("Model route timeout_seconds must be a number.") from exc
-    if timeout <= 0:
-        raise ValueError("Model route timeout_seconds must be positive.")
+    if not math.isfinite(timeout) or not 0.1 <= timeout <= 300:
+        raise ValueError(
+            "Model route timeout_seconds must be finite and between 0.1 and 300."
+        )
     generator: TypedPlanGenerator
     if provider == "reference":
         if endpoint:

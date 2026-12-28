@@ -27,15 +27,67 @@ STEP_RETRY_POLICY = RetryPolicy(
 )
 TERMINAL_START_TO_CLOSE_TIMEOUT = timedelta(seconds=10)
 TERMINAL_RETRY_POLICY = RetryPolicy(maximum_attempts=3)
+MAX_WORKFLOW_STEPS = 32
+MAX_WORKFLOW_ROLES = 64
+MAX_ARGUMENT_DEPTH = 8
+MAX_ARGUMENT_ITEMS = 256
+MAX_ARGUMENT_TEXT_LENGTH = 16_384
+MAX_ID_LENGTH = 256
 
 
 def _clean_id(value: str, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field_name} must be a non-empty string")
     cleaned = value.strip()
+    if len(cleaned) > MAX_ID_LENGTH:
+        raise ValueError(f"{field_name} exceeds the maximum length")
     if ":" in cleaned or any(char.isspace() or ord(char) < 32 for char in cleaned):
         raise ValueError(f"{field_name} must not contain ':' or whitespace")
     return cleaned
+
+
+def _validate_arguments(
+    value: Any,
+    path: str = "arguments",
+    *,
+    depth: int = 0,
+    items: list[int] | None = None,
+) -> None:
+    if items is None:
+        items = [0]
+    if depth > MAX_ARGUMENT_DEPTH:
+        raise ValueError(f"{path} exceeds the maximum nesting depth")
+    if isinstance(value, Mapping):
+        forbidden = {
+            "credential",
+            "credentials",
+            "password",
+            "secret",
+            "token",
+            "access_token",
+            "api_key",
+            "connection_string",
+            "dsn",
+            "sql",
+            "query",
+        }
+        for key, nested in value.items():
+            items[0] += 1
+            if items[0] > MAX_ARGUMENT_ITEMS:
+                raise ValueError("arguments exceed the maximum item count")
+            if not isinstance(key, str):
+                raise ValueError(f"{path} keys must be strings")
+            if key.strip().lower().replace("-", "_") in forbidden:
+                raise ValueError(f"{path} must not contain direct {key} input")
+            _validate_arguments(nested, f"{path}.{key}", depth=depth + 1, items=items)
+    elif isinstance(value, (list, tuple, frozenset)):
+        for index, nested in enumerate(value):
+            items[0] += 1
+            if items[0] > MAX_ARGUMENT_ITEMS:
+                raise ValueError("arguments exceed the maximum item count")
+            _validate_arguments(nested, f"{path}[{index}]", depth=depth + 1, items=items)
+    elif isinstance(value, str) and len(value) > MAX_ARGUMENT_TEXT_LENGTH:
+        raise ValueError(f"{path} exceeds the maximum text length")
 
 
 def temporal_workflow_id(org_id: str, workflow_id: str) -> str:
@@ -60,7 +112,30 @@ class StepRequest:
         object.__setattr__(
             self, "capability", _clean_id(self.capability, "capability")
         )
-        object.__setattr__(self, "arguments", dict(self.arguments))
+        if not isinstance(self.arguments, Mapping):
+            raise ValueError("arguments must be a mapping")
+        arguments = dict(self.arguments)
+        _validate_arguments(arguments)
+        object.__setattr__(self, "arguments", arguments)
+
+
+def _normalize_steps(steps: tuple[Any, ...]) -> tuple[StepRequest, ...]:
+    normalized: list[StepRequest] = []
+    for step in steps:
+        if isinstance(step, StepRequest):
+            normalized.append(step)
+            continue
+        try:
+            normalized.append(
+                StepRequest(
+                    step_id=step.step_id,
+                    capability=step.capability,
+                    arguments=step.arguments,
+                )
+            )
+        except AttributeError as exc:
+            raise ValueError("steps must contain typed step values") from exc
+    return tuple(normalized)
 
 
 @dataclass(frozen=True)
@@ -83,10 +158,16 @@ class GovernedWorkflowRequest:
         object.__setattr__(self, "user_id", _clean_id(self.user_id, "user_id"))
         object.__setattr__(self, "workflow_id", _clean_id(self.workflow_id, "workflow_id"))
         roles = tuple(sorted({_clean_id(role, "role") for role in self.roles}))
+        if len(roles) > MAX_WORKFLOW_ROLES:
+            raise ValueError("roles exceed the maximum count")
         object.__setattr__(self, "roles", roles)
-        steps = tuple(self.steps)
+        steps = _normalize_steps(tuple(self.steps))
         if not steps:
             raise ValueError("steps must not be empty")
+        if len(steps) > MAX_WORKFLOW_STEPS:
+            raise ValueError("steps exceed the workflow budget")
+        if len({step.step_id for step in steps}) != len(steps):
+            raise ValueError("step_id values must be unique")
         object.__setattr__(self, "steps", steps)
 
 
@@ -107,10 +188,16 @@ class ScheduledReadRequest:
             self, "schedule_id", _clean_id(self.schedule_id, "schedule_id")
         )
         roles = tuple(sorted({_clean_id(role, "role") for role in self.roles}))
+        if len(roles) > MAX_WORKFLOW_ROLES:
+            raise ValueError("roles exceed the maximum count")
         object.__setattr__(self, "roles", roles)
-        steps = tuple(self.steps)
+        steps = _normalize_steps(tuple(self.steps))
         if not steps:
             raise ValueError("steps must not be empty")
+        if len(steps) > MAX_WORKFLOW_STEPS:
+            raise ValueError("steps exceed the workflow budget")
+        if len({step.step_id for step in steps}) != len(steps):
+            raise ValueError("step_id values must be unique")
         object.__setattr__(self, "steps", steps)
 
 
@@ -149,6 +236,19 @@ class StepExecutionRequest:
     workflow_id: str
     step: StepRequest
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "org_id", _clean_id(self.org_id, "org_id"))
+        object.__setattr__(self, "user_id", _clean_id(self.user_id, "user_id"))
+        object.__setattr__(
+            self, "workflow_id", _clean_id(self.workflow_id, "workflow_id")
+        )
+        roles = tuple(sorted({_clean_id(role, "role") for role in self.roles}))
+        if len(roles) > MAX_WORKFLOW_ROLES:
+            raise ValueError("roles exceed the maximum count")
+        object.__setattr__(self, "roles", roles)
+        if not isinstance(self.step, StepRequest):
+            raise ValueError("step must be a StepRequest")
+
 
 @dataclass(frozen=True)
 class StepOutcome:
@@ -173,6 +273,22 @@ class TerminalStateRequest:
     workflow_id: str
     status: str
     steps_completed: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "org_id", _clean_id(self.org_id, "org_id"))
+        object.__setattr__(
+            self, "actor_user_id", _clean_id(self.actor_user_id, "actor_user_id")
+        )
+        object.__setattr__(
+            self, "workflow_id", _clean_id(self.workflow_id, "workflow_id")
+        )
+        object.__setattr__(self, "status", _clean_id(self.status, "status"))
+        if not isinstance(self.steps_completed, int) or isinstance(
+            self.steps_completed, bool
+        ):
+            raise ValueError("steps_completed must be an integer")
+        if not 0 <= self.steps_completed <= MAX_WORKFLOW_STEPS:
+            raise ValueError("steps_completed is outside the workflow budget")
 
 
 class IdempotencyConflict(RuntimeError):

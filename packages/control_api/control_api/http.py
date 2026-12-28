@@ -15,7 +15,11 @@ from execution_kernel import Principal
 
 from .approvals import ApprovalInboxControl
 from .expert_sql import ExpertQueryControl, ExpertQueryRequest
-from .service import GovernedReadControl, GoalRequest
+from .service import (
+    GovernedReadControl,
+    GoalRequest,
+    TenantExecutionQuotaExceeded,
+)
 from approval_plane import (
     ApprovalConflict,
     ApprovalNotFound,
@@ -343,6 +347,14 @@ class WsgiGovernedReadApplication:
                     start_response,
                     "403 Forbidden",
                     {"error": "Request not authorized."},
+                    current_request_id,
+                    started,
+                )
+            except TenantExecutionQuotaExceeded:
+                return self._response(
+                    start_response,
+                    "429 Too Many Requests",
+                    {"error": "Tenant execution quota exceeded."},
                     current_request_id,
                     started,
                 )
@@ -696,6 +708,14 @@ class WsgiGovernedReadApplication:
                 start_response,
                 "403 Forbidden",
                 {"error": "Request not authorized."},
+                str(environ["ORQESTRA_REQUEST_ID"]),
+                started,
+            )
+        except TenantExecutionQuotaExceeded:
+            return self._response(
+                start_response,
+                "429 Too Many Requests",
+                {"error": "Tenant execution quota exceeded."},
                 str(environ["ORQESTRA_REQUEST_ID"]),
                 started,
             )

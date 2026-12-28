@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Create a reviewable pull request from an explicit file list."""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+TRAILER = "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+
+
+def run(root: Path, *args: str, capture: bool = False) -> str:
+    result = subprocess.run(
+        list(args),
+        cwd=root,
+        check=True,
+        text=True,
+        capture_output=capture,
+    )
+    return result.stdout if capture else ""
+
+
+def main() -> int:
+    root = Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser(
+        description="Verify, commit, push, and open a PR for explicitly selected files."
+    )
+    parser.add_argument("--branch", required=True, help="new feature branch name")
+    parser.add_argument("--message", required=True, help="commit subject")
+    parser.add_argument("--title", required=True, help="pull request title")
+    parser.add_argument("--body", required=True, help="pull request body")
+    parser.add_argument("--auto-merge", action="store_true")
+    parser.add_argument("paths", nargs="+", help="files to include; never stages the whole tree")
+    args = parser.parse_args()
+
+    pre_staged = run(root, "git", "diff", "--cached", "--name-only", capture=True).splitlines()
+    if pre_staged:
+        raise SystemExit(
+            "refusing to ship with pre-staged files: " + ", ".join(pre_staged)
+        )
+
+    if run(root, "git", "branch", "--show-current", capture=True).strip() in {"", "main", "master"}:
+        run(root, "git", "switch", "-c", args.branch)
+    else:
+        current = run(root, "git", "branch", "--show-current", capture=True).strip()
+        if current != args.branch:
+            raise SystemExit(f"refusing to ship from existing branch {current!r}; use --branch {current}")
+
+    run(root, "python3", str(root / "scripts" / "ship-check"), "--repo", str(root))
+    run(root, "git", "add", "--", *args.paths)
+    run(root, "python3", str(root / "scripts" / "ship-check"), "--repo", str(root), "--staged")
+    run(root, "git", "diff", "--cached", "--check")
+    run(
+        root,
+        "git",
+        "commit",
+        "-m",
+        args.message,
+        "-m",
+        TRAILER,
+    )
+    run(root, "git", "push", "--set-upstream", "origin", args.branch)
+    body_file = root / ".git" / "ship-this-body.tmp"
+    body_file.write_text(args.body + "\n", encoding="utf-8")
+    try:
+        run(
+            root,
+            "gh",
+            "pr",
+            "create",
+            "--base",
+            "main",
+            "--head",
+            args.branch,
+            "--title",
+            args.title,
+            "--body-file",
+            str(body_file),
+        )
+        if args.auto_merge:
+            run(root, "gh", "pr", "merge", args.branch, "--auto", "--merge")
+    finally:
+        body_file.unlink(missing_ok=True)
+    print(f"Shipped branch {args.branch} and opened its pull request.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except subprocess.CalledProcessError as error:
+        print(f"Shipping stopped after command failure: {error.cmd}", file=sys.stderr)
+        raise

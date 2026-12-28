@@ -2,15 +2,56 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from execution_kernel import Principal
 from governance import GovernanceEvent
 from governed_orchestrator import GovernedReadOutcome
 from memory_service import MemoryClassification, MemoryRecord
 from read_workflows import GovernedContext, ReadWorkflowReport
+
+_T = TypeVar("_T")
+
+
+class TenantExecutionQuotaExceeded(RuntimeError):
+    """Raised when a tenant has no execution capacity available."""
+
+
+class TenantExecutionQuota:
+    """Bound in-process execution concurrency independently for each tenant."""
+
+    def __init__(self, max_concurrent: int) -> None:
+        if max_concurrent < 1:
+            raise ValueError("max_concurrent must be positive")
+        self._max_concurrent = max_concurrent
+        self._lock = threading.Lock()
+        self._slots: dict[str, tuple[threading.BoundedSemaphore, int]] = {}
+
+    def run(self, org_id: str, operation: Callable[[], _T]) -> _T:
+        if not isinstance(org_id, str) or not org_id.strip():
+            raise ValueError("org_id must be a non-empty string")
+        with self._lock:
+            semaphore, active = self._slots.get(
+                org_id, (threading.BoundedSemaphore(self._max_concurrent), 0)
+            )
+            if not semaphore.acquire(blocking=False):
+                raise TenantExecutionQuotaExceeded(
+                    "Tenant execution quota exceeded."
+                )
+            self._slots[org_id] = (semaphore, active + 1)
+        try:
+            return operation()
+        finally:
+            with self._lock:
+                semaphore.release()
+                _, active = self._slots[org_id]
+                if active == 1:
+                    del self._slots[org_id]
+                else:
+                    self._slots[org_id] = (semaphore, active - 1)
 
 
 def _required_text(value: str, field_name: str) -> str:
@@ -116,17 +157,24 @@ class GovernedReadControl:
         | None = None,
         memory_reader: Callable[[Principal, int], tuple[MemoryRecord, ...]]
         | None = None,
+        max_concurrent_executions_per_tenant: int = 4,
     ) -> None:
         self._service = service
         self._context_provider = context_provider
         self._canceller = canceller
         self._audit_reader = audit_reader
         self._memory_reader = memory_reader
+        self._execution_quota = TenantExecutionQuota(
+            max_concurrent_executions_per_tenant
+        )
 
     def submit(self, principal: Principal, request: GoalRequest) -> GoalResponse:
-        context = self._context_provider.build(principal, request.goal)
-        outcome = self._service.run_goal(principal, request.goal, context)
-        return self._response(outcome)
+        def _submit() -> GoalResponse:
+            context = self._context_provider.build(principal, request.goal)
+            outcome = self._service.run_goal(principal, request.goal, context)
+            return self._response(outcome)
+
+        return self._execution_quota.run(principal.org_id, _submit)
 
     def cancel(self, principal: Principal, trace_id: str) -> None:
         """Request cancellation of a workflow owned by this tenant."""
@@ -136,10 +184,13 @@ class GovernedReadControl:
 
     def resume(self, principal: Principal, trace_id: str) -> GoalResponse:
         """Resume a workflow parked on an approval decision."""
-        outcome = self._service.resume(
-            principal, _required_text(trace_id, "trace_id")
+        normalized_trace_id = _required_text(trace_id, "trace_id")
+        return self._execution_quota.run(
+            principal.org_id,
+            lambda: self._response(
+                self._service.resume(principal, normalized_trace_id)
+            ),
         )
-        return self._response(outcome)
 
     def report_for(
         self, principal: Principal, trace_id: str

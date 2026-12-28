@@ -8,6 +8,10 @@ boundary, with production/operator items deferred
 The approved architecture decisions are recorded in
 [`architecture-decision-record.md`](architecture-decision-record.md).
 
+This document remains the architecture implementation roadmap. Commercial
+product sequencing, market focus, and customer-validation gates are governed
+by [`commercial-roadmap-v2.md`](commercial-roadmap-v2.md).
+
 ## Phase 0 — Architecture agreement and invariants — **COMPLETE**
 
 Define and approve:

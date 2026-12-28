@@ -34,6 +34,8 @@ from control_api.session_store import OpaqueSessionStore
 from control_api.query_executor import PostgresQueryExecutor
 from control_api.observability import RequestMetrics
 from control_api.settings import (
+    bounded_float_setting,
+    bounded_int_setting,
     embedding_provider_from_environment,
     is_production_environment,
     load_json_object,
@@ -90,7 +92,12 @@ def build_capability_executor(
     opa = OpaPolicyService.from_environment()
     policy = OpaPolicyEvaluator(
         opa,
-        timeout_seconds=float(_required_setting("ORQESTRA_OPA_TIMEOUT", default="1.0")),
+        timeout_seconds=bounded_float_setting(
+            "ORQESTRA_OPA_TIMEOUT",
+            default="1.0",
+            minimum=0.1,
+            maximum=60,
+        ),
         decision_recorder=metrics.record_policy if metrics is not None else None,
     )
     kernel = ExecutionKernel(
@@ -203,11 +210,19 @@ def create_application() -> AsgiGovernedReadApplication:
         executor=capability_executor,
         critic=EvidenceCritic(),
         replanner=NarrowingReadWorkflowReplanner(),
-        max_replans=int(_required_setting("ORQESTRA_MAX_REPLANS", default="1")),
+        max_replans=bounded_int_setting(
+            "ORQESTRA_MAX_REPLANS",
+            default="1",
+            minimum=0,
+            maximum=10,
+        ),
         approvals=approval_coordinator,
         approval_required=approval_required,
-        approval_ttl_seconds=int(
-            _required_setting("ORQESTRA_APPROVAL_TTL_SECONDS", default="3600")
+        approval_ttl_seconds=bounded_int_setting(
+            "ORQESTRA_APPROVAL_TTL_SECONDS",
+            default="3600",
+            minimum=1,
+            maximum=604_800,
         ),
         shadow_recorder=lambda matched, _diffs: metrics.record_shadow(matched),
         outcome_recorder=metrics.record_workflow,
@@ -230,6 +245,12 @@ def create_application() -> AsgiGovernedReadApplication:
         backend_service,
         context_provider,
         canceller=backend_service.cancel,
+        max_concurrent_executions_per_tenant=bounded_int_setting(
+            "ORQESTRA_MAX_CONCURRENT_EXECUTIONS_PER_TENANT",
+            default="4",
+            minimum=1,
+            maximum=1_024,
+        ),
         audit_reader=lambda principal, limit: ledger.events_for(
             principal, limit=limit
         ),
@@ -260,14 +281,23 @@ def create_application() -> AsgiGovernedReadApplication:
         mcp=mcp,
         schedules=schedules,
         expert_query=ExpertQueryControl(kernel),
-        max_concurrent_requests=int(
-            _required_setting("ORQESTRA_MAX_CONCURRENT_REQUESTS", default="32")
+        max_concurrent_requests=bounded_int_setting(
+            "ORQESTRA_MAX_CONCURRENT_REQUESTS",
+            default="32",
+            minimum=1,
+            maximum=1_024,
         ),
-        max_body_bytes=int(
-            _required_setting("ORQESTRA_MAX_REQUEST_BYTES", default="16384")
+        max_body_bytes=bounded_int_setting(
+            "ORQESTRA_MAX_REQUEST_BYTES",
+            default="16384",
+            minimum=1,
+            maximum=10_000_000,
         ),
-        max_goal_chars=int(
-            _required_setting("ORQESTRA_MAX_GOAL_CHARS", default="2000")
+        max_goal_chars=bounded_int_setting(
+            "ORQESTRA_MAX_GOAL_CHARS",
+            default="2000",
+            minimum=1,
+            maximum=100_000,
         ),
         metrics_enabled=_boolean_setting("ORQESTRA_METRICS_ENABLED"),
     )

@@ -206,7 +206,7 @@ case "$action" in
     if [[ "$use_embedding_worker" == true ]]; then
       # The embedding worker is a one-shot drain process, so it is started
       # after the long-running services are healthy instead of under --wait.
-      "${compose_core[@]}" "${scale_args[@]}" up -d --wait
+      "${compose_core[@]}" up -d --wait "${scale_args[@]}"
       if ((embedding_worker_replicas == 1)); then
         remove_embedding_worker_replicas
         "${compose[@]}" up -d --no-deps embedding-worker
@@ -217,7 +217,7 @@ case "$action" in
         start_embedding_worker_replicas
       fi
     else
-      "${compose[@]}" "${scale_args[@]}" up -d --wait
+      "${compose[@]}" up -d --wait "${scale_args[@]}"
     fi
     ;;
   down)

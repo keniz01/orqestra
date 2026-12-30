@@ -124,6 +124,29 @@ class TableMetadata:
 
 
 @dataclass(frozen=True, slots=True)
+class RelationshipMetadata:
+    """A catalog-declared foreign-key-like relationship between table columns."""
+
+    tenant_id: str
+    source_id: str
+    relationship_id: str
+    from_table_id: str
+    from_column: str
+    to_table_id: str
+    to_column: str
+    relationship_type: str = "related"
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "tenant_id", "source_id", "relationship_id", "from_table_id",
+            "from_column", "to_table_id", "to_column", "relationship_type",
+        ):
+            object.__setattr__(self, field_name, _required_text(getattr(self, field_name), field_name))
+        object.__setattr__(self, "description", self.description.strip())
+
+
+@dataclass(frozen=True, slots=True)
 class DataSourceMetadata:
     tenant_id: str
     source_id: str
@@ -132,6 +155,7 @@ class DataSourceMetadata:
     classification: Classification = Classification.INTERNAL
     description: str = ""
     tables: tuple[TableMetadata, ...] = ()
+    relationships: tuple[RelationshipMetadata, ...] = ()
     provenance: Provenance | None = None
     freshness: Freshness | None = None
 
@@ -152,6 +176,29 @@ class DataSourceMetadata:
         ):
             raise ValueError("tables must belong to their source and tenant")
         object.__setattr__(self, "tables", tables)
+        relationships = tuple(self.relationships)
+        if any(
+            relationship.tenant_id != self.tenant_id
+            or relationship.source_id != self.source_id
+            for relationship in relationships
+        ):
+            raise ValueError("relationships must belong to their source and tenant")
+        table_columns = {
+            table.table_id: {column.name for column in table.columns}
+            for table in tables
+        }
+        if any(
+            relationship.from_table_id not in table_columns
+            or relationship.to_table_id not in table_columns
+            or relationship.from_column not in table_columns[relationship.from_table_id]
+            or relationship.to_column not in table_columns[relationship.to_table_id]
+            for relationship in relationships
+        ):
+            raise ValueError("relationships must reference catalogued tables and columns")
+        relationship_ids = [relationship.relationship_id for relationship in relationships]
+        if len(set(relationship_ids)) != len(relationship_ids):
+            raise ValueError("relationship IDs must be unique within a source")
+        object.__setattr__(self, "relationships", relationships)
 
 
 # Short names are convenient for callers while the Metadata names remain explicit.

@@ -55,7 +55,11 @@ test "$restored" = "before-restart"
   -v ON_ERROR_STOP=1 -c "DROP DATABASE $restore_db;" >/dev/null
 
 export ORQESTRA_TEST_POSTGRES_DSN="postgresql://orqestra_test:orqestra_test_password@127.0.0.1:55433/orqestra_test"
-python3 -m pytest -q \
+python_cmd=(python3)
+if ! "${python_cmd[@]}" -c 'import pytest' >/dev/null 2>&1 && [[ -x .venv/bin/python ]]; then
+  python_cmd=(.venv/bin/python)
+fi
+"${python_cmd[@]}" -m pytest -q \
   tests/integration/test_live_postgres.py \
   packages/governed_orchestrator/tests/test_postgres_store.py \
   packages/read_workflows/tests/test_read_workflows.py \

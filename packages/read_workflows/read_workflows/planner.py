@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -26,6 +27,110 @@ from .guardrail import PromptGuardrail
 MAX_GOAL_LENGTH = 4_096
 MAX_PROVIDER_RESPONSE_BYTES = 1_000_000
 DEFAULT_TASK_KIND = "goal_plan"
+_QUOTED_PHRASE = re.compile(r'["\u201c](.+?)["\u201d]')
+_ANSWER_WORDS = frozenset(
+    {"who", "which", "person", "artist", "author", "sang", "singer", "wrote", "written"}
+)
+_SEMANTIC_ROLE_ALIASES = {
+    "song": frozenset({"song", "track", "recording"}),
+    "sang": frozenset({"song", "track", "recording", "performance"}),
+    "book": frozenset({"book", "publication", "volume"}),
+    "wrote": frozenset({"book", "publication", "work"}),
+    "written": frozenset({"book", "publication", "work"}),
+}
+_ANSWER_ROLE_ALIASES = {
+    "sang": frozenset({"artist", "performer", "singer", "vocalist"}),
+    "singer": frozenset({"artist", "performer", "singer", "vocalist"}),
+    "artist": frozenset({"artist", "performer", "singer", "vocalist"}),
+    "wrote": frozenset({"author", "writer", "creator"}),
+    "written": frozenset({"author", "writer", "creator"}),
+    "author": frozenset({"author", "writer", "creator"}),
+}
+
+
+def _intent_tokens(value: str) -> frozenset[str]:
+    tokens = re.findall(r"[a-z0-9]+", value.lower())
+    return frozenset((*tokens, *(token[:-1] for token in tokens if len(token) > 3 and token.endswith("s"))))
+
+
+def _semantic_tokens(tokens: frozenset[str]) -> frozenset[str]:
+    return frozenset(
+        token
+        for source, aliases in _SEMANTIC_ROLE_ALIASES.items()
+        if source in tokens
+        for token in aliases
+    )
+
+
+def _column_intent_score(column: object, tokens: frozenset[str]) -> int:
+    name = str(getattr(column, "name", "")).replace("_", " ").lower()
+    description = str(getattr(column, "description", "")).lower()
+    data_type = str(getattr(column, "data_type", "")).lower()
+    if name == "id" or name.endswith(" id"):
+        return -1
+    if not any(kind in data_type for kind in ("char", "text", "string", "name")):
+        return -1
+    score = len(_intent_tokens(name) & tokens) * 3 + len(_intent_tokens(description) & tokens)
+    if name in {"title", "name"}:
+        score += 1
+    return score
+
+
+def _best_text_column(table: object, tokens: frozenset[str]) -> object | None:
+    scored = sorted(
+        ((_column_intent_score(column, tokens), index, column)
+         for index, column in enumerate(getattr(table, "columns", ()))),
+        key=lambda item: (-item[0], item[1]),
+    )
+    if not scored or scored[0][0] < 1:
+        return None
+    if len(scored) > 1 and scored[0][0] == scored[1][0]:
+        return None
+    return scored[0][2]
+
+
+def _table_intent_score(table: object, tokens: frozenset[str]) -> int:
+    name = str(getattr(table, "name", "")).replace("_", " ")
+    description = str(getattr(table, "description", ""))
+    table_tokens = _intent_tokens(name)
+    semantic_tokens = _semantic_tokens(tokens)
+    return (
+        len(table_tokens & tokens) * 3
+        + len(table_tokens & semantic_tokens) * 2
+        + len(_intent_tokens(description) & tokens)
+    )
+
+
+def _best_answer_column(table: object | None, tokens: frozenset[str]) -> object | None:
+    if table is None:
+        return None
+    candidates = []
+    for index, column in enumerate(getattr(table, "columns", ())):
+        name = str(getattr(column, "name", "")).replace("_", " ")
+        description = str(getattr(column, "description", ""))
+        data_type = str(getattr(column, "data_type", "")).lower()
+        if name == "id" or name.endswith(" id"):
+            continue
+        if not any(kind in data_type for kind in ("char", "text", "string", "name")):
+            continue
+        score = len(_intent_tokens(name) & tokens) * 3 + len(
+            _intent_tokens(description) & tokens
+        )
+        answer_roles = frozenset(
+            role
+            for token in tokens
+            for role in _ANSWER_ROLE_ALIASES.get(token, ())
+        )
+        score += len(_intent_tokens(name) & answer_roles) * 2
+        if name in {"title", "name"}:
+            score += 1
+        candidates.append((score, index, column))
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    if not candidates or candidates[0][0] == 0:
+        return None
+    if len(candidates) > 1 and candidates[0][0] == candidates[1][0]:
+        return None
+    return candidates[0][2]
 
 
 @dataclass(frozen=True, slots=True)
@@ -728,16 +833,106 @@ class DeterministicReadWorkflowPlanner:
         planned = self.plan(goal)
         steps = list(planned.steps)
         if context.catalog:
+            table_ids = [
+                table.table_id
+                for source in context.catalog
+                for table in source.tables
+            ]
+            relationship_ids = [
+                relationship.relationship_id
+                for source in context.catalog
+                for relationship in source.relationships
+            ]
+            if len(set(table_ids)) != len(table_ids) or len(set(relationship_ids)) != len(relationship_ids):
+                raise PermissionError("catalog contains ambiguous relationship identifiers")
+            goal_tokens = _intent_tokens(planned.goal)
+            relational_arguments: dict[str, object] = {
+                "goal": planned.goal,
+                "source_ids": tuple(source.source_id for source in context.catalog),
+            }
+            answer_requested = bool(goal_tokens & _ANSWER_WORDS)
+            if answer_requested:
+                tables = tuple(
+                    (source, table, relationship)
+                    for source in context.catalog
+                    for table in source.tables
+                    for relationship in source.relationships
+                    if relationship.from_table_id == table.table_id
+                )
+                scored = sorted(
+                    [
+                        (
+                            _table_intent_score(table, goal_tokens)
+                            + _relationship_answer_score(
+                                source, relationship, context.catalog, goal_tokens
+                            ),
+                            source.source_id,
+                            table.table_id,
+                            source,
+                            table,
+                            relationship,
+                        )
+                        for source, table, relationship in tables
+                    ],
+                    key=lambda item: (item[0], item[1], item[2]),
+                )
+                if not scored or scored[-1][0] <= 0:
+                    raise PermissionError("catalog has no unambiguous relational answer path")
+                best_score = scored[-1][0]
+                best = [item for item in scored if item[0] == best_score]
+                if len(best) != 1:
+                    raise PermissionError("catalog relational answer path is ambiguous")
+                _, _, _, source, table, relationship = best[0]
+                phrase_match = _QUOTED_PHRASE.search(planned.goal)
+                text_column = _best_text_column(table, goal_tokens)
+                targets = {
+                    candidate.table_id: candidate
+                    for catalog_source in context.catalog
+                    for candidate in catalog_source.tables
+                }
+                target = targets.get(relationship.to_table_id)
+                answer_column = (
+                    _best_answer_column(target, goal_tokens)
+                    if target is not None else None
+                )
+                if phrase_match is None or text_column is None or target is None or answer_column is None:
+                    raise PermissionError("catalog cannot identify a unique relational answer")
+                relational_arguments.update(
+                    {
+                        "table": table.name,
+                        "predicates": (
+                            {
+                                "column": text_column.name,
+                                "operator": "LIKE",
+                                "value": f"%{phrase_match.group(1)}%",
+                            },
+                        ),
+                        "joins": ({"relationship_id": relationship.relationship_id},),
+                        "projections": ({"table": target.name, "column": answer_column.name},),
+                        "distinct": True,
+                    }
+                )
+            elif len(
+                tuple(
+                    relationship
+                    for source in context.catalog
+                    for relationship in source.relationships
+                )
+            ) == 1:
+                relationship = next(
+                    relationship
+                    for source in context.catalog
+                    for relationship in source.relationships
+                )
+                relational_arguments["table"] = relationship.from_table_id
+                relational_arguments["joins"] = (
+                    {"relationship_id": relationship.relationship_id},
+                )
             steps.append(
                 ReadPlanStep(
                     "read",
                     "data.plan_read_query",
-                    {
-                        "goal": planned.goal,
-                        "source_ids": tuple(
-                            source.source_id for source in context.catalog
-                        ),
-                    },
+                    relational_arguments,
                 )
             )
         return ReadWorkflowPlan(
@@ -745,6 +940,37 @@ class DeterministicReadWorkflowPlanner:
             steps=tuple(steps),
             budget=budget or planned.budget,
         )
+
+
+def _relationship_answer_score(
+    source: object,
+    relationship: object,
+    catalog: tuple[object, ...],
+    tokens: frozenset[str],
+) -> int:
+    target_id = getattr(relationship, "to_table_id", "")
+    target = next(
+        (
+            table
+            for candidate_source in catalog
+            for table in getattr(candidate_source, "tables", ())
+            if getattr(table, "table_id", "") == target_id
+        ),
+        None,
+    )
+    if target is None:
+        return -100
+    answer_column = _best_answer_column(target, tokens)
+    if answer_column is None:
+        return -100
+    answer_roles = frozenset(
+        role
+        for token in tokens
+        for role in _ANSWER_ROLE_ALIASES.get(token, ())
+    )
+    target_tokens = _intent_tokens(str(getattr(target, "name", "")))
+    column_tokens = _intent_tokens(str(getattr(answer_column, "name", "")))
+    return 2 + len(target_tokens & answer_roles) * 3 + len(column_tokens & answer_roles) * 2
 
 
 def _context_references(context: GovernedContext) -> tuple[str, ...]:

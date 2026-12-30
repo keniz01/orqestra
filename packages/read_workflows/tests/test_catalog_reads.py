@@ -16,6 +16,7 @@ from semantic_catalog import (
     ColumnMetadata,
     DataSourceMetadata,
     Provenance,
+    RelationshipMetadata,
     SourceKind,
     TableMetadata,
 )
@@ -232,3 +233,43 @@ def test_source_database_resolver_keeps_single_database_tenants_working():
 
     assert resolver.resolve("org-1", "warehouse") == "analytics"
     assert resolver.resolve("org-1", "analytics") == "analytics"
+
+
+@pytest.mark.parametrize(
+    "base,related,base_key,related_key,relationship_id",
+    [
+        ("tracks", "artists", "artist_id", "id", "track-artist"),
+        ("books", "authors", "author_id", "id", "book-author"),
+    ],
+)
+def test_builder_uses_catalog_relationships_for_multiple_domains(
+    base, related, base_key, related_key, relationship_id
+):
+    source_value = DataSourceMetadata(
+        tenant_id="org-1",
+        source_id="library",
+        name="Library",
+        kind=SourceKind.DATABASE,
+        tables=(
+            table("org-1", "library", base, (base_key, "title")),
+            table("org-1", "library", related, (related_key, "name")),
+        ),
+        relationships=(
+            RelationshipMetadata(
+                tenant_id="org-1", source_id="library", relationship_id=relationship_id,
+                from_table_id=f"library.{base}", from_column=base_key,
+                to_table_id=f"library.{related}", to_column=related_key,
+            ),
+        ),
+    )
+    request = CatalogReadPlanBuilder(
+        FakeCatalog(source_value), lambda _org, _source: "library"
+    ).build(
+        principal(),
+        ReadPlanStep(
+            "read", "data.plan_read_query",
+            {"table": base, "columns": ["title"], "joins": [{"relationship_id": relationship_id}]},
+        ),
+    )
+    assert f'JOIN "{related}"' in request.plan.sql
+    assert base not in {"tracks", "books"} or related in {"artists", "authors"}

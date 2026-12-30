@@ -27,7 +27,14 @@ from .contracts import (
     ReadPlanStep,
 )
 from .execution import KernelReadRequest
-from .read_plan import TypedReadPlan, compile_read_plan
+from .read_plan import (
+    ReadPlanError,
+    TypedJoin,
+    TypedPredicate,
+    TypedProjection,
+    TypedReadPlan,
+    compile_read_plan,
+)
 
 _TOKEN = re.compile(r"[a-z0-9]+")
 
@@ -160,13 +167,22 @@ class CatalogReadPlanBuilder:
             raise PermissionError(
                 "No catalog metadata is available for this tenant."
             )
+        if "sql" in step.arguments:
+            raise PermissionError("raw SQL is not accepted in read plan arguments")
         goal_tokens = _goal_tokens(step)
+        requested_table = step.arguments.get("table")
+        if requested_table is not None and not isinstance(requested_table, str):
+            raise PermissionError("table must be a catalog table name")
+        candidates = tuple(
+            (source, table)
+            for source in sources
+            for table in source.tables
+            if table.columns
+            and (requested_table is None or requested_table in {table.name, table.table_id})
+        )
         source, table = min(
             (
-                (source, table)
-                for source in sources
-                for table in source.tables
-                if table.columns
+                item for item in candidates
             ),
             key=lambda item: (
                 -_table_score(item[1], goal_tokens),
@@ -179,16 +195,34 @@ class CatalogReadPlanBuilder:
             raise PermissionError(
                 "Catalog metadata has no readable table for this tenant."
             )
-        columns = tuple(
-            column.name
-            for _index, column in sorted(
-                enumerate(table.columns),
-                key=lambda item: (
-                    -_column_score(item[1], goal_tokens),
-                    item[0],
-                ),
-            )[: self._max_columns]
+        columns_argument = step.arguments.get("columns")
+        if columns_argument is not None:
+            if (
+                not isinstance(columns_argument, (list, tuple))
+                or not columns_argument
+                or not all(isinstance(column, str) for column in columns_argument)
+            ):
+                raise PermissionError("columns must be a non-empty catalog column list")
+            columns = tuple(columns_argument)
+        else:
+            columns = tuple(
+                column.name
+                for _index, column in sorted(
+                    enumerate(table.columns),
+                    key=lambda item: (-_column_score(item[1], goal_tokens), item[0]),
+                )[: self._max_columns]
+            )
+        known_columns = {column.name for column in table.columns}
+        if any(column not in known_columns for column in columns):
+            raise PermissionError("read columns must be present in the catalog")
+        predicates = self._predicates(step.arguments.get("predicates"), known_columns)
+        joins = self._joins(step.arguments.get("joins"), source, table, sources)
+        projections = self._projections(
+            step.arguments.get("projections"), joins, source, sources
         )
+        distinct = step.arguments.get("distinct", False)
+        if not isinstance(distinct, bool):
+            raise PermissionError("distinct must be boolean")
         database_id = self._database_for_source(
             principal.org_id, source.source_id
         )
@@ -201,10 +235,86 @@ class CatalogReadPlanBuilder:
                     source_id=source.source_id,
                     table=table.name,
                     columns=columns,
+                    predicates=predicates,
+                    joins=joins,
+                    projections=projections,
+                    distinct=distinct,
                     limit=self._limit,
                 )
             ),
         )
+
+    @staticmethod
+    def _predicates(value: object, known_columns: set[str]) -> tuple[TypedPredicate, ...]:
+        if value is None:
+            return ()
+        if not isinstance(value, (list, tuple)):
+            raise PermissionError("predicates must be structured objects")
+        result = []
+        for item in value:
+            if not isinstance(item, Mapping) or set(item) - {"column", "operator", "value"}:
+                raise PermissionError("predicate has unknown or invalid fields")
+            if item.get("column") not in known_columns:
+                raise PermissionError("predicate column is not catalogued")
+            try:
+                result.append(TypedPredicate(item["column"], item.get("operator"), item.get("value")))
+            except (ReadPlanError, TypeError) as exc:
+                raise PermissionError("predicate is invalid") from exc
+        return tuple(result)
+
+    @staticmethod
+    def _joins(value: object, source: DataSourceMetadata, table: TableMetadata, sources: tuple[DataSourceMetadata, ...]) -> tuple[TypedJoin, ...]:
+        if value is None:
+            return ()
+        if not isinstance(value, (list, tuple)):
+            raise PermissionError("joins must be structured objects")
+        relationships = {item.relationship_id: item for item in source.relationships}
+        tables = {candidate.table_id: candidate for candidate in source.tables}
+        result = []
+        for item in value:
+            if not isinstance(item, Mapping) or set(item) != {"relationship_id"}:
+                raise PermissionError("joins must reference catalog relationships")
+            relationship = relationships.get(item.get("relationship_id"))
+            if relationship is None or relationship.from_table_id != table.table_id:
+                raise PermissionError("join relationship is not valid for the selected table")
+            target = tables.get(relationship.to_table_id)
+            if target is None:
+                raise PermissionError("join target is not catalogued")
+            try:
+                result.append(TypedJoin(target.name, relationship.from_column, relationship.to_column))
+            except (ReadPlanError, TypeError) as exc:
+                raise PermissionError("join relationship is invalid") from exc
+        return tuple(result)
+
+    @staticmethod
+    def _projections(
+        value: object,
+        joins: tuple[TypedJoin, ...],
+        source: DataSourceMetadata,
+        sources: tuple[DataSourceMetadata, ...],
+    ) -> tuple[TypedProjection, ...]:
+        if value is None:
+            return ()
+        if not isinstance(value, (list, tuple)) or not all(
+            isinstance(item, Mapping) for item in value
+        ):
+            raise PermissionError("projections must be structured objects")
+        joined_tables = {join.table for join in joins}
+        table_map = {table.name: table for table in source.tables}
+        result = []
+        for item in value:
+            if set(item) != {"table", "column"}:
+                raise PermissionError("projection has unknown or invalid fields")
+            target = table_map.get(item.get("table"))
+            if target is None or target.name not in joined_tables:
+                raise PermissionError("projection table must be a catalogued join target")
+            if item.get("column") not in {column.name for column in target.columns}:
+                raise PermissionError("projection column is not catalogued")
+            try:
+                result.append(TypedProjection(target.name, item["column"]))
+            except (ReadPlanError, TypeError) as exc:
+                raise PermissionError("projection is invalid") from exc
+        return tuple(result)
 
 
 class CatalogMetadataSearch:

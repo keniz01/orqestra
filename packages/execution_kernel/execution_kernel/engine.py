@@ -246,7 +246,7 @@ class ExecutionKernel:
             raise
 
         try:
-            validated = validate_read_query(plan.sql)
+            validated = validate_read_query(plan.sql, params=dict(plan.params))
         except SqlValidationError as exc:
             self._audit_sink(
                 AuditEvent(

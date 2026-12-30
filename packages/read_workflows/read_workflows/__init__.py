@@ -54,7 +54,7 @@ from .catalog_reads import (
     GovernedCapabilityRouter,
     SourceDatabaseResolver,
 )
-from .read_plan import ReadPlanError, TypedReadPlan, compile_read_plan
+from .read_plan import ReadPlanError, TypedJoin, TypedPredicate, TypedProjection, TypedReadPlan, compile_read_plan
 from .critic import EvidenceCritic
 from .replanner import NarrowingReadWorkflowReplanner
 from .guardrail import PromptGuardrail, PromptGuardrailViolation
@@ -117,6 +117,9 @@ __all__ = [
     "ReferenceTypedPlanGenerator",
     "TypedPlanGenerator",
     "TypedReadPlan",
+    "TypedPredicate",
+    "TypedJoin",
+    "TypedProjection",
     "WorkflowResultState",
     "WorkflowBudget",
     "WorkflowCritique",

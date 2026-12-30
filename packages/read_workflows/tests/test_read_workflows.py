@@ -28,6 +28,13 @@ from read_workflows import (
 )
 from execution_kernel import Principal
 from read_workflows import RetryPolicy
+from semantic_catalog import (
+    ColumnMetadata,
+    DataSourceMetadata,
+    RelationshipMetadata,
+    SourceKind,
+    TableMetadata,
+)
 
 
 def plan() -> ReadWorkflowPlan:
@@ -170,6 +177,104 @@ def test_planner_rejects_cross_tenant_context():
             Principal(user_id="user-1", org_id="org-1"),
             "read revenue",
             GovernedContext(tenant_id="org-2"),
+        )
+
+
+def _relational_source(base: str, entity: str, base_phrase: str, relationship_id: str):
+    tenant = "org-1"
+    source_id = "catalog"
+    base_id = f"{source_id}.{base}"
+    entity_id = f"{source_id}.{entity}"
+
+    def column(table_id: str, name: str, description: str) -> ColumnMetadata:
+        return ColumnMetadata(
+            tenant_id=tenant,
+            source_id=source_id,
+            table_id=table_id,
+            name=name,
+            data_type="text",
+            description=description,
+        )
+
+    return DataSourceMetadata(
+        tenant_id=tenant,
+        source_id=source_id,
+        name="Relational catalog",
+        kind=SourceKind.DATABASE,
+        tables=(
+            TableMetadata(
+                tenant_id=tenant,
+                source_id=source_id,
+                table_id=base_id,
+                name=base,
+                description=f"Catalog of {base_phrase}",
+                columns=(
+                    column(base_id, "id", "identifier"),
+                    column(base_id, "title", f"{base_phrase} title"),
+                    column(base_id, f"{entity}_id", "related entity identifier"),
+                ),
+            ),
+            TableMetadata(
+                tenant_id=tenant,
+                source_id=source_id,
+                table_id=entity_id,
+                name=entity,
+                description=f"Descriptive {entity} entities",
+                columns=(
+                    column(entity_id, "id", "identifier"),
+                    column(entity_id, "name", f"descriptive {entity} name"),
+                ),
+            ),
+        ),
+        relationships=(
+            RelationshipMetadata(
+                tenant_id=tenant,
+                source_id=source_id,
+                relationship_id=relationship_id,
+                from_table_id=base_id,
+                from_column=f"{entity}_id",
+                to_table_id=entity_id,
+                to_column="id",
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("goal", "base", "entity", "relationship_id"),
+    [
+        ('Who sang the song "Ever Blazin"?', "songs", "artists", "song-artist"),
+        ('Which author wrote the book "Dune"?', "books", "authors", "book-author"),
+    ],
+)
+def test_deterministic_planner_builds_generic_relational_answer_intent(
+    goal, base, entity, relationship_id
+):
+    source = _relational_source(base, entity, "songs" if base == "songs" else "books", relationship_id)
+    plan = DeterministicReadWorkflowPlanner().plan_for(
+        Principal(user_id="user-1", org_id="org-1"),
+        goal,
+        GovernedContext(tenant_id="org-1", catalog=(source,)),
+    )
+
+    arguments = plan.steps[-1].arguments
+    assert arguments["table"] == base
+    assert arguments["predicates"] == (
+        {"column": "title", "operator": "LIKE", "value": f"%{'Ever Blazin' if base == 'songs' else 'Dune'}%"},
+    )
+    assert arguments["joins"] == ({"relationship_id": relationship_id},)
+    assert arguments["projections"] == ({"table": entity, "column": "name"},)
+    assert arguments["distinct"] is True
+
+
+def test_deterministic_planner_fails_closed_for_ambiguous_relationship_path():
+    source = _relational_source("books", "authors", "books", "book-author")
+    second = _relational_source("books", "authors", "books", "book-author-alt")
+    with pytest.raises(PermissionError, match="ambiguous"):
+        DeterministicReadWorkflowPlanner().plan_for(
+            Principal(user_id="user-1", org_id="org-1"),
+            'Who wrote the book "Dune"?',
+            GovernedContext(tenant_id="org-1", catalog=(source, second)),
         )
 
 

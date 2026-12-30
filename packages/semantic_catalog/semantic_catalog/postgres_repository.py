@@ -247,6 +247,17 @@ class PostgresSemanticCatalog:
             for table in source.tables
             if policy.allows_table(table)
         )
+        visible_tables = {table.table_id: table for table in tables}
+        relationships = tuple(
+            relationship
+            for relationship in source.relationships
+            if relationship.from_table_id in visible_tables
+            and relationship.to_table_id in visible_tables
+            and relationship.from_column
+            in {column.name for column in visible_tables[relationship.from_table_id].columns}
+            and relationship.to_column
+            in {column.name for column in visible_tables[relationship.to_table_id].columns}
+        )
         return source.__class__(
             tenant_id=source.tenant_id,
             source_id=source.source_id,
@@ -257,6 +268,7 @@ class PostgresSemanticCatalog:
             provenance=source.provenance,
             freshness=source.freshness,
             tables=tables,
+            relationships=relationships,
         )
 
 

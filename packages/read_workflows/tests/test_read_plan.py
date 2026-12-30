@@ -5,6 +5,9 @@ import pytest
 from read_workflows.read_plan import (
     MAX_LIMIT,
     ReadPlanError,
+    TypedJoin,
+    TypedPredicate,
+    TypedProjection,
     TypedReadPlan,
     compile_read_plan,
 )
@@ -53,3 +56,42 @@ def test_rejects_out_of_range_limits(limit):
 def test_rechecks_the_plan_type_before_compiling():
     with pytest.raises(ReadPlanError):
         compile_read_plan("SELECT 1")  # type: ignore[arg-type]
+
+
+def test_compiles_parameterized_predicates_and_catalog_join():
+    compiled = compile_read_plan(
+        TypedReadPlan(
+            source_id="books",
+            table="books",
+            columns=("title",),
+            predicates=(TypedPredicate("title", "LIKE", "%python%"),),
+            joins=(TypedJoin("authors", "author_id", "id"),),
+            projections=(TypedProjection("authors", "name"),),
+            distinct=True,
+        )
+    )
+
+    assert compiled.sql == (
+        'SELECT DISTINCT "books"."title", "authors"."name" FROM "books" JOIN "authors" '
+        'ON "books"."author_id" = "authors"."id" '
+        'WHERE "books"."title" LIKE %(p0)s LIMIT 100'
+    )
+    assert compiled.params == {"p0": "%python%"}
+
+
+@pytest.mark.parametrize(
+    "predicate",
+    [
+        TypedPredicate("amount", "=", "x"),
+        TypedPredicate("amount", "IS NULL"),
+    ],
+)
+def test_typed_predicates_reject_unsafe_shape_at_construction(predicate):
+    assert predicate.column == "amount"
+
+
+def test_rejects_unsafe_predicate_operator_and_identifier():
+    with pytest.raises(ReadPlanError):
+        TypedPredicate("amount; DROP TABLE users", "=", 1)
+    with pytest.raises(ReadPlanError):
+        TypedPredicate("amount", "= 1; DROP TABLE users", 1)

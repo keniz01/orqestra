@@ -20,6 +20,7 @@ from .settings import required_setting as _required_setting
 _DEFAULT_TENANT_CLAIM = "https://app.secure-db-access-gateway.org/tenant_id"
 _DEFAULT_ROLES_CLAIM = "https://app.read-only-database-explorer.org/roles"
 _DEFAULT_GROUPS_CLAIM = "groups"
+_MISSING_CLAIM = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,33 +342,39 @@ def _principal_from_claims(
         or not org_id.strip()
     ):
         return None
-    raw_roles = (
-        claims.get("roles")
-        or _claim_value(claims, configuration.roles_claim)
-        or []
-    )
     if configuration.role_mappings:
-        raw_roles = (
-            _claim_value(claims, configuration.groups_claim)
-            or raw_roles
-        )
+        raw_roles = _claim_value(claims, configuration.groups_claim)
+        if raw_roles is _MISSING_CLAIM:
+            return None
+    else:
+        raw_roles = _claim_value(claims, configuration.roles_claim)
+        if raw_roles is _MISSING_CLAIM:
+            # The original default contract used the conventional top-level
+            # `roles` claim. Keep that compatibility only for the default;
+            # custom claim configurations remain strictly bound.
+            if configuration.roles_claim != _DEFAULT_ROLES_CLAIM:
+                return None
+            raw_roles = claims.get("roles", _MISSING_CLAIM)
+            if raw_roles is _MISSING_CLAIM:
+                return None
     if isinstance(raw_roles, str):
+        if not raw_roles.strip():
+            return None
         raw_roles = [raw_roles]
     if not isinstance(raw_roles, (list, tuple, set, frozenset)):
+        return None
+    if not all(isinstance(role, str) and role.strip() for role in raw_roles):
         return None
     if configuration.role_mappings:
         normalized_roles = frozenset(
             configuration.role_mappings[role.strip()]
             for role in raw_roles
-            if isinstance(role, str)
-            and role.strip()
-            and role.strip() in configuration.role_mappings
+            if role.strip() in configuration.role_mappings
         )
     else:
         normalized_roles = frozenset(
             role.strip().lower()
             for role in raw_roles
-            if isinstance(role, str) and role.strip()
         )
     attributes = {
         str(key): value
@@ -389,7 +396,7 @@ def _claim_value(claims: Mapping[str, Any], claim_name: str) -> Any:
     value: Any = claims
     for segment in claim_name.split("."):
         if not isinstance(value, Mapping) or segment not in value:
-            return None
+            return _MISSING_CLAIM
         value = value[segment]
     return value
 

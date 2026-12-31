@@ -49,6 +49,32 @@ def reject_conflicts(entries: list[tuple[str, str]]) -> list[str]:
     return [path for state, path in entries if "U" in state or state == "AA"]
 
 
+def check_branch_base(root: Path, branch: str) -> list[str]:
+    """Ensure the current feature branch is based on origin/main.
+
+    Shipping from a branch that diverged from origin/main causes merge
+    conflicts and lost work. Verify origin/main is an ancestor of HEAD.
+    """
+    if branch in {"", "main", "master"}:
+        return []
+    try:
+        git(root, "rev-parse", "--verify", "origin/main")
+    except subprocess.CalledProcessError:
+        return []  # no remote main to compare against
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return [
+            f"feature branch '{branch}' is not based on origin/main. "
+            f"Rebase onto origin/main before shipping."
+        ]
+    return []
+
+
 def reject_paths(paths: list[str], *, untracked_only: set[str] | None = None) -> list[str]:
     failures = []
     for path in paths:
@@ -86,6 +112,9 @@ def main() -> int:
     entries = status_entries(root)
     failures.extend(f"unresolved merge conflict: {path}" for path in reject_conflicts(entries))
 
+    branch = git(root, "branch", "--show-current").strip()
+    failures.extend(check_branch_base(root, branch))
+
     if args.ci:
         failures.extend(f"unapproved workflow action reference: {item}" for item in check_action_pins(root))
         tracked = set(git(root, "ls-files").splitlines())
@@ -99,7 +128,6 @@ def main() -> int:
             failures.append("no staged files")
         failures.extend(f"forbidden staged path: {path}" for path in reject_paths(staged_paths))
     else:
-        branch = git(root, "branch", "--show-current").strip()
         if branch in {"", "main", "master"}:
             failures.append(f"shipping must happen from a feature branch, not {branch or 'detached HEAD'}")
         untracked = {path for state, path in entries if state == "??"}

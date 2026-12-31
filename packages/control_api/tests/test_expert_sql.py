@@ -58,7 +58,7 @@ def test_expert_query_executes_through_kernel_and_returns_bounded_rows():
     response = control.execute(
         principal(),
         ExpertQueryRequest(
-            "analytics", "SELECT id, secret FROM orders", {"limit": 2}
+            "analytics", "SELECT id, secret FROM orders WHERE id = %(limit)s", {"limit": 2}
         ),
     )
 
@@ -69,7 +69,11 @@ def test_expert_query_executes_through_kernel_and_returns_bounded_rows():
     assert response.truncated is False
     assert len(response.query_hash) == 64
     assert executor.calls == [
-        ("analytics", "SELECT id, secret FROM orders", {"limit": 2})
+        (
+            "analytics",
+            "SELECT id, secret FROM orders WHERE id = %(limit)s",
+            {"limit": 2},
+        )
     ]
 
 

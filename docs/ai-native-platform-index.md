@@ -92,6 +92,7 @@ documents to remain reachable from this index.
 - [web01 production-like staging](web01-staging.md)
 - [Temporal migration design](temporal-migration-design.md)
 - [Durable control-plane repository contracts](durable-control-plane-repositories.md)
+- [Dynamic tenant registry implementation plan](dynamic-tenant-registry-plan.md)
 - [Evaluation harness](../evals/README.md)
 
 ## Non-negotiable design invariant

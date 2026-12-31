@@ -40,10 +40,15 @@ trailer, push the branch, and open a pull request:
   path/to/file1 path/to/file2
 ```
 
+Branch from `origin/main`, not from a local branch that may have diverged.
+`ship-check` verifies `origin/main` is an ancestor of HEAD before allowing
+shipping; rebase onto `origin/main` if it reports otherwise.
+
 Add `--auto-merge` only when the pull request should be merged automatically
 after required approvals and checks. The command never stages unspecified
 paths. It fails on secrets, unresolved conflicts, generated local artifacts,
-missing staged files, or direct shipping from `main`.
+missing staged files, direct shipping from `main`, or feature branches not
+based on `origin/main`.
 
 ## GitHub enforcement
 

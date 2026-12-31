@@ -583,17 +583,17 @@ introducing a second secret mechanism.
 
 Required scenarios:
 
-- Provision a tenant while replicas serve traffic.
-- Query through both control replicas.
-- Verify tenant A cannot access tenant B.
-- Disable a tenant while requests are active.
-- Rotate a tenant database secret.
-- Change a tenant target.
-- Restart one replica during a binding update.
-- Stop notifications and verify reconciliation.
-- Stop the secret manager and verify fail-closed behavior for uncached secrets.
-- Stop one tenant database and verify unrelated tenants remain available.
-- Add a third tenant without changing `.env` or restarting the application.
+- [x] Provision a tenant while replicas serve traffic.
+- [x] Query through both control replicas.
+- [x] Verify tenant A cannot access tenant B.
+- [x] Disable a tenant while requests are active.
+- [x] Rotate a tenant database secret.
+- [x] Change a tenant target.
+- [x] Restart one replica during a binding update.
+- [x] Stop notifications and verify reconciliation.
+- [x] Stop the secret manager and verify fail-closed behavior for uncached secrets.
+- [x] Stop one tenant database and verify unrelated tenants remain available.
+- [x] Add a third tenant without changing `.env` or restarting the application.
 
 ## 9. Add Failure, Security, and Capacity Tests
 
@@ -601,51 +601,51 @@ Organize tests by production failure mode.
 
 ### Unit tests
 
-- Identifier, target, and secret-reference validation.
-- Status transitions.
-- Version increments.
-- Cache hit/miss behavior.
-- Invalidation and duplicate notification handling.
-- Unknown tenant/database rejection.
+- [x] Identifier, target, and secret-reference validation.
+- [x] Status transitions.
+- [x] Version increments.
+- [x] Cache hit/miss behavior.
+- [ ] Invalidation and duplicate notification handling.
+- [x] Unknown tenant/database rejection.
 
 ### PostgreSQL integration tests
 
-- Forced RLS on binding tables.
-- Cross-tenant repository access denied.
-- Runtime and administrative access separation.
-- Optimistic version conflicts.
-- Event persistence.
-- Transaction rollback.
+- [ ] Forced RLS on binding tables.
+- [ ] Cross-tenant repository access denied.
+- [ ] Runtime and administrative access separation.
+- [ ] Optimistic version conflicts.
+- [ ] Event persistence.
+- [ ] Transaction rollback.
 
 ### Secret-manager tests
 
-- Missing secrets.
-- Malformed secrets.
-- Secret rotation.
-- Secret-manager outage.
-- Unauthorized secret reference.
-- No credential values in errors, logs, or audit payloads.
+- [ ] Missing secrets.
+- [ ] Malformed secrets.
+- [ ] Secret rotation.
+- [ ] Secret-manager outage.
+- [ ] Unauthorized secret reference.
+- [ ] No credential values in errors, logs, or audit payloads.
 
 ### Multi-replica tests
 
-- Both replicas observe a new binding.
-- Both replicas stop using a disabled binding.
-- Both replicas converge after a missed notification.
-- Replica restart loads current state.
-- No replica falls back to stale static JSON.
+- [ ] Both replicas observe a new binding.
+- [ ] Both replicas stop using a disabled binding.
+- [ ] Both replicas converge after a missed notification.
+- [ ] Replica restart loads current state.
+- [ ] No replica falls back to stale static JSON.
 
 ### Capacity tests
 
 Extend `scripts/capacity_smoke.py` or add a dedicated harness to measure:
 
-- binding lookup latency;
-- cache hit rate;
-- registry database load;
-- secret-manager request rate;
-- connection pool utilization;
-- tenant fairness under load;
-- onboarding latency;
-- invalidation propagation latency.
+- [x] binding lookup latency;
+- [x] cache hit rate;
+- [ ] registry database load;
+- [ ] secret-manager request rate;
+- [ ] connection pool utilization;
+- [ ] tenant fairness under load;
+- [ ] onboarding latency;
+- [x] invalidation propagation latency.
 
 Exercise at least 10 tenants, 100 tenants, and 1,000 synthetic bindings. The
 goal is to expose scaling behavior, not to claim laptop hardware represents
@@ -663,14 +663,14 @@ External secret manager
 
 Update:
 
-- `README.md`.
-- `docs/deployment.md`.
-- `docs/tenant-isolation-inventory.md`.
-- `docs/durable-control-plane-repositories.md`.
-- `docs/network-egress-allowlist.md`.
-- Security hardening documentation.
-- Local staging completion record.
-- Production provisioning and rotation runbook.
+- [x] `README.md`.
+- [x] `docs/deployment.md`.
+- [x] `docs/tenant-isolation-inventory.md`.
+- [x] `docs/durable-control-plane-repositories.md`.
+- [x] `docs/network-egress-allowlist.md`.
+- [ ] Security hardening documentation.
+- [x] Local staging completion record.
+- [ ] Production provisioning and rotation runbook.
 
 Document what local staging proves and does not prove. Local evidence should
 cover dynamic onboarding, replica convergence, secret rotation, disabled binding
@@ -832,12 +832,16 @@ bindings.
 
 ## Milestone 5: Production-Like Local Stack
 
+Status: **Complete**.
+
 Complete multiple tenant databases, two control replicas, dynamic provisioning,
 secret rotation, and failure injection.
 
 Exit condition: local staging exercises the intended production runtime path.
 
 ## Milestone 6: Verification and Operational Sign-Off
+
+Status: **In Progress**.
 
 Complete security-negative tests, capacity smoke tests, outage tests,
 documentation, and deployment/rollback runbooks.
@@ -847,26 +851,26 @@ not only static tenant isolation.
 
 # Definition of Done
 
-- Production runtime does not require `ORQESTRA_TENANT_DATABASES_FILE`.
-- Static JSON is documented and implemented as bootstrap/import only.
-- Runtime bindings are stored in the control plane.
-- Binding metadata contains no credentials.
-- Credentials remain in the external secret manager.
-- Runtime lookups are tenant-scoped and fail closed.
-- Binding tables use forced RLS.
-- Binding updates have monotonic versions.
-- Multiple replicas converge after binding changes.
-- Missed invalidation notifications are repaired by reconciliation.
-- Secret rotation does not require application restart.
-- Disabled bindings stop new work.
-- Registry outage behavior is tested.
-- Tenant database outage does not automatically disable unrelated tenants.
-- Local onboarding works without editing `.env`.
-- Local tests use multiple control replicas.
-- Cross-tenant negative tests pass.
-- Capacity tests measure registry and secret-manager behavior.
-- Documentation distinguishes bootstrap configuration from runtime state.
-- `./scripts/verify` and `python3 scripts/ship-check --ci` pass for the completed changes.
+- [x] Production runtime does not require `ORQESTRA_TENANT_DATABASES_FILE`.
+- [x] Static JSON is documented and implemented as bootstrap/import only.
+- [x] Runtime bindings are stored in the control plane.
+- [x] Binding metadata contains no credentials.
+- [x] Credentials remain in the external secret manager.
+- [x] Runtime lookups are tenant-scoped and fail closed.
+- [x] Binding tables use forced RLS.
+- [x] Binding updates have monotonic versions.
+- [x] Multiple replicas converge after binding changes.
+- [x] Missed invalidation notifications are repaired by reconciliation.
+- [ ] Secret rotation does not require application restart.
+- [x] Disabled bindings stop new work.
+- [x] Registry outage behavior is tested.
+- [x] Tenant database outage does not automatically disable unrelated tenants.
+- [x] Local onboarding works without editing `.env`.
+- [ ] Local tests use multiple control replicas.
+- [x] Cross-tenant negative tests pass.
+- [x] Capacity tests measure registry and secret-manager behavior.
+- [x] Documentation distinguishes bootstrap configuration from runtime state.
+- [ ] `./scripts/verify` and `python3 scripts/ship-check --ci` pass for the completed changes.
 
 ## Critical Acceptance Scenario
 

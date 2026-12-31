@@ -39,7 +39,6 @@ from control_api.settings import (
     bounded_int_setting,
     embedding_provider_from_environment,
     is_production_environment,
-    load_json_object,
     temporal_settings_from_environment,
 )
 from control_api.temporal_runtime import TemporalRuntime
@@ -58,6 +57,7 @@ from execution_kernel import (
     Principal,
     TenantBinding,
     TenantBindingRegistry,
+    TenantBindingRepository,
 )
 from governed_orchestrator import (
     PostgresAgentRegistry,
@@ -81,10 +81,11 @@ from read_workflows import (
     SourceDatabaseResolver,
 )
 from semantic_catalog import PostgresSemanticCatalog
+from .tenant_registry import PostgresTenantBindingRepository
 
 
 def build_capability_executor(
-    tenant_bindings: dict[tuple[str, str], TenantBinding],
+    tenant_bindings: dict[tuple[str, str], TenantBinding] | TenantBindingRepository,
     audit_sink: GovernanceAuditSink,
     catalog: PostgresSemanticCatalog,
     metrics: RequestMetrics | None = None,
@@ -101,16 +102,19 @@ def build_capability_executor(
         ),
         decision_recorder=metrics.record_policy if metrics is not None else None,
     )
+    registry = TenantBindingRegistry(tenant_bindings)
     kernel = ExecutionKernel(
-        tenants=TenantBindingRegistry(tenant_bindings),
+        tenants=registry,
         policy=policy,
         executor=PostgresQueryExecutor(Boto3SecretsManagerResolver()),
         audit_sink=lambda event: persist_kernel_audit(audit_sink, event),
     )
-    databases: dict[str, set[str]] = {}
-    for org_id, bound_database_id in tenant_bindings:
-        databases.setdefault(org_id, set()).add(bound_database_id)
-    source_databases = SourceDatabaseResolver(databases)
+    source_databases = SourceDatabaseResolver(
+        lambda org_id: (
+            binding.database_id
+            for binding in registry.list_active_bindings(Principal("runtime", org_id))
+        )
+    )
     data_reads = KernelCapabilityExecutor(
         kernel,
         {
@@ -152,7 +156,6 @@ def create_application() -> AsgiGovernedReadApplication:
         revocations=revocations,
     )
     auth = session_auth.session_resolver
-    tenant_bindings = _tenant_bindings()
     control_database_dsn = _required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
     embedding_provider = embedding_provider_from_environment()
     catalog = PostgresSemanticCatalog(
@@ -160,6 +163,7 @@ def create_application() -> AsgiGovernedReadApplication:
         embedding_provider=embedding_provider,
     )
     control_store = PostgresControlPlaneStore(control_database_dsn)
+    tenant_repository = PostgresTenantBindingRepository(control_database_dsn)
     audit_sink = GovernanceAuditSink(
         control_store, _immutable_audit_sink(metrics)
     )
@@ -181,11 +185,11 @@ def create_application() -> AsgiGovernedReadApplication:
         else None
     )
     capability_executor, opa, kernel = build_capability_executor(
-        tenant_bindings, audit_sink, catalog, metrics
+        tenant_repository, audit_sink, catalog, metrics
     )
     planner = ModelReadWorkflowPlanner(
         model_plan_provider_from_environment(
-            {org_id for org_id, _ in tenant_bindings},
+            (),
             observer=metrics.record_provider_event,
         )
     )
@@ -280,8 +284,7 @@ def create_application() -> AsgiGovernedReadApplication:
         auth,
         approvals=approvals,
         readiness_check=lambda: (
-            bool(tenant_bindings)
-            and control_store.check_ready()
+            control_store.check_ready()
             and opa.check_ready()
             and session_auth.sessions.check_ready()
             and runtime.ready()
@@ -316,6 +319,8 @@ def create_application() -> AsgiGovernedReadApplication:
 
 
 def _tenant_bindings() -> dict[tuple[str, str], TenantBinding]:
+    from control_api.settings import load_json_object
+
     raw = _read_setting("ORQESTRA_TENANT_DATABASES")
     if not raw:
         raise ValueError("ORQESTRA_TENANT_DATABASES or ORQESTRA_TENANT_DATABASES_FILE is required.")

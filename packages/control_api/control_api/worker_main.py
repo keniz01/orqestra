@@ -21,7 +21,8 @@ from temporal_workflows import GovernedActivities, create_governed_worker
 
 from .audit import GovernanceAuditSink
 from .operations import operational_health_check
-from .server import _immutable_audit_sink, _tenant_bindings, build_capability_executor
+from .server import _immutable_audit_sink, build_capability_executor
+from .tenant_registry import PostgresTenantBindingRepository
 from .settings import (
     embedding_provider_from_environment,
     required_setting,
@@ -45,7 +46,7 @@ async def _run() -> None:
         embedding_provider=embedding_provider_from_environment(),
     )
     executor, _opa, _kernel = build_capability_executor(
-        _tenant_bindings(),
+        PostgresTenantBindingRepository(required_setting("ORQESTRA_CONTROL_DATABASE_DSN")),
         audit_sink,
         catalog,
     )

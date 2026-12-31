@@ -108,7 +108,11 @@ class SourceDatabaseResolver:
     with logical database IDs rather than guess.
     """
 
-    def __init__(self, databases: Mapping[str, Iterable[str]]) -> None:
+    def __init__(self, databases: Mapping[str, Iterable[str]] | Callable[[str], Iterable[str]]) -> None:
+        if callable(databases):
+            self._database_source = databases
+            self._databases = None
+            return
         normalized: dict[str, frozenset[str]] = {}
         for org_id, values in databases.items():
             names = frozenset(
@@ -120,9 +124,14 @@ class SourceDatabaseResolver:
                 raise ValueError("database bindings require tenants and databases")
             normalized[org_id.strip()] = names
         self._databases = normalized
+        self._database_source = None
 
     def resolve(self, org_id: str, source_id: str) -> str:
-        bound = self._databases.get(org_id)
+        bound = (
+            frozenset(self._database_source(org_id))
+            if self._database_source is not None
+            else self._databases.get(org_id)
+        )
         if not bound:
             raise PermissionError("Tenant has no database binding.")
         if source_id in bound:

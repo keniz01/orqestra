@@ -19,6 +19,7 @@ from .models import (
     Provenance,
     SourceKind,
     TableMetadata,
+    RelationshipMetadata,
 )
 
 
@@ -210,6 +211,20 @@ def _serialize_source(source: DataSourceMetadata) -> str:
                 }
                 for table in source.tables
             ],
+            "relationships": [
+                {
+                    "tenant_id": relationship.tenant_id,
+                    "source_id": relationship.source_id,
+                    "relationship_id": relationship.relationship_id,
+                    "from_table_id": relationship.from_table_id,
+                    "from_column": relationship.from_column,
+                    "to_table_id": relationship.to_table_id,
+                    "to_column": relationship.to_column,
+                    "relationship_type": relationship.relationship_type,
+                    "description": relationship.description,
+                }
+                for relationship in source.relationships
+            ],
         },
         separators=(",", ":"),
         sort_keys=True,
@@ -246,6 +261,20 @@ def _deserialize_source(value: str) -> DataSourceMetadata:
         )
         for table in data["tables"]
     )
+    relationships = tuple(
+        RelationshipMetadata(
+            tenant_id=str(item["tenant_id"]),
+            source_id=str(item["source_id"]),
+            relationship_id=str(item["relationship_id"]),
+            from_table_id=str(item["from_table_id"]),
+            from_column=str(item["from_column"]),
+            to_table_id=str(item["to_table_id"]),
+            to_column=str(item["to_column"]),
+            relationship_type=str(item.get("relationship_type", "related")),
+            description=str(item.get("description", "")),
+        )
+        for item in data.get("relationships", [])
+    )
     return DataSourceMetadata(
         tenant_id=str(data["tenant_id"]),
         source_id=str(data["source_id"]),
@@ -256,4 +285,5 @@ def _deserialize_source(value: str) -> DataSourceMetadata:
         provenance=_provenance(json.dumps(data["provenance"]) if data["provenance"] is not None else None),
         freshness=_freshness(json.dumps(data["freshness"]) if data["freshness"] is not None else None),
         tables=tables,
+        relationships=relationships,
     )

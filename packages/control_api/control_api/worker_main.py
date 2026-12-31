@@ -21,7 +21,10 @@ from temporal_workflows import GovernedActivities, create_governed_worker
 
 from .audit import GovernanceAuditSink
 from .operations import operational_health_check
-from .server import _immutable_audit_sink, _tenant_bindings, build_capability_executor
+from .server import _immutable_audit_sink, build_capability_executor
+from .tenant_registry import PostgresTenantBindingRepository
+from .tenant_convergence import TenantBindingConvergence
+from execution_kernel import TenantBindingRegistry
 from .settings import (
     embedding_provider_from_environment,
     required_setting,
@@ -44,11 +47,22 @@ async def _run() -> None:
         required_setting("ORQESTRA_CONTROL_DATABASE_DSN"),
         embedding_provider=embedding_provider_from_environment(),
     )
+    tenant_repository = PostgresTenantBindingRepository(
+        required_setting("ORQESTRA_CONTROL_DATABASE_DSN")
+    )
+    tenant_registry = TenantBindingRegistry(tenant_repository)
+    convergence = TenantBindingConvergence(
+        tenant_registry,
+        tenant_repository,
+        tenant_repository.list_org_ids,
+    )
     executor, _opa, _kernel = build_capability_executor(
-        _tenant_bindings(),
+        tenant_repository,
         audit_sink,
         catalog,
+        registry=tenant_registry,
     )
+    convergence.start()
     activities = GovernedActivities(
         executor=executor,
         idempotency=PostgresIdempotencyStore(control_store),
@@ -69,8 +83,11 @@ async def _run() -> None:
     worker = create_governed_worker(
         client, activities=activities, task_queue=settings.task_queue
     )
-    async with worker:
-        await asyncio.Event().wait()
+    try:
+        async with worker:
+            await asyncio.Event().wait()
+    finally:
+        convergence.close()
 
 
 def main() -> None:

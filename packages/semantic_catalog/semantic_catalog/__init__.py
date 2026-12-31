@@ -12,6 +12,7 @@ from .models import (
     SourceKind,
     Table,
     TableMetadata,
+    RelationshipMetadata,
 )
 from .repository import CatalogRepository, MetadataCollector, MetadataIngestionService
 from .postgres_repository import (
@@ -55,4 +56,5 @@ __all__ = [
     "HashEmbeddingProvider",
     "Table",
     "TableMetadata",
+    "RelationshipMetadata",
 ]

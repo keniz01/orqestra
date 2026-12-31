@@ -175,7 +175,7 @@ export default function Schedules() {
           id="saved-goal"
           value={goal}
           onChange={(event) => setGoal(event.target.value)}
-          placeholder="Compare monthly revenue for the last six months"
+          placeholder="Find records, relationships, or changes in your data"
           required
         />
         <label htmlFor="saved-cron">Cron schedule</label>

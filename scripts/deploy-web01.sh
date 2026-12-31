@@ -108,6 +108,10 @@ compose=(
   -f docker-compose.web01.yml
   --profile temporal-worker
 )
+images_overlay="$repo_root/.web01/docker-compose.images.yml"
+if [[ -r "$images_overlay" ]]; then
+  compose+=( -f "$images_overlay" )
+fi
 
 scale_args=(--scale "control=$control_replicas" --scale "web=$web_replicas")
 
@@ -120,7 +124,7 @@ case "$action" in
     ;;
   up)
     "${compose[@]}" config --quiet
-    "${compose[@]}" "${scale_args[@]}" up -d --wait
+    "${compose[@]}" up -d --wait "${scale_args[@]}"
     ca_file="$(mktemp)"
     cleanup_ca() {
       rm -f "$ca_file"

@@ -162,6 +162,101 @@ def test_oidc_client_accepts_dotted_claims_serialized_as_nested_objects():
     )
 
 
+def test_oidc_claim_resolution_prefers_an_exact_flat_claim():
+    principal = _principal_from_claims(
+        {
+            "sub": "user-1",
+            "https://app.secure-db-access-gateway.org/tenant_id": "flat-org",
+            "https://app": {
+                "secure-db-access-gateway": {"org/tenant_id": "nested-org"},
+            },
+            "roles": ["viewer"],
+        },
+        configuration(),
+    )
+
+    assert principal is not None
+    assert principal.org_id == "flat-org"
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {
+            "sub": "user-1",
+            "https://app.secure-db-access-gateway.org/tenant_id": "org-1",
+        },
+        {"sub": "user-1", "roles": ["viewer"]},
+        {
+            "sub": "user-1",
+            "https://app.secure-db-access-gateway.org/tenant_id": {"id": "org-1"},
+            "roles": ["viewer"],
+        },
+        {
+            "sub": "user-1",
+            "https://app.secure-db-access-gateway.org/tenant_id": "org-1",
+            "roles": {"name": "viewer"},
+        },
+        {
+            "sub": "user-1",
+            "https://app.secure-db-access-gateway.org/tenant_id": "org-1",
+            "roles": ["viewer", {"name": "admin"}],
+        },
+    ],
+)
+def test_oidc_claims_fail_closed_for_missing_or_malformed_claims(claims):
+    assert _principal_from_claims(claims, configuration()) is None
+
+
+def test_oidc_claims_do_not_fallback_to_unconfigured_roles_claim():
+    config = OidcClientConfiguration(
+        issuer=configuration().issuer,
+        client_id=configuration().client_id,
+        client_secret=configuration().client_secret,
+        redirect_uri=configuration().redirect_uri,
+        roles_claim="https://issuer.example/roles",
+    )
+    assert _principal_from_claims(
+        {
+            "sub": "user-1",
+            "https://app.secure-db-access-gateway.org/tenant_id": "org-1",
+            "roles": ["viewer"],
+        },
+        config,
+    ) is None
+
+
+def test_oidc_claims_support_configured_flat_and_nested_role_claims():
+    config = OidcClientConfiguration(
+        issuer=configuration().issuer,
+        client_id=configuration().client_id,
+        client_secret=configuration().client_secret,
+        redirect_uri=configuration().redirect_uri,
+        tenant_claim="tenant",
+        roles_claim="https://issuer.example/roles",
+    )
+
+    flat = _principal_from_claims(
+        {
+            "sub": "user-1",
+            "tenant": "org-1",
+            "https://issuer.example/roles": ["Admin"],
+        },
+        config,
+    )
+    nested = _principal_from_claims(
+        {
+            "sub": "user-1",
+            "tenant": "org-1",
+            "https://issuer": {"example/roles": ["Viewer"]},
+        },
+        config,
+    )
+
+    assert flat is not None and flat.roles == frozenset({"admin"})
+    assert nested is not None and nested.roles == frozenset({"viewer"})
+
+
 def test_oidc_claims_use_server_owned_group_to_role_mappings():
     config = OidcClientConfiguration(
         issuer=configuration().issuer,

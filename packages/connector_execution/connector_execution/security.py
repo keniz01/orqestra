@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -108,7 +109,17 @@ class Boto3SecretsManagerResolver:
             raise RuntimeError(
                 "boto3 is required for the AWS Secrets Manager adapter."
             ) from exc
-        return boto3.client("secretsmanager")
+        kwargs: dict[str, str] = {}
+        endpoint_url = os.getenv("ORQESTRA_AWS_ENDPOINT_URL")
+        if endpoint_url:
+            kwargs["endpoint_url"] = endpoint_url
+        access_key = os.getenv("ORQESTRA_AWS_ACCESS_KEY_ID")
+        if access_key:
+            kwargs["aws_access_key_id"] = access_key
+        secret_key = os.getenv("ORQESTRA_AWS_SECRET_ACCESS_KEY")
+        if secret_key:
+            kwargs["aws_secret_access_key"] = secret_key
+        return boto3.client("secretsmanager", **kwargs)
 
 
 @dataclass(frozen=True, slots=True)

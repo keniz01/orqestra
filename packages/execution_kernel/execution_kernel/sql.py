@@ -45,10 +45,16 @@ _FORBIDDEN_TABLE_PREFIXES = (
 )
 _MAX_QUERY_LENGTH = 10_000
 _MULTI_STATEMENT_RE = re.compile(r";\s*\S")
+_PSYCOPG_PARAM_RE = re.compile(r"%\([A-Za-z_][A-Za-z0-9_]*\)s")
+_UNSUPPORTED_PG_PARAM_RE = re.compile(r"(?<!%)%s")
 
 
 def validate_read_query(
-    sql: str, *, max_length: int = _MAX_QUERY_LENGTH, dialect: str | None = None
+    sql: str,
+    *,
+    params: dict[str, object] | None = None,
+    max_length: int = _MAX_QUERY_LENGTH,
+    dialect: str | None = None,
 ) -> ValidatedQuery:
     """Parse and validate one SELECT/WITH query without repairing it."""
 
@@ -62,9 +68,18 @@ def validate_read_query(
         raise SqlValidationError("SQL comments are not allowed.")
     if _MULTI_STATEMENT_RE.search(sql):
         raise SqlValidationError("Multiple SQL statements are not allowed.")
+    if _UNSUPPORTED_PG_PARAM_RE.search(sql):
+        raise SqlValidationError("Only named PostgreSQL parameters are supported.")
+    placeholders = set(_PSYCOPG_PARAM_RE.findall(sql))
+    placeholder_names = {
+        placeholder[2:-2] for placeholder in placeholders
+    }
+    parameter_names = set(params or {})
+    if params is not None and placeholder_names != parameter_names:
+        raise SqlValidationError("SQL parameters do not match named placeholders.")
 
     try:
-        statements = sqlglot.parse(sql, read=dialect)
+        statements = sqlglot.parse(_PSYCOPG_PARAM_RE.sub("NULL", sql), read=dialect)
     except sqlglot.errors.ParseError as exc:
         raise SqlValidationError("SQL query could not be parsed.") from exc
 

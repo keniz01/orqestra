@@ -99,6 +99,7 @@ services:
       ORQESTRA_TEMPORAL_TLS_CA_FILE: /etc/temporal-certs/ca.crt
     volumes:
       - ./.local/temporal-tls/ca.crt:/etc/temporal-certs/ca.crt:ro
+    restart: unless-stopped
 
 networks:
   temporal:

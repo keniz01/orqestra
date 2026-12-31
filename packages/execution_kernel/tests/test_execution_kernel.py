@@ -628,3 +628,18 @@ def test_read_validator_accepts_mysql_backtick_select():
 
     assert validated.tables == ("customers",)
     assert validated.columns == frozenset({"id"})
+
+
+def test_read_validator_accepts_parameterized_postgres_select():
+    validated = validate_read_query(
+        'SELECT "track"."title" FROM "track" '
+        'WHERE "track"."title" LIKE %(title)s LIMIT 100'
+    )
+
+    assert validated.tables == ("track",)
+    assert validated.columns == frozenset({"title"})
+
+
+def test_read_validator_rejects_positional_postgres_parameters():
+    with pytest.raises(SqlValidationError, match="named PostgreSQL"):
+        validate_read_query('SELECT "title" FROM "track" WHERE "title" LIKE %s')

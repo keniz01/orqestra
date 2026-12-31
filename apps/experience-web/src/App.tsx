@@ -47,9 +47,9 @@ type AuditEvent = {
 };
 
 const suggestedGoals = [
-  "Compare monthly revenue for the last six months",
-  "Which customer segments changed the most this quarter?",
-  "Show the strongest drivers of the latest revenue change",
+  "Find records matching a specific description",
+  "Which entities are connected to a given record?",
+  "Summarize the most significant changes over time",
 ];
 
 export default function App() {
@@ -274,7 +274,7 @@ export default function App() {
             id="goal"
             value={goal}
             onChange={(event) => setGoal(event.target.value)}
-            placeholder="Compare monthly revenue for the last six months"
+            placeholder="Find records, relationships, or changes in your data"
             aria-describedby="goal-help"
             required
             rows={4}

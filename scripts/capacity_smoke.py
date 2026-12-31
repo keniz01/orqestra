@@ -12,6 +12,7 @@ Environment: ``ORQESTRA_BASE_URL`` (default http://localhost:8080),
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -52,7 +53,7 @@ def _login(base_url: str) -> tuple[str, str]:
                 "--data-urlencode", f"username={username}",
                 "--data-urlencode", f"password={password}",
                 "--data-urlencode", "credentialId=",
-                match.group(1),
+                html.unescape(match.group(1)),
             ],
             check=True,
         )

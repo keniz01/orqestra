@@ -53,9 +53,11 @@ def main() -> None:
             "secret_ref": _required(args.secret_ref, "secret reference", _SECRET),
             "status": args.status,
         }
-    output_operation = dict(operation)
-    if "secret_ref" in output_operation:
-        output_operation["secret_ref"] = "[redacted]"
+    output_operation = {
+        key: value for key, value in operation.items() if key != "secret_ref"
+    }
+    if "secret_ref" in operation:
+        output_operation["secret_ref_present"] = True
     print(json.dumps(output_operation, sort_keys=True))
     if args.dry_run:
         return

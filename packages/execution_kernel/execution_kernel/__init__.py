@@ -53,6 +53,12 @@ from .tenant import (
     VersionedTenantBindingCache,
     set_tenant_context,
 )
+from .tenant_invalidation import (
+    BindingChangeNotification,
+    TenantBindingInvalidationManager,
+    TenantBindingInvalidationSubscriber,
+    TenantBindingReconciler,
+)
 
 __all__ = [
     "AuditEvent",
@@ -104,6 +110,10 @@ __all__ = [
     "TenantResolutionError",
     "VersionedTenantBindingCache",
     "set_tenant_context",
+    "BindingChangeNotification",
+    "TenantBindingInvalidationManager",
+    "TenantBindingInvalidationSubscriber",
+    "TenantBindingReconciler",
     "ExecutionTimedOut",
     "validate_read_query",
 ]

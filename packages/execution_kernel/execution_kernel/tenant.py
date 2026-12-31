@@ -77,6 +77,8 @@ class VersionedTenantBindingCache:
         self._ttl_seconds = ttl_seconds
         self._lock = RLock()
         self._entries: dict[tuple[str, str], _CachedBinding] = {}
+        self._cache_hits = 0
+        self._cache_misses = 0
 
     def resolve(self, principal: Principal, database_id: str) -> TenantBinding:
         key = (principal.org_id, database_id)
@@ -84,8 +86,10 @@ class VersionedTenantBindingCache:
         with self._lock:
             cached = self._entries.get(key)
             if cached is not None and cached.expires_at > now:
+                self._cache_hits += 1
                 return cached.binding
             self._entries.pop(key, None)
+            self._cache_misses += 1
         try:
             binding = self._repository.get_binding(principal, database_id)
         except Exception as exc:
@@ -121,6 +125,15 @@ class VersionedTenantBindingCache:
     def invalidate(self, org_id: str, database_id: str) -> None:
         with self._lock:
             self._entries.pop((org_id, database_id), None)
+
+    def cache_stats(self) -> dict[str, int]:
+        """Return cache hit/miss counters for observability."""
+        with self._lock:
+            return {
+                "cache_hits": self._cache_hits,
+                "cache_misses": self._cache_misses,
+                "entries": len(self._entries),
+            }
 
 
 def set_tenant_context(connection: Any, org_id: str) -> None:
@@ -211,3 +224,9 @@ class TenantBindingRegistry:
     def apply_event(self, event: BindingChangeEvent) -> None:
         if self._cache is not None:
             self._cache.apply_event(event)
+
+    def cache_stats(self) -> dict[str, int] | None:
+        """Return cache statistics, or None when backed by a static mapping."""
+        if self._cache is not None:
+            return self._cache.cache_stats()
+        return None

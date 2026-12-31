@@ -507,15 +507,21 @@ periodic reconciliation. PostgreSQL `LISTEN/NOTIFY` is suitable for local
 development; Redis pub/sub may be used where already operational. Notifications
 alone are insufficient because they can be missed during restart or outage.
 
+The `tenant_binding_notify()` trigger (migration 010) publishes binding changes
+to the `tenant_binding_changes` channel. `TenantBindingInvalidationSubscriber`
+consumes those notifications and invalidates the versioned cache entry
+immediately. `TenantBindingReconciler` replays durable `tenant_binding_events`
+periodically to recover from missed notifications or restarts.
+
 ### Deliverables
 
-- Versioned cache.
-- Invalidation subscriber.
-- Reconciliation loop.
-- Cache and propagation-latency metrics.
-- Missed-notification tests.
-- Restart-recovery tests.
-- Stale-cache and disabled-binding tests.
+- [x] Versioned cache.
+- [x] Invalidation subscriber consuming `LISTEN/NOTIFY`.
+- [x] Reconciliation loop.
+- [x] Cache and propagation-latency metrics.
+- [x] Missed-notification tests.
+- [x] Restart-recovery tests.
+- [x] Stale-cache and disabled-binding tests.
 
 ## 7. Change Application Startup and Services
 

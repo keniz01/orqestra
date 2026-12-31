@@ -53,7 +53,10 @@ def main() -> None:
             "secret_ref": _required(args.secret_ref, "secret reference", _SECRET),
             "status": args.status,
         }
-    print(json.dumps(operation, sort_keys=True))
+    output_operation = dict(operation)
+    if "secret_ref" in output_operation:
+        output_operation["secret_ref"] = "[redacted]"
+    print(json.dumps(output_operation, sort_keys=True))
     if args.dry_run:
         return
     from control_api.tenant_registry import PostgresTenantBindingRepository

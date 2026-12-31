@@ -20,6 +20,11 @@ and `PostgresApprovalRepository` (`packages/approval_plane/.../postgres_store.py
 PostgreSQL stores are the authority for tasks, approvals, and governance
 events; no in-memory or SQLite adapter remains in production packages.
 
+`execution_kernel.TenantBindingRepository` resolves active tenant/database
+bindings from the durable control-plane registry. The PostgreSQL adapter is
+`control_api.PostgresTenantBindingRepository`; `tenant_databases.json` is only
+a validated bootstrap input to `scripts/import-tenant-bindings.py`.
+
 Durable adapters may use any storage technology, but must preserve the same
 tenant boundary, version conflict behavior, append-only event identity, and
 idempotent governance append semantics. Governance event sinks should not

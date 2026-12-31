@@ -2,7 +2,7 @@
 
 **Status:** Living inventory
 **As of:** 2026-12-18
-**Migration:** `migrations/001_control_plane.sql` through `migrations/008_directory_groups.sql`
+**Migration:** `migrations/001_control_plane.sql` through `migrations/009_tenant_database_bindings.sql`
 
 This inventory records the repository-owned PostgreSQL tables that carry
 tenant-sensitive state. `app.org_id` is transaction-local and must come from a
@@ -27,6 +27,8 @@ bypass row-level security.
 | `workflow_schedules` | `org_id` | Forced RLS; `app.org_id` policy (migration 007) | Complete |
 | `directory_groups` | `org_id` | Forced RLS; `app.org_id` policy (migration 008) | Complete |
 | `directory_group_members` | `org_id` | Forced RLS; `app.org_id` policy (migration 008) | Complete |
+| `tenant_database_bindings` | `org_id` | Forced RLS; `app.org_id` policy; monotonic version (migration 009) | Complete |
+| `tenant_binding_events` | `org_id` | Forced RLS; `app.org_id` policy (migration 009) | Complete |
 
 The former workflow reliability tables (`workflow_leases`,
 `workflow_idempotency`, `workflow_cancellations`, `workflow_checkpoints`)
@@ -39,6 +41,7 @@ were dropped by `migrations/002_drop_legacy_workflow_engine.sql` (Wave 3-E).
 - Every tenant-sensitive transaction sets `app.org_id` before access.
 - Memory access additionally sets `app.memory_scope_id`.
 - Unknown tenant/database mappings fail closed in the server-owned resolver.
+- Tenant bindings are durable control-plane state; JSON is bootstrap/import only.
 - Production connectors use read-only database roles; credentials and
   physical targets are not request inputs.
 - Deployment-managed roles and grants are defined in

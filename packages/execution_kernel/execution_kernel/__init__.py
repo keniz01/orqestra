@@ -44,7 +44,13 @@ from .policy import (
 from .policy_service import PolicyDecisionRequest, PolicyDecisionResponse, PolicyService
 from .opa_policy_service import OpaPolicyEvaluator, OpaPolicyService
 from .sql import SqlValidationError, validate_read_query
-from .tenant import TenantBindingRegistry, TenantResolutionError, set_tenant_context
+from .tenant import (
+    TenantBindingRegistry,
+    TenantBindingRepository,
+    TenantResolutionError,
+    VersionedTenantBindingCache,
+    set_tenant_context,
+)
 
 __all__ = [
     "AuditEvent",
@@ -90,7 +96,9 @@ __all__ = [
     "SqlValidationError",
     "TenantBinding",
     "TenantBindingRegistry",
+    "TenantBindingRepository",
     "TenantResolutionError",
+    "VersionedTenantBindingCache",
     "set_tenant_context",
     "ExecutionTimedOut",
     "validate_read_query",

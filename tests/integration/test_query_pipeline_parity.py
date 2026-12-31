@@ -42,7 +42,7 @@ ORG_ID = "org-1"
 DATABASE_ID = "analytics"
 TARGET = "postgresql://db:5432/app"
 SECRET_REF = "connectors/org-1/analytics"
-SELECT_SQL = "SELECT id FROM customers"
+SELECT_SQL = "SELECT id FROM customers WHERE id = %(limit)s"
 PARAMS = {"limit": 1}
 
 
@@ -409,7 +409,7 @@ def test_kernel_policy_deny_never_reaches_the_session_core():
         kernel.execute(
             principal=Principal("analyst-1", ORG_ID, frozenset({"analyst"})),
             database_id=DATABASE_ID,
-            plan=QueryPlan(SELECT_SQL),
+                plan=QueryPlan(SELECT_SQL, dict(PARAMS)),
         )
 
     assert resolver.calls == []

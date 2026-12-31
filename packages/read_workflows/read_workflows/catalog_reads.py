@@ -108,7 +108,14 @@ class SourceDatabaseResolver:
     with logical database IDs rather than guess.
     """
 
-    def __init__(self, databases: Mapping[str, Iterable[str]]) -> None:
+    def __init__(
+        self, databases: Mapping[str, Iterable[str]] | Callable[[str], Iterable[str]]
+    ) -> None:
+        self._database_source: Callable[[str], Iterable[str]] | None = None
+        self._databases: dict[str, frozenset[str]] | None = None
+        if callable(databases):
+            self._database_source = databases
+            return
         normalized: dict[str, frozenset[str]] = {}
         for org_id, values in databases.items():
             names = frozenset(
@@ -122,7 +129,11 @@ class SourceDatabaseResolver:
         self._databases = normalized
 
     def resolve(self, org_id: str, source_id: str) -> str:
-        bound = self._databases.get(org_id)
+        if self._database_source is not None:
+            bound = frozenset(self._database_source(org_id))
+        else:
+            assert self._databases is not None
+            bound = self._databases.get(org_id) or frozenset()
         if not bound:
             raise PermissionError("Tenant has no database binding.")
         if source_id in bound:
@@ -256,8 +267,11 @@ class CatalogReadPlanBuilder:
                 raise PermissionError("predicate has unknown or invalid fields")
             if item.get("column") not in known_columns:
                 raise PermissionError("predicate column is not catalogued")
+            operator = item.get("operator")
+            if not isinstance(operator, str):
+                raise PermissionError("predicate operator is invalid")
             try:
-                result.append(TypedPredicate(item["column"], item.get("operator"), item.get("value")))
+                result.append(TypedPredicate(item["column"], operator, item.get("value")))
             except (ReadPlanError, TypeError) as exc:
                 raise PermissionError("predicate is invalid") from exc
         return tuple(result)
@@ -274,7 +288,10 @@ class CatalogReadPlanBuilder:
         for item in value:
             if not isinstance(item, Mapping) or set(item) != {"relationship_id"}:
                 raise PermissionError("joins must reference catalog relationships")
-            relationship = relationships.get(item.get("relationship_id"))
+            relationship_id = item.get("relationship_id")
+            if not isinstance(relationship_id, str):
+                raise PermissionError("join relationship is invalid")
+            relationship = relationships.get(relationship_id)
             if relationship is None or relationship.from_table_id != table.table_id:
                 raise PermissionError("join relationship is not valid for the selected table")
             target = tables.get(relationship.to_table_id)

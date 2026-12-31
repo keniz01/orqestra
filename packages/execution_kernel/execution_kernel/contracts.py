@@ -113,6 +113,10 @@ class TenantBinding:
     secret_ref: str | None = None
     allowed_hosts: frozenset[str] = frozenset()
     allowed_ports: frozenset[int] = frozenset()
+    status: str = "active"
+    configuration_version: int = 1
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def __post_init__(self) -> None:
         for field_name in ("org_id", "database_id", "connector_id", "target"):
@@ -128,6 +132,14 @@ class TenantBinding:
             object.__setattr__(
                 self, "secret_ref", _required_text(self.secret_ref, "secret_ref")
             )
+        if self.status not in {"provisioning", "active", "disabled", "retiring"}:
+            raise ValueError("status is not a supported tenant binding state")
+        if not isinstance(self.configuration_version, int) or self.configuration_version < 1:
+            raise ValueError("configuration_version must be positive")
+        for field_name in ("created_at", "updated_at"):
+            value = getattr(self, field_name)
+            if not isinstance(value, datetime) or value.tzinfo is None:
+                raise ValueError(f"{field_name} must include timezone information")
         hosts = frozenset(
             _required_text(host, "allowed_host").lower()
             for host in self.allowed_hosts

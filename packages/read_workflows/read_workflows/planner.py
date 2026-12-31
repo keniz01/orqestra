@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from threading import Lock
-from typing import Protocol
+from typing import Any, Protocol, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from urllib.parse import urlsplit
@@ -884,16 +884,17 @@ class DeterministicReadWorkflowPlanner:
                     raise PermissionError("catalog relational answer path is ambiguous")
                 _, _, _, source, table, relationship = best[0]
                 phrase_match = _QUOTED_PHRASE.search(planned.goal)
-                text_column = _best_text_column(table, goal_tokens)
+                text_column = cast(Any, _best_text_column(table, goal_tokens))
                 targets = {
                     candidate.table_id: candidate
                     for catalog_source in context.catalog
                     for candidate in catalog_source.tables
                 }
                 target = targets.get(relationship.to_table_id)
-                answer_column = (
+                answer_column = cast(
+                    Any,
                     _best_answer_column(target, goal_tokens)
-                    if target is not None else None
+                    if target is not None else None,
                 )
                 if phrase_match is None or text_column is None or target is None or answer_column is None:
                     raise PermissionError("catalog cannot identify a unique relational answer")

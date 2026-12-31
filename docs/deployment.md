@@ -1,7 +1,7 @@
 # Local staging deployment
 
 **Status:** Living runbook
-**As of:** 2026-12-18
+**As of:** 2026-12-30
 
 Staging runs on the Apple Silicon MacBook itself. Docker Desktop supplies the
 Linux container runtime; no VPS, remote Linux host, SSH deployment, or
@@ -22,6 +22,56 @@ identifier is `macbook-staging`, and the initial endpoint is
 The pinned PostgreSQL image and the pinned Python, Node, and Nginx image
 indexes provide ARM variants. Docker Desktop may run an image's Linux
 container guest even though the host is macOS.
+
+## Current local verification path
+
+The current application path has been verified with a Keycloak OIDC login,
+the React experience, the governed relational planner, and the external host
+database at `postgresql://localhost:5432/analysis`. The local reference setup
+uses the `shadow` workflow backend and the `reference` model provider. The
+bootstrap tenant mapping is target-only and must not contain credentials:
+
+```json
+{
+  "org-1": {
+    "default": {
+      "target": "postgresql://localhost:5432/analysis",
+      "secret_ref": "connectors/org-1/default"
+    }
+  }
+}
+```
+
+Import the validated mapping into the control-plane registry. The application
+does not read this file at runtime and does not require an application restart
+when bindings are added or changed:
+
+```bash
+python3 scripts/import-tenant-bindings.py \
+  --file tenant_databases.json \
+  --dsn "$ORQESTRA_CONTROL_DATABASE_DSN" \
+  --mode local
+```
+
+The semantic catalog must describe the active database, including its tables,
+columns, and approved relationships. The planner builds parameterized typed
+reads from that metadata; it does not hardcode music, customer, or revenue
+table names. If the catalog cannot identify one unambiguous relationship path,
+planning fails closed.
+
+The local Keycloak browser flow is:
+
+```text
+GET /auth/login?tenant=org-1
+Keycloak authorization-code login
+GET /auth/callback
+opaque Redis session + CSRF cookie
+```
+
+Keycloak providers may serialize URI-style claims as nested JSON objects. The
+control API accepts the exact configured flat claim and the deterministic
+nested representation, while rejecting missing or malformed tenant and role
+claims. Test credentials and client secrets remain untracked.
 
 ## Initial setup
 
@@ -231,6 +281,12 @@ Do not add `deploy.replicas` to ordinary Compose files. The web proxy resolves
 scaled `web` containers through Docker DNS, and each web replica resolves
 scaled `control` containers through Docker's embedded resolver.
 
+The web container's Nginx configuration listens on HTTP port 8080 inside the
+Docker network. Caddy is the HTTPS boundary in the Web01 overlay and forwards
+the browser's `/`, `/api/`, and `/auth/` traffic to the web service. Therefore
+the OIDC redirect URI and `ORQESTRA_ALLOWED_ORIGINS` must use the Caddy HTTPS
+hostname, not the internal web port.
+
 To run the full production service shape - Temporal server, UI, and worker,
 the embedding job worker, and the local Secrets Manager emulator - use one
 command:
@@ -360,7 +416,7 @@ prerequisite is absent; there is no permissive fallback:
 
 | Prerequisite | Enforced where | Failure behavior |
 |---|---|---|
-| Tenant database bindings | `create_application` requires non-empty `ORQESTRA_TENANT_DATABASES[_FILE]` JSON with per-tenant targets | Startup raises; `/readyz` stays false |
+| Tenant database bindings | `scripts/import-tenant-bindings.py` imports validated bootstrap JSON; runtime reads the durable control-plane registry | Registry unavailable fails closed; `/readyz` does not fall back to JSON |
 | Control PostgreSQL | `ORQESTRA_CONTROL_DATABASE_DSN[_FILE]` required; `check_ready()` in `/readyz` | Startup raises without DSN; readiness fails if unreachable |
 | OIDC | `OidcClientConfiguration.from_environment()`; production requires HTTPS issuer/redirect | Startup raises on missing/insecure production config |
 | Redis sessions | `OpaqueSessionStore.from_environment()` requires `ORQESTRA_SESSION_REDIS_URL[_FILE]`; readiness checks the backend | Startup raises without URL; readiness fails if unreachable |

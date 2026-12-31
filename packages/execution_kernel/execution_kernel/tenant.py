@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from time import monotonic
 from typing import Protocol
 from threading import RLock
@@ -27,6 +28,37 @@ class TenantBindingRepository(Protocol):
 
     def get_version(self, org_id: str) -> int:
         ...
+
+
+class BindingEventReader(Protocol):
+    """Trusted durable event reader used by reconciliation."""
+
+    def events_since(self, org_id: str, event_id: int) -> tuple["BindingChangeEvent", ...]:
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class BindingChangeEvent:
+    """Credential-free durable binding change notification."""
+
+    org_id: str
+    database_id: str
+    configuration_version: int
+    event_type: str
+    occurred_at: datetime
+    event_id: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.org_id.strip() or not self.database_id.strip():
+            raise ValueError("binding event identity must be non-empty")
+        if self.configuration_version < 1:
+            raise ValueError("binding event version must be positive")
+        if not self.event_type.strip():
+            raise ValueError("binding event type must be non-empty")
+        if self.occurred_at.tzinfo is None:
+            raise ValueError("binding event timestamp must include timezone information")
+        if self.event_id < 0:
+            raise ValueError("binding event ID must not be negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +95,15 @@ class VersionedTenantBindingCache:
         with self._lock:
             self._entries[key] = _CachedBinding(binding, now + self._ttl_seconds)
         return binding
+
+    def apply_event(self, event: BindingChangeEvent) -> None:
+        """Invalidate only when an event is newer than the cached version."""
+        key = (event.org_id, event.database_id)
+        with self._lock:
+            cached = self._entries.get(key)
+            if cached is None or event.configuration_version <= cached.binding.configuration_version:
+                return
+            self._entries.pop(key, None)
 
     def list_active_bindings(self, principal: Principal) -> tuple[TenantBinding, ...]:
         try:
@@ -166,3 +207,7 @@ class TenantBindingRegistry:
     def invalidate(self, org_id: str, database_id: str) -> None:
         if self._cache is not None:
             self._cache.invalidate(org_id, database_id)
+
+    def apply_event(self, event: BindingChangeEvent) -> None:
+        if self._cache is not None:
+            self._cache.apply_event(event)

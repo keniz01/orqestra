@@ -38,6 +38,28 @@ CREATE TABLE IF NOT EXISTS tenant_binding_events (
 CREATE INDEX IF NOT EXISTS tenant_binding_events_org_version_idx
     ON tenant_binding_events (org_id, configuration_version);
 
+CREATE OR REPLACE FUNCTION notify_tenant_binding_event()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_notify(
+        'tenant_binding_events',
+        json_build_object(
+            'event_id', NEW.event_id,
+            'org_id', NEW.org_id,
+            'database_id', NEW.database_id,
+            'configuration_version', NEW.configuration_version,
+            'event_type', NEW.event_type,
+            'occurred_at', NEW.occurred_at
+        )::text
+    );
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS tenant_binding_event_notify ON tenant_binding_events;
+CREATE TRIGGER tenant_binding_event_notify
+    AFTER INSERT ON tenant_binding_events
+    FOR EACH ROW EXECUTE FUNCTION notify_tenant_binding_event();
+
 CREATE OR REPLACE FUNCTION tenant_binding_version_guard()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

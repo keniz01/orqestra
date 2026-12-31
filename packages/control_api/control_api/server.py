@@ -82,6 +82,7 @@ from read_workflows import (
 )
 from semantic_catalog import PostgresSemanticCatalog
 from .tenant_registry import PostgresTenantBindingRepository
+from .tenant_convergence import TenantBindingConvergence
 
 
 def build_capability_executor(
@@ -89,6 +90,7 @@ def build_capability_executor(
     audit_sink: GovernanceAuditSink,
     catalog: PostgresSemanticCatalog,
     metrics: RequestMetrics | None = None,
+    registry: TenantBindingRegistry | None = None,
 ) -> tuple[GovernedCapabilityRouter, OpaPolicyService, ExecutionKernel]:
     """Build the governed capability boundary shared by control and worker."""
     opa = OpaPolicyService.from_environment()
@@ -102,7 +104,7 @@ def build_capability_executor(
         ),
         decision_recorder=metrics.record_policy if metrics is not None else None,
     )
-    registry = TenantBindingRegistry(tenant_bindings)
+    registry = registry or TenantBindingRegistry(tenant_bindings)
     kernel = ExecutionKernel(
         tenants=registry,
         policy=policy,
@@ -164,6 +166,19 @@ def create_application() -> AsgiGovernedReadApplication:
     )
     control_store = PostgresControlPlaneStore(control_database_dsn)
     tenant_repository = PostgresTenantBindingRepository(control_database_dsn)
+    tenant_registry = TenantBindingRegistry(tenant_repository)
+    convergence = TenantBindingConvergence(
+        tenant_registry,
+        tenant_repository,
+        tenant_repository.list_org_ids,
+        interval_seconds=bounded_float_setting(
+            "ORQESTRA_TENANT_RECONCILIATION_INTERVAL",
+            default="5",
+            minimum=0.5,
+            maximum=300,
+        ),
+        observer=metrics.record_binding_event,
+    )
     audit_sink = GovernanceAuditSink(
         control_store, _immutable_audit_sink(metrics)
     )
@@ -185,11 +200,12 @@ def create_application() -> AsgiGovernedReadApplication:
         else None
     )
     capability_executor, opa, kernel = build_capability_executor(
-        tenant_repository, audit_sink, catalog, metrics
+        tenant_repository, audit_sink, catalog, metrics, tenant_registry
     )
+    convergence.start()
     planner = ModelReadWorkflowPlanner(
         model_plan_provider_from_environment(
-            (),
+            tenant_repository.list_org_ids(),
             observer=metrics.record_provider_event,
         )
     )
@@ -285,11 +301,12 @@ def create_application() -> AsgiGovernedReadApplication:
         approvals=approvals,
         readiness_check=lambda: (
             control_store.check_ready()
+            and convergence.check_ready()
             and opa.check_ready()
             and session_auth.sessions.check_ready()
             and runtime.ready()
         ),
-        shutdown_callback=runtime.close,
+        shutdown_callback=_shutdown_services(convergence, runtime),
         metrics=metrics,
         auth_service=session_auth,
         scim=scim,
@@ -367,6 +384,14 @@ def _schedule_roles() -> frozenset[str]:
         if role.strip()
     )
     return roles or frozenset({"admin"})
+
+
+def _shutdown_services(convergence: TenantBindingConvergence, runtime: TemporalRuntime):
+    def shutdown() -> None:
+        convergence.close()
+        runtime.close()
+
+    return shutdown
 
 
 def _boolean_setting(name: str) -> bool:

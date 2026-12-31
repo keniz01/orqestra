@@ -1,5 +1,246 @@
 # Dynamic Tenant Registry Implementation Plan
 
+## Delivery Approach
+
+Implementation is organized into non-overlapping workstreams with explicit
+dependency gates. Shared contracts and lifecycle integration have one owner at
+a time; parallel work is limited to separate files and stable interfaces.
+
+### Workstream A: Runtime Contract and Cache
+
+Owns the runtime binding contract, version-aware cache behavior, and resolver
+tests.
+
+Primary boundaries:
+
+- `packages/execution_kernel/execution_kernel/contracts.py`;
+- `packages/execution_kernel/execution_kernel/tenant.py`;
+- execution-kernel tenant/cache tests.
+
+Deliverables:
+
+- Typed binding-change event contract.
+- Cache entries that retain `configuration_version`.
+- Idempotent application of duplicate and out-of-order events.
+- Immediate invalidation for `disabled`, `retiring`, and removed bindings.
+- Explicit stale-cache and registry-outage semantics.
+- Cache hit, miss, invalidation, and version-mismatch metric hooks.
+
+Acceptance criteria:
+
+- Cache keys remain tenant-qualified by `(org_id, database_id)`.
+- Cached entries never authorize another tenant.
+- Unknown or uncached bindings fail closed when the registry is unavailable.
+- Disabled bindings stop new work within the documented TTL/event bound.
+
+### Workstream B: Provisioning and Administration
+
+Owns administrative binding operations, provisioning, bootstrap import, disable,
+decommission, and binding-aware rotation orchestration.
+
+Primary boundaries:
+
+- A new control-plane admin repository/service module.
+- `scripts/provision-tenant.py`.
+- `scripts/import-tenant-bindings.py`.
+- Provisioning and rotation tests.
+
+Deliverables:
+
+- Separate `TenantBindingAdminRepository` protocol and PostgreSQL adapter.
+- Idempotent create/update/disable/retire operations.
+- Optimistic configuration-version conflict handling.
+- Secret existence, shape, target, and connector validation.
+- Runtime resolver verification after provisioning.
+- Redacted provisioning audit evidence.
+- Disable/decommission workflow that preserves history.
+- Secret rotation orchestration that revalidates the binding and publishes a
+  versioned change.
+
+Acceptance criteria:
+
+- A tenant can be onboarded without editing `.env` or restarting application
+  processes.
+- Missing or malformed secrets fail before an `active` binding is written.
+- Binding rows and durable binding events are committed atomically.
+- Repeating the same provisioning request is safe and idempotent.
+- No credential values appear in output, logs, audit records, or registry rows.
+
+### Workstream C: Event Convergence and Reconciliation
+
+Owns event publication, notification delivery, cache convergence, reconciliation,
+metrics, and readiness health.
+
+Primary boundaries:
+
+- A dedicated convergence service/module around the runtime registry.
+- PostgreSQL `LISTEN/NOTIFY` adapter initially.
+- Reconciliation and convergence tests.
+- Convergence metrics and readiness integration.
+
+Deliverables:
+
+- Durable event publication after committed binding mutations.
+- Reconnecting notification subscriber.
+- Periodic durable reconciliation and restart recovery.
+- Version disagreement detection and repair.
+- Immediate disabled-binding invalidation when an event is received.
+- Cache propagation-latency and reconciliation-health metrics.
+- Convergence health included in `/readyz`.
+- Shared lifecycle behavior for HTTP control services and Temporal workers.
+
+Acceptance criteria:
+
+- Binding changes propagate without process restart.
+- Missed notifications are repaired from durable state.
+- Duplicate and out-of-order notifications are harmless.
+- Replica disagreement is observable through metrics and readiness.
+- Notifications are treated as an optimization; reconciliation remains
+  authoritative.
+
+### Workstream D: Production-Like Local Deployment
+
+Owns the local dynamic-registry Compose profile, tenant fixtures, secret-manager
+seeding, replica orchestration, and failure-injection acceptance harness.
+
+Primary boundaries:
+
+- A dedicated dynamic-registry Compose overlay.
+- Local tenant database/schema fixtures.
+- Ministack/AWS-compatible secret seeding helpers.
+- Replica and failure-injection scripts.
+- A dedicated dynamic-registry acceptance command.
+
+Deliverables:
+
+- Two control replicas and two web replicas.
+- At least two isolated tenant targets.
+- Dynamic provisioning without a static JSON runtime dependency.
+- Secret rotation, target change, disable/re-enable, restart, and notification
+  outage scenarios.
+- Tenant database and secret-manager failure scenarios.
+
+Acceptance criteria:
+
+- Tenants can be provisioned while replicas serve traffic.
+- Both replicas converge after create, update, disable, and restart.
+- Cross-tenant access is rejected through both replicas.
+- A third tenant can be added without editing `.env` or restarting services.
+- One tenant database can fail without disabling unrelated tenants.
+
+### Workstream E: Verification, Capacity, and Documentation
+
+Owns production-failure tests, capacity evidence, acceptance reporting, and
+operational documentation.
+
+Primary boundaries:
+
+- Focused live registry integration tests.
+- A registry-specific staging verifier separate from workflow capacity smoke.
+- Registry capacity harness and evidence output.
+- Deployment, operational-controls, staging, README, and plan updates.
+
+Deliverables:
+
+- PostgreSQL RLS, event persistence, version, rollback, and cross-tenant tests.
+- Registry outage, stale-cache, missed-notification, and restart-recovery tests.
+- Multi-replica acceptance evidence with redacted output.
+- Capacity runs for 10, 100, and 1,000 synthetic bindings.
+- Measurements for lookup latency, cache hit rate, registry load, onboarding
+  latency, and propagation latency.
+- Documentation that distinguishes local evidence from production claims.
+
+Acceptance criteria:
+
+- Evidence records binding versions, replica identities, provisioning latency,
+  convergence outcomes, outage behavior, and capacity parameters.
+- Local results do not claim production IAM, network policy, capacity,
+  multi-region, or production secret-manager guarantees.
+
+### Dependency Gates
+
+```text
+A: Runtime contract and cache
+        |
+        +--> B: Provisioning and administration
+        |
+        +--> C: Event convergence and reconciliation
+        |        |
+        |        +--> D: Production-like local deployment
+        |
+        +--> E: Unit and PostgreSQL contract tests
+
+B + C
+        |
+        +--> Application and worker lifecycle integration
+
+B + C + D
+        |
+        +--> E: Acceptance, capacity, and operational sign-off
+```
+
+Execution sequence:
+
+1. Lock Workstream A's event, version, cache, and admin-operation contracts.
+2. Run Workstreams B, C, and E's contract tests in parallel against those
+   interfaces.
+3. Integrate the control API and Temporal worker lifecycle after B and C
+   stabilize.
+4. Build Workstream D against the integrated provisioning and convergence
+   services.
+5. Run Workstream E's full acceptance and capacity matrix.
+6. Perform one final integration review covering startup, security boundaries,
+   RLS, failure semantics, and documentation consistency.
+
+### File Ownership and Coordination
+
+Workstreams must not concurrently edit shared startup wiring, migration files,
+or the canonical plan. The following ownership applies unless an integration
+gate explicitly transfers it:
+
+- Workstream A owns execution-kernel runtime contracts and cache behavior.
+- Workstream B owns provisioning/admin modules and provisioning scripts.
+- Workstream C owns convergence lifecycle, notification adapters, reconciliation,
+  convergence metrics, and readiness integration.
+- Workstream D owns dynamic local Compose overlays, fixtures, and acceptance
+  orchestration.
+- Workstream E owns verification tests, capacity tooling, evidence, and
+  operational documentation.
+- Final startup and worker wiring is an integration task after B and C have
+  stable contracts.
+
+The static JSON file remains a bootstrap/import format throughout this work. It
+must not be used as runtime evidence of dynamic tenant scalability or as a
+fallback when the control-plane registry is unavailable.
+
+### Current Implementation Status
+
+The initial runtime slice is implemented:
+
+- durable binding storage and forced-RLS policies are in migration 009;
+- runtime lookups use `PostgresTenantBindingRepository`;
+- repository-backed cache entries retain binding versions and accept newer
+  invalidation events;
+- administrative upsert/status operations write durable binding events;
+- `scripts/provision-tenant.py` provides validated dry-run, provisioning, and
+  disable operations;
+- control API and Temporal workers start the shared reconciliation lifecycle;
+- reconciliation repairs cache state from durable event history and contributes
+  readiness and Prometheus binding-event signals.
+
+The following remain gated behind the next implementation slices:
+
+- PostgreSQL `LISTEN/NOTIFY` or Redis pub/sub low-latency notification;
+- connector-role creation and local tenant database/schema provisioning;
+- secret-manager existence checks in provisioning before activation;
+- multi-replica Compose acceptance harness and failure injection;
+- registry-specific capacity harness and production-like evidence bundle.
+
+The implemented reconciliation path is the correctness mechanism while
+notification delivery is absent. It is intentionally preferable to adding a
+best-effort notification adapter without durable replay, outage handling, and
+tests.
+
 ## Goal
 
 Replace the static `tenant_databases.json` runtime registry with a durable,

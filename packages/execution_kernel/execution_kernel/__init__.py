@@ -45,6 +45,8 @@ from .policy_service import PolicyDecisionRequest, PolicyDecisionResponse, Polic
 from .opa_policy_service import OpaPolicyEvaluator, OpaPolicyService
 from .sql import SqlValidationError, validate_read_query
 from .tenant import (
+    BindingEventReader,
+    BindingChangeEvent,
     TenantBindingRegistry,
     TenantBindingRepository,
     TenantResolutionError,
@@ -54,6 +56,8 @@ from .tenant import (
 
 __all__ = [
     "AuditEvent",
+    "BindingChangeEvent",
+    "BindingEventReader",
     "ApprovalChecker",
     "CapabilityRequest",
     "CapabilityError",

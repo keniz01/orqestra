@@ -44,6 +44,12 @@ _SIGNAL_FAMILIES = (
         "event",
         "Model provider failure and circuit events.",
     ),
+    (
+        "binding",
+        "orqestra_tenant_binding_events_total",
+        "event",
+        "Tenant binding cache and reconciliation events.",
+    ),
 )
 
 
@@ -102,6 +108,10 @@ class RequestMetrics:
     def record_audit_delivery_failure(self) -> None:
         """Count one failed immutable audit delivery."""
         self._signal("audit", "delivery_failure")
+
+    def record_binding_event(self, event: str) -> None:
+        """Count a tenant binding cache or reconciliation event."""
+        self._signal("binding", event)
 
     def _signal(self, kind: str, value: str) -> None:
         with self._lock:
